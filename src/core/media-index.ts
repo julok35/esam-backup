@@ -32,6 +32,23 @@ export interface IndexEntry {
   importedAt: string;
   /** Empreinte de la carte d'origine, si connue. */
   cardId?: string;
+  /**
+   * Nombre de morceaux si le fichier a été enregistré découpé (`path` suivi de
+   * `.001`, `.002`...). Absent pour un fichier entier. sha256 et size décrivent
+   * toujours le fichier complet.
+   */
+  parts?: number;
+}
+
+/** Nom du morceau n (à partir de 1) : « DJI_0001.MP4.001 », convention lue par 7-Zip. */
+export function partName(name: string, n: number): string {
+  return `${name}.${String(n).padStart(3, '0')}`;
+}
+
+/** Fichiers réellement présents sur le support pour une entrée : un seul, ou ses morceaux. */
+export function storedPaths(entry: Pick<IndexEntry, 'path' | 'parts'>): string[] {
+  if (entry.parts === undefined) return [entry.path];
+  return Array.from({ length: entry.parts }, (_, i) => partName(entry.path, i + 1));
 }
 
 export interface MediaIndex {
@@ -67,6 +84,7 @@ function checkEntry(raw: unknown, code: 'invalid-entry' | 'invalid-index', posit
   if (typeof e.intervention !== 'string') fail('intervention manquante');
   if (typeof e.importedAt !== 'string' || Number.isNaN(Date.parse(e.importedAt))) fail("date d'import invalide");
   if (e.cardId !== undefined && typeof e.cardId !== 'string') fail('carte invalide');
+  if (e.parts !== undefined && (!Number.isSafeInteger(e.parts) || (e.parts as number) < 1)) fail('nombre de morceaux invalide');
   const entry: IndexEntry = {
     sha256: sha,
     size: e.size as number,
@@ -78,6 +96,7 @@ function checkEntry(raw: unknown, code: 'invalid-entry' | 'invalid-index', posit
     importedAt: e.importedAt as string,
   };
   if (typeof e.cardId === 'string') entry.cardId = e.cardId;
+  if (e.parts !== undefined) entry.parts = e.parts as number;
   return entry;
 }
 

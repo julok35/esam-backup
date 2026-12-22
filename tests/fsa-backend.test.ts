@@ -51,7 +51,38 @@ describe('FsaDirectoryBackend', () => {
     const writer = await backend.openWriter('ESAM/x.bin');
     await writer.write(new Uint8Array([1, 2, 3]));
     await writer.abort();
-    expect((await backend.stat('ESAM/x.bin'))?.size).toBe(0);
+    expect(await backend.exists('ESAM/x.bin')).toBe(false);
+  });
+
+  it("un abandon ou un échec ne supprime jamais un fichier qui existait avant l'ouverture", async () => {
+    const { ssd, backend } = makeSsd();
+    await backend.writeFile('ESAM/index.json', streamOf('ancien'));
+    const writer = await backend.openWriter('ESAM/index.json', { ifExists: 'replace' });
+    await writer.write(new Uint8Array(3));
+    await writer.abort();
+    ssd.log.maxFileBytes = 2;
+    await expect(backend.writeFile('ESAM/index.json', streamOf('nouveau'), { ifExists: 'replace' })).rejects.toMatchObject({ code: 'write-refused' });
+    expect(ssd.files()).toEqual({ 'ESAM/index.json': 'ancien' });
+  });
+
+  it.each(['write', 'close'] as const)('un échec à %s libère le nom pour un nouvel essai', async (failOn) => {
+    const { ssd, backend } = makeSsd();
+    Object.assign(ssd.log, { maxFileBytes: 2, failOn });
+    const error = await backend.writeFile('ESAM/gros.mp4', streamOf('12345')).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'write-refused' });
+    expect((error as StorageError).userMessage).not.toMatch(/autoris/i);
+    expect(ssd.files()).toEqual({});
+    await backend.writeFile('ESAM/gros.mp4', streamOf('12'));
+    expect(ssd.files()).toEqual({ 'ESAM/gros.mp4': '12' });
+  });
+
+  it('supprime un fichier mais jamais un dossier', async () => {
+    const { ssd, backend } = makeSsd();
+    await backend.writeFile('ESAM/a.txt', streamOf('a'));
+    await backend.removeFile('ESAM/a.txt');
+    expect(ssd.files()).toEqual({});
+    await expect(backend.removeFile('ESAM/_systeme')).rejects.toMatchObject({ code: 'wrong-kind' });
+    expect(await backend.exists('ESAM/_systeme')).toBe(true);
   });
 
   it('renomme un dossier et refuse un nom déjà pris', async () => {

@@ -37,12 +37,24 @@ export async function describeHandle(handle: FileSystemHandle): Promise<StorageE
   return { name: handle.name, kind: 'file', size: file.size, lastModified: file.lastModified };
 }
 
+/**
+ * Comme describeHandle, mais un fichier illisible (carte abîmée) est listé avec une
+ * taille null au lieu de faire échouer la liste entière du dossier.
+ */
+async function describeListed(handle: FileSystemHandle): Promise<StorageEntry> {
+  try {
+    return await describeHandle(handle);
+  } catch {
+    return { name: handle.name, kind: 'file', size: null, lastModified: null };
+  }
+}
+
 export async function listDirectory(root: FileSystemDirectoryHandle, path: string): Promise<StorageEntry[]> {
   const dir = await resolveDirectory(root, splitPath(path));
   const entries: StorageEntry[] = [];
   try {
     for await (const handle of dir.values()) {
-      entries.push(await describeHandle(handle));
+      entries.push(await describeListed(handle));
     }
   } catch (error) {
     throw toStorageError(error, path);

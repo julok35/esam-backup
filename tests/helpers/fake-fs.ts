@@ -6,6 +6,20 @@
 
 export interface FakeLog {
   mutations: string[];
+  /** Taille maximale d'un fichier : au-delà, échec comme sur le S24 Ultra. */
+  maxFileBytes?: number;
+  /** Phase de cet échec : pendant write() (défaut) ou à close(). */
+  failOn?: 'write' | 'close';
+  /** Nom de l'exception levée au-delà de maxFileBytes. */
+  failName?: string;
+  /** Place totale : QuotaExceededError au-delà. */
+  capacity?: number;
+  /** Support débranché : toute opération échoue. */
+  unplugged?: boolean;
+  /** Abîme le contenu enregistré au prochain close() de ce fichier. */
+  corruptOnce?: string;
+  /** Appelé à chaque write(), pour provoquer un incident en cours de copie. */
+  onWrite?: (name: string) => void;
 }
 
 function domError(name: string, message = name): DOMException {
@@ -25,7 +39,11 @@ class FakeWritable {
 
   async write(data: Uint8Array): Promise<void> {
     if (this.#closed) throw domError('InvalidStateError');
+    const { log } = this.#file;
+    log.onWrite?.(this.#file.name);
+    if (log.unplugged) throw domError('NotFoundError');
     const end = this.#position + data.byteLength;
+    if (log.failOn !== 'close') this.#checkSize(end);
     if (end > this.#buffer.byteLength) {
       const grown = new Uint8Array(end);
       grown.set(this.#buffer);
@@ -33,6 +51,12 @@ class FakeWritable {
     }
     this.#buffer.set(data, this.#position);
     this.#position = end;
+  }
+
+  #checkSize(size: number): void {
+    const { log } = this.#file;
+    if (size > (log.maxFileBytes ?? Infinity)) throw domError(log.failName ?? 'NoModificationAllowedError');
+    if (this.#file.usedByOthers() + size > (log.capacity ?? Infinity)) throw domError('QuotaExceededError');
   }
 
   async seek(position: number): Promise<void> {
@@ -48,6 +72,13 @@ class FakeWritable {
 
   async close(): Promise<void> {
     this.#closed = true;
+    const { log } = this.#file;
+    if (log.unplugged) throw domError('NotFoundError');
+    this.#checkSize(this.#buffer.byteLength);
+    if (log.corruptOnce === this.#file.name) {
+      delete log.corruptOnce;
+      this.#buffer = this.#buffer.map((b, i) => (i === 0 ? b ^ 1 : b));
+    }
     this.#file.data = this.#buffer;
     this.#file.lastModified = Date.now();
   }
@@ -65,14 +96,20 @@ export class FakeFileHandle {
   constructor(
     public name: string,
     data: Uint8Array | string,
-    private readonly log: FakeLog,
+    readonly log: FakeLog,
     lastModified = 1_700_000_000_000,
   ) {
     this.data = typeof data === 'string' ? new TextEncoder().encode(data) : data;
     this.lastModified = lastModified;
   }
 
+  /** Place prise par les autres fichiers du support, renseigné par FakeDirectoryHandle. */
+  usedByOthers: () => number = () => 0;
+  /** Fichier présent dans la liste mais illisible (carte abîmée). */
+  unreadable = false;
+
   async getFile(): Promise<File> {
+    if (this.unreadable || this.log.unplugged) throw domError('NotReadableError');
     return new File([this.data as Uint8Array<ArrayBuffer>], this.name, { lastModified: this.lastModified });
   }
 
@@ -140,8 +177,45 @@ export class FakeDirectoryHandle {
     if (!options?.create) throw domError('NotFoundError');
     this.log.mutations.push(`create ${name}`);
     const file = new FakeFileHandle(name, new Uint8Array(0), this.log);
+    file.usedByOthers = () => this.top().usedBytes() - file.data.byteLength;
     this.children.set(name, file);
     return file;
+  }
+
+  top(): FakeDirectoryHandle {
+    return this.parent?.top() ?? this;
+  }
+
+  usedBytes(): number {
+    let total = 0;
+    for (const child of this.children.values()) total += child instanceof FakeFileHandle ? child.data.byteLength : child.usedBytes();
+    return total;
+  }
+
+  /** Élément à ce chemin (« ESAM/_systeme/x.json »). */
+  at(path: string): FakeDirectoryHandle | FakeFileHandle | undefined {
+    let node: FakeDirectoryHandle | FakeFileHandle | undefined = this;
+    for (const name of path.split('/').filter(Boolean)) node = node instanceof FakeDirectoryHandle ? node.children.get(name) : undefined;
+    return node;
+  }
+
+  /** Tous les fichiers, chemin et contenu. */
+  files(prefix = ''): Record<string, string> {
+    const all: Record<string, string> = {};
+    for (const [name, child] of this.children) {
+      if (child instanceof FakeFileHandle) all[prefix + name] = new TextDecoder().decode(child.data);
+      else Object.assign(all, child.files(`${prefix}${name}/`));
+    }
+    return all;
+  }
+
+  async resolve(other: unknown): Promise<string[] | null> {
+    if (other === this) return [];
+    for (const [name, child] of this.children) {
+      const inside = child === other ? [] : child instanceof FakeDirectoryHandle ? await child.resolve(other) : null;
+      if (inside) return [name, ...inside];
+    }
+    return null;
   }
 
   async removeEntry(name: string): Promise<void> {
@@ -163,6 +237,7 @@ export class FakeDirectoryHandle {
   }
 
   async *values(): AsyncIterableIterator<FakeDirectoryHandle | FakeFileHandle> {
+    if (this.log.unplugged) throw domError('NotFoundError');
     for (const child of this.children.values()) yield child;
   }
 

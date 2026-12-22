@@ -3,7 +3,10 @@
  *
  * - Installation : précache de la coquille (pages, fichiers du build listés dans
  *   precache.json, généré par vite.config.ts, et fichiers de public/).
- * - Navigation : réseau d'abord, repli sur le cache hors réseau.
+ * - Navigation : réseau d'abord, repli sur le cache hors réseau ou si le réseau met
+ *   plus de 3 s à répondre (réseau très faible en montagne). La page reçue du réseau
+ *   n'est pas mise en cache : elle peut venir d'un build plus récent dont les fichiers
+ *   ne sont pas dans ce cache-ci. Seul le précache, cohérent, sert hors réseau.
  * - Fichiers hashés (assets/) : cache d'abord.
  * - Autres fichiers du site : réseau d'abord, repli sur le cache.
  * La version vient du paramètre ?v= de l'URL d'enregistrement (identifiant du build) :
@@ -20,15 +23,15 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      let files = [];
-      try {
-        const response = await fetch(new URL('precache.json', SCOPE), { cache: 'no-store' });
-        if (response.ok) files = await response.json();
-      } catch {
-        // Hors réseau pendant l'installation : la coquille minimale suffit.
-      }
-      const urls = ['./', ...files].map((path) => new URL(path, SCOPE).href);
-      await cache.addAll([...new Set(urls)]);
+      // Liste ou fichier manquant : l'installation échoue et l'ancienne version, complète,
+      // reste en service. Le navigateur réessaiera à la prochaine ouverture.
+      const response = await fetch(new URL('precache.json', SCOPE), { cache: 'no-store' });
+      if (!response.ok) throw new Error(`precache.json : ${response.status}`);
+      const files = await response.json();
+      const urls = [...new Set(['./', ...files].map((path) => new URL(path, SCOPE).href))];
+      // cache: 'reload' : sans cela, le cache HTTP (10 min sur GitHub Pages) peut fournir
+      // la page de l'ancien build, qui réclame des fichiers absents du nouveau cache.
+      await cache.addAll(urls.map((url) => new Request(url, { cache: 'reload' })));
       await self.skipWaiting();
     })(),
   );
@@ -44,22 +47,34 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-async function networkFirst(request, fallbackUrl) {
+// ignoreVary : un en-tête « Vary: Origin » du serveur ferait ignorer un fichier pourtant en cache.
+const MATCH = { ignoreVary: true };
+const NETWORK_TIMEOUT_MS = 3000;
+
+function fetchWithTimeout(request) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('réseau trop lent')), NETWORK_TIMEOUT_MS);
+    fetch(request).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+async function networkFirst(request, { fallbackUrl, store }) {
   const cache = await caches.open(CACHE);
+  const cached = (await cache.match(request, { ...MATCH, ignoreSearch: true })) || (fallbackUrl && (await cache.match(fallbackUrl, MATCH)));
+  // Rien en cache : on laisse au réseau tout le temps qu'il lui faut.
+  if (!cached) return fetch(request);
   try {
-    const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
+    const response = await fetchWithTimeout(request);
+    if (store && response.ok) await cache.put(request, response.clone());
     return response;
-  } catch (error) {
-    const cached = (await cache.match(request, { ignoreSearch: true })) || (fallbackUrl && (await cache.match(fallbackUrl)));
-    if (cached) return cached;
-    throw error;
+  } catch {
+    return cached;
   }
 }
 
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request, MATCH);
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok) await cache.put(request, response.clone());
@@ -82,12 +97,12 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      networkFirst(request, navigationFallback(url)).catch(async () => (await caches.match(SCOPE)) || Response.error()),
+      networkFirst(request, { fallbackUrl: navigationFallback(url), store: false }).catch(async () => (await caches.match(SCOPE, MATCH)) || Response.error()),
     );
   } else if (request.url.startsWith(ASSETS)) {
     event.respondWith(cacheFirst(request));
   } else {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(request, { store: true }));
   }
 });
 

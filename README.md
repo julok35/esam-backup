@@ -8,9 +8,10 @@ installation, et hors réseau.
 
 Adresse : https://julok35.github.io/esam-backup/
 
-> **Étape 0 en cours.** Seule la page de test est disponible : elle vérifie que le
-> téléphone sait lire une carte et écrire sur le SSD. L'appli de sauvegarde n'est
-> pas encore utilisable.
+> **MVP à valider.** L'appli copie et vérifie une carte entière, mais n'a pas encore été
+> essayée sur le téléphone avec le vrai matériel : faire d'abord
+> [les tests manuels](docs/lot-1-tests-manuels.md). Gestes sur le terrain :
+> [fiche d'usage](docs/fiche-usage.md).
 
 ## Développement
 

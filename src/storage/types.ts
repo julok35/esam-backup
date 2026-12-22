@@ -19,6 +19,7 @@
  * - ensureDirectory : création des dossiers manquants (mimeType dossier) ;
  * - writeFile / openWriter : envoi reprenable (uploadType=resumable), resumeAt
  *   correspondant à l'offset confirmé par Drive ;
+ * - removeFile : files.update (trashed) ;
  * - renameDirectory : files.update du champ name ;
  * - freeSpace : about.get (storageQuota), ou null si quota illimité ou inconnu.
  * Il pourra en plus exposer le sha256Checksum renvoyé par Drive pour la vérification.
@@ -29,7 +30,7 @@ export type EntryKind = 'file' | 'directory';
 export interface StorageEntry {
   name: string;
   kind: EntryKind;
-  /** Taille en octets, null pour un dossier. */
+  /** Taille en octets, null pour un dossier ou pour un fichier illisible (list seulement). */
   size: number | null;
   /** Date de modification en millisecondes depuis l'époque Unix, null pour un dossier. */
   lastModified: number | null;
@@ -86,7 +87,10 @@ export interface ChunkWriter {
   write(chunk: Uint8Array): Promise<void>;
   /** Valide l'écriture. Tant que close() n'est pas appelé, rien n'est garanti sur le support. */
   close(): Promise<void>;
-  /** Abandonne les écritures depuis l'ouverture. */
+  /**
+   * Abandonne les écritures depuis l'ouverture. Si le fichier a été créé par cette
+   * ouverture, il est supprimé : pas de fichier vide laissé derrière.
+   */
   abort(): Promise<void>;
 }
 
@@ -97,6 +101,11 @@ export interface StorageBackend extends ReadableStorage {
   /** Crée le fichier à partir d'un flux et renvoie le nombre d'octets écrits. */
   writeFile(path: string, source: ReadableStream<Uint8Array>, options?: WriteFileOptions): Promise<number>;
   openWriter(path: string, options?: OpenWriterOptions): Promise<ChunkWriter>;
+  /**
+   * Supprime un fichier. Réservé aux fichiers que l'appli vient de créer (copie non
+   * conforme ou interrompue) : jamais un fichier trouvé sur le support.
+   */
+  removeFile(path: string): Promise<void>;
   /** Renomme un dossier dans son dossier parent. Refus si le nouveau nom existe. */
   renameDirectory(path: string, newName: string): Promise<void>;
   /** Espace libre en octets, ou null si le support ne permet pas de le connaître. */

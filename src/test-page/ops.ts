@@ -8,46 +8,12 @@ import type { ScanResult } from './context';
 import { isMeasureError, makeFailure, MeasureError, type FailurePhase, type WriteFailure } from './failure';
 import { PhaseTimer, RateMeter, rechunk, sizeStats } from './measure';
 import { patternChunks } from './pattern';
-import { StreamingSha256 } from '../platform';
+import { StreamingSha256, streamChunks } from '../platform';
 import { joinPath, type ChunkWriter, type ReadableStorage, type StorageBackend } from '../storage';
 
+export { pickDirectory, streamChunks, type PickResult } from '../platform';
+
 export type Progress = (done: number, meter: RateMeter) => void;
-
-export interface PickResult {
-  handle: FileSystemDirectoryHandle;
-  /** Option startIn effectivement acceptée ("removable", ou "aucune"). */
-  startIn: string;
-}
-
-/**
- * Ouvre le sélecteur de dossier. Essaie d'abord startIn: 'removable' (option non
- * standard, refusée par TypeError si Chrome ne la connaît pas), puis sans startIn.
- */
-export async function pickDirectory(mode: FileSystemPermissionMode, id: string): Promise<PickResult> {
-  const picker = window.showDirectoryPicker;
-  if (typeof picker !== 'function') throw new DOMException('showDirectoryPicker absent', 'NotSupportedError');
-  try {
-    const options = { mode, id, startIn: 'removable' } as unknown as DirectoryPickerOptions;
-    return { handle: await picker.call(window, options), startIn: 'removable' };
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-  }
-  return { handle: await picker.call(window, { mode, id }), startIn: 'aucune (removable refusé)' };
-}
-
-/** Parcourt un flux morceau par morceau (sans dépendre de l'itération asynchrone native). */
-export async function* streamChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
-  const reader = stream.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      yield value;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 /** Parcours récursif complet d'un stockage en lecture. Les dossiers illisibles sont notés, pas bloquants. */
 export async function scanStorage(storage: ReadableStorage, onProgress?: (files: number, bytes: number) => void): Promise<ScanResult> {
@@ -64,9 +30,11 @@ export async function scanStorage(storage: ReadableStorage, onProgress?: (files:
       if (entry.kind === 'directory') {
         dirs += 1;
         queue.push(child);
+      } else if (entry.size === null) {
+        errors.push(`${child} : fichier illisible`);
       } else {
-        files.push({ path: child, name: entry.name, size: entry.size ?? 0, lastModified: entry.lastModified ?? 0 });
-        totalBytes += entry.size ?? 0;
+        files.push({ path: child, name: entry.name, size: entry.size, lastModified: entry.lastModified ?? 0 });
+        totalBytes += entry.size;
       }
     }
     onProgress?.(files.length, totalBytes);

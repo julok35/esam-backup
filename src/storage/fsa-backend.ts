@@ -52,11 +52,14 @@ async function fileExists(dir: FileSystemDirectoryHandle, name: string): Promise
 class FsaChunkWriter implements ChunkWriter {
   #offset: number;
   readonly #stream: FileSystemWritableFileStream;
+  /** Supprime le fichier s'il a été créé par cette ouverture (null sinon). */
+  readonly #discard: (() => Promise<void>) | null;
   #done = false;
 
-  constructor(stream: FileSystemWritableFileStream, offset: number) {
+  constructor(stream: FileSystemWritableFileStream, offset: number, discard: (() => Promise<void>) | null = null) {
     this.#stream = stream;
     this.#offset = offset;
+    this.#discard = discard;
   }
 
   get offset(): number {
@@ -79,6 +82,7 @@ class FsaChunkWriter implements ChunkWriter {
     try {
       await this.#stream.close();
     } catch (error) {
+      await this.#discard?.();
       throw toStorageError(error);
     }
   }
@@ -91,6 +95,7 @@ class FsaChunkWriter implements ChunkWriter {
     } catch {
       // Rien à faire : l'écriture est de toute façon abandonnée.
     }
+    await this.#discard?.();
   }
 }
 
@@ -175,10 +180,25 @@ export class FsaDirectoryBackend implements StorageBackend {
     if (exists && (options.ifExists ?? 'fail') === 'fail') {
       throw new StorageError('already-exists', path);
     }
+    // getFileHandle({ create: true }) pose tout de suite un fichier vide : sans ce
+    // nettoyage, un échec bloquerait le nom pour l'essai suivant.
+    const discard = exists ? null : () => dir.removeEntry(name).catch(() => undefined);
     try {
       const handle = await dir.getFileHandle(name, { create: true });
       const stream = await handle.createWritable({ keepExistingData: false });
-      return new FsaChunkWriter(stream, 0);
+      return new FsaChunkWriter(stream, 0, discard);
+    } catch (error) {
+      await discard?.();
+      throw toStorageError(error, path);
+    }
+  }
+
+  async removeFile(path: string): Promise<void> {
+    const { parent, name } = splitParent(path);
+    const dir = await resolveDirectory(this.#root, parent);
+    try {
+      await dir.getFileHandle(name); // refuse un dossier
+      await dir.removeEntry(name);
     } catch (error) {
       throw toStorageError(error, path);
     }

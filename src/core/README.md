@@ -51,8 +51,8 @@ Flux prévu pour l'import (lots 1 et 2) :
 3. Pour chaque fichier lu : empreinte calculée pendant la lecture, puis
    `decideAfterHash(index, fichier, sha, nomsDuDossierCible)` : `duplicate`
    (« déjà sauvegardé », emplacement existant), `copy-as` (nom suffixé) ou `copy`.
-   Pour `copy`, la copie se fait sous un nom temporaire et la décision est prise à
-   la fin de la lecture (le contenu peut déjà exister sous un autre nom).
+   La décision est prise à la fin de la lecture, avant de valider l'écriture (le
+   contenu peut déjà exister sous un autre nom). `src/import` applique ce flux.
 4. `addEntry` pour chaque fichier copié, `serializeIndex`, puis
    `verifyConsistency(attendus, relus)` sur le SSD.
 

@@ -26,15 +26,16 @@ Brief complet : `ESAM_Brief_ClaudeCode_Sauvegarde.md` (v0.2), hors dépôt.
 ## Arborescence
 
 ```
-index.html                 coquille de l'appli (écran d'accueil)
+index.html                 coquille de l'appli
 test/index.html            page de test de l'étape 0
 public/                    copié tel quel : manifest.webmanifest, sw.js, icons/
 scripts/                   check-typo.mjs (règle des tirets), make-icons.mjs
-src/app/                   point d'entrée de la coquille
+src/app/                   écrans de l'appli (accueil, analyse, rangement, copie, résultat)
+src/import/                sauvegarde d'une carte, sans DOM (testée avec le faux système de fichiers)
 src/test-page/             point d'entrée de la page de test
 src/core/                  logique pure, sans DOM ni API navigateur (testée par vitest)
 src/storage/               StorageBackend, FsaDirectoryBackend, ReadOnlySource
-src/platform/              handles (IndexedDB, permissions), hash, wakelock, notify, sw-register
+src/platform/              handles (IndexedDB, permissions), picker, streams, hash, wakelock, notify, sw-register
 src/ui/                    base.css (styles communs), dom.ts (helpers h, $, render)
 src/types/                 compléments de types (File System Access, __BUILD_ID__)
 tests/                     tests vitest (*.test.ts), faux système de fichiers dans helpers/
@@ -49,6 +50,24 @@ Imports : `import { ReadOnlySource, FsaDirectoryBackend } from '../storage'` et
 Ajouter une page : créer `<nom>/index.html` qui charge `/src/<nom>/main.ts`, puis
 l'ajouter dans `build.rolldownOptions.input` de `vite.config.ts`. Le service worker
 la met en cache automatiquement (liste `precache.json` générée au build).
+
+## Sauvegarde (`src/import`)
+
+- `prepareImport` parcourt la carte et planifie ; `runImport` copie. Chaque fichier est
+  lu, haché et écrit en un passage, puis **relu sur le SSD** pour comparer les empreintes.
+  « Sauvegarde terminée » exige zéro échec, zéro illisible, zéro fichier non traité.
+- **Nom définitif dès l'écriture** : `move()` est absent sur le S24 Ultra, donc pas de
+  nom temporaire. Un doublon reconnu en fin de lecture est abandonné avant `close()`.
+- **Fichier refusé par Chrome** (1 Go en échec à l'étape 0, cause inconnue) : second
+  essai, puis morceaux `nom.001`, `nom.002` (convention 7-Zip) de 256 Mo, réduits de
+  moitié jusqu'à 16 Mo. Dans l'index, `parts` donne leur nombre ; `sha256` et `size`
+  décrivent le fichier complet. Limites apprises gardées tant que la page est ouverte.
+- **L'index ne suffit pas pour dire « déjà sauvegardé »** : `dropMissingEntries` contrôle
+  que le fichier est toujours sur le SSD, à la bonne taille.
+- Index écrit en deux exemplaires, toutes les 30 s et à la fin.
+- `removeFile` ne sert qu'aux fichiers que l'import en cours vient de créer. Seul un
+  fichier de 0 octet (copie coupée net) peut être rempli sur place.
+- `destinationProblem` refuse comme SSD un dossier qui ressemble à une carte.
 
 ## Règles de nommage du SSD
 
@@ -69,7 +88,8 @@ Convention du Drive existant : `AAAA-MM-JJ Animal(aux) - Lieu`
 - **Fichiers** : noms d'origine conservés. Suffixe `_2`, `_3` uniquement en cas de
   collision de nom avec un contenu différent. Contenu identique : pas de copie,
   signalé « déjà sauvegardé ». Aucun écrasement possible.
-- Renommage ultérieur d'un dossier possible depuis l'appli.
+- Renommage ultérieur d'un dossier depuis l'appli : prévu, mais bloqué par l'absence de
+  `move()` sur le S24 Ultra.
 
 ## Règle absolue : aucune écriture sur une carte source
 
@@ -137,7 +157,11 @@ Source : GitHub Actions).
   Page de test livrée (`test/`, `src/test-page/`, protocole
   `docs/etape-0-tests-manuels.md`) : résultats du S24 Ultra attendus (CSV).
   Premiers résultats du 03/11 : lecture OK, écriture 1 Mo OK, 1 Go en échec, move absent, confirmation d'accès à chaque ouverture (test par paliers ajouté pour trouver la limite).
-- [ ] Lots 1 à 7, dans l'ordre, chacun utilisable seul.
+- [ ] **MVP (lot 1 et dédoublonnage du lot 2) écrit, à valider sur le S24 Ultra** :
+  `docs/lot-1-tests-manuels.md`. Écrit avant la fin de l'étape 0 à la demande de Julien.
+- [ ] Reste du lot 2 : fiches et statuts des cartes (logique prête dans `src/core/card.ts`,
+  pas d'écran), reconstruction de l'index.
+- [ ] Lots 3 à 7, dans l'ordre, chacun utilisable seul.
 
 Points à lever à l'étape 0 : identification des cartes sans identifiant de volume,
 validité des poignées après rebranchement, prise en charge de `move()` pour renommer

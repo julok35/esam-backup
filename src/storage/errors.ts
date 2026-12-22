@@ -3,6 +3,7 @@ export type StorageErrorCode =
   | 'already-exists'
   | 'wrong-kind'
   | 'permission'
+  | 'write-refused'
   | 'unavailable'
   | 'no-space'
   | 'unsupported'
@@ -16,6 +17,7 @@ const USER_MESSAGES: Record<StorageErrorCode, string> = {
   'already-exists': 'Un élément porte déjà ce nom. Choisissez un autre nom.',
   'wrong-kind': "L'élément attendu n'est pas du bon type (fichier ou dossier).",
   permission: "L'accès a été refusé. Autorisez l'accès au dossier puis réessayez.",
+  'write-refused': "Le téléphone n'a pas réussi à écrire ce fichier. Vérifiez que le SSD est bien branché puis réessayez.",
   unavailable: 'Le support ne répond plus. Rebranchez-le puis choisissez à nouveau le dossier.',
   'no-space': "Plus assez de place sur le support. Libérez de l'espace puis réessayez.",
   unsupported: "Cette opération n'est pas possible sur ce téléphone.",
@@ -49,8 +51,14 @@ export function toStorageError(error: unknown, detail?: string): StorageError {
       return new StorageError('wrong-kind', detail, error);
     case 'NotAllowedError':
     case 'SecurityError':
-    case 'NoModificationAllowedError':
       return new StorageError('permission', detail, error);
+    case 'NoModificationAllowedError':
+      // Vu sur le S24 Ultra en écrivant 1 Go alors que l'accès était accordé : ce n'est
+      // pas un refus d'autorisation, redemander l'accès n'y changerait rien.
+      return new StorageError('write-refused', detail, error);
+    case 'TypeError':
+      // Nom que le navigateur refuse (ex. « .lnk », point final).
+      return new StorageError('invalid-path', detail, error);
     case 'InvalidStateError':
       return new StorageError('unavailable', detail, error);
     case 'QuotaExceededError':
