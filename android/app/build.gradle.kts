@@ -1,0 +1,81 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// Clé d'essai : hors du dépôt, qui est public. Le fichier de réglages (storeFile,
+// storePassword, keyAlias, keyPassword) est donné par la variable d'environnement
+// ESAM_KEYSTORE_PROPERTIES, ou posé dans android/keystore.properties (ignoré par git).
+// Sans lui, la version release est compilée mais non signée.
+val signingFile = System.getenv("ESAM_KEYSTORE_PROPERTIES")?.let { File(it) }
+    ?: rootProject.file("keystore.properties")
+val signingProperties = Properties().apply {
+    if (signingFile.isFile) signingFile.inputStream().use { load(it) }
+}
+
+android {
+    namespace = "fr.julok.esamsauvegarde"
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
+
+    defaultConfig {
+        applicationId = "fr.julok.esamsauvegarde"
+        minSdk = 34
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0-lot1"
+    }
+
+    signingConfigs {
+        if (signingProperties.isNotEmpty()) {
+            create("essai") {
+                storeFile = File(signingProperties.getProperty("storeFile"))
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("essai")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
+
+    lint {
+        warningsAsErrors = false
+        abortOnError = true
+    }
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation(libs.coroutines.android)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.androidx.core)
+    implementation(libs.play.services.auth)
+    testImplementation(libs.junit)
+}
