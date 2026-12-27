@@ -25,7 +25,7 @@ Tout ce qui dépend du téléphone, du hub, du vrai SSD et de Google reste à v�
 
 ## 1. Installer l'appli
 
-1. Télécharger le fichier `ESAM-Sauvegarde-0.1.0-lot1.apk` sur le téléphone, puis l'ouvrir.
+1. Télécharger le fichier `ESAM-Sauvegarde-0.1.1-lot1.apk` sur le téléphone, puis l'ouvrir.
 2. Android demande d'autoriser l'installation depuis cette source : accepter pour l'appli utilisée
    (Chrome, Claude, Mes fichiers), puis revenir et appuyer sur **Installer**.
 3. Si Samsung bloque l'installation : Paramètres, Sécurité et confidentialité, **Blocage automatique**,
@@ -78,7 +78,7 @@ contenir le fichier.
 | B3 | Ouvrir la copie avec une appli vidéo du téléphone | Elle se lit, y compris à la fin | |
 | B4 | Fichier de plus de 4 Go | Vert, un seul fichier | |
 | B5 | Choisir la carte quand l'appli demande le SSD | Refus, ou question. Répondre **Non** : rien n'est écrit | |
-| B6 | Débrancher le SSD pendant une copie | Jamais « réussi ». Android peut fermer l'appli : la rouvrir, elle doit signaler la copie incomplète. Un fichier `.esam-partiel` peut rester : ne pas l'utiliser | |
+| B6 (support sans données uniques) | Débrancher le SSD pendant une copie | Jamais « réussi ». Android peut fermer l'appli : la rouvrir, elle doit signaler la copie incomplète. Un fichier `.esam-partiel` peut rester : ne pas l'utiliser | |
 | B7 | Débrancher la carte pendant une copie | Message clair, jamais « réussi » | |
 | B8 | **Arrêter** pendant une copie | « Essai arrêté », copie incomplète supprimée | |
 | B9 | Comparer les fichiers déjà présents sur le SSD avant et après | Aucun changement en dehors de `ESAM/_essais/` | |
@@ -154,7 +154,7 @@ Attendre au moins 5 minutes. Google indique que cela peut parfois prendre quelqu
 | Ce qui s'affiche | Que faire |
 |---|---|
 | « Connexion refusée », ou une page Google parlant de l'administrateur | L'ESAM bloque les applis extérieures. Demander à l'administrateur Google de l'ESAM d'autoriser l'appli |
-| « Google ne reconnaît pas cette appli (erreur 10) » | Vérifier le nom du package et l'empreinte SHA-1 (3.6), attendre, réessayer |
+| « Google ne reconnaît pas cette appli » ou « Google n'a pas pu répondre » | Vérifier le nom du package et l'empreinte SHA-1 (3.6), attendre, réessayer |
 | Le Drive partagé ou le dossier n'est pas proposé | Le noter avec une capture d'écran : c'est un résultat important |
 
 ### A2. Dossier de test (points 1 et 2)

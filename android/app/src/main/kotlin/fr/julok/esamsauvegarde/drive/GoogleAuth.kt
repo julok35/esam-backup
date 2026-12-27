@@ -93,7 +93,17 @@ class GoogleAuth(context: Context) : AccessTokens {
         )
 
         private fun temporary(reason: String, cause: Throwable) = DriveException(
-            DriveErrorKind.TEMPORARY, reason, "Google ne répond pas pour le moment. Vérifiez le réseau.", cause = cause,
+            DriveErrorKind.TEMPORARY, reason,
+            "Google n'a pas pu répondre (code : $reason). Si le réglage Google Cloud n'est pas encore fait, ou date " +
+                "de moins de quelques heures, c'est la cause la plus probable. Sinon, vérifiez le réseau.",
+            cause = cause,
+        )
+
+        private fun notConfigured(reason: String, cause: Throwable) = DriveException(
+            DriveErrorKind.ACTION_REQUIRED, reason,
+            "Google ne reconnaît pas cette appli (code : $reason). Le réglage Google Cloud n'est pas fait, ou pas " +
+                "encore pris en compte. Vérifiez le client Android : package fr.julok.esamsauvegarde et empreinte SHA-1.",
+            cause = cause,
         )
 
         /** Traduit une erreur des services Google. Le texte d'origine n'est jamais montré ni noté. */
@@ -110,13 +120,10 @@ class GoogleAuth(context: Context) : AccessTokens {
                     cause = error,
                 )
             }
+            // Même cause que DEVELOPER_ERROR, mais donnée par Google sous un code général.
+            if (NOT_CONFIGURED.any { it in detail }) return notConfigured("$reason-28444", error)
             return when (code) {
-                CommonStatusCodes.DEVELOPER_ERROR -> DriveException(
-                    DriveErrorKind.ACTION_REQUIRED, reason,
-                    "Google ne reconnaît pas cette appli (erreur 10). Dans Google Cloud, vérifiez l'identifiant " +
-                        "fr.julok.esamsauvegarde et l'empreinte SHA-1 de la clé de signature.",
-                    cause = error,
-                )
+                CommonStatusCodes.DEVELOPER_ERROR -> notConfigured(reason, error)
                 CommonStatusCodes.CANCELED -> DriveException(
                     DriveErrorKind.ACTION_REQUIRED, reason, "Connexion annulée.", cause = error,
                 )
@@ -135,6 +142,7 @@ class GoogleAuth(context: Context) : AccessTokens {
             }
         }
 
+        private val NOT_CONFIGURED = listOf("28444", "developer console", "unregistered_on_api_console")
         private val REFUSALS = listOf("access_denied", "admin_policy_enforced", "org_internal", "disallowed_useragent")
     }
 }

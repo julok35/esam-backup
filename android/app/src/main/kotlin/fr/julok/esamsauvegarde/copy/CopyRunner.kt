@@ -2,6 +2,7 @@ package fr.julok.esamsauvegarde.copy
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.copy.CopyEngine
 import fr.julok.esamsauvegarde.core.copy.CopyFailure
@@ -10,10 +11,13 @@ import fr.julok.esamsauvegarde.core.copy.CopyReport
 import fr.julok.esamsauvegarde.core.copy.CopyResult
 import fr.julok.esamsauvegarde.core.copy.CopySettings
 import fr.julok.esamsauvegarde.core.copy.CopyStep
+import fr.julok.esamsauvegarde.core.copy.FailureReason
 import fr.julok.esamsauvegarde.core.copy.Leftover
 import fr.julok.esamsauvegarde.core.copy.RecheckResult
 import fr.julok.esamsauvegarde.core.metrics.ProgressListener
 import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.core.storage.StorageProblem
+import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunSession
 import java.io.FileNotFoundException
@@ -72,7 +76,10 @@ internal class CopyRunner(
                 logFailure(result.failure)
                 logLeftover(result.leftover)
                 settlePending(result.leftover)
-                fail(CopyMessages.failure(result.failure) + CopyMessages.leftover(result.leftover, folder.path))
+                val bothGone = result.failure.reason == FailureReason.STORAGE &&
+                    result.failure.side == StorageSide.SOURCE && !isReachable(ssd)
+                val cause = if (bothGone) CopyMessages.BOTH_GONE else CopyMessages.failure(result.failure)
+                fail(cause + CopyMessages.leftover(result.leftover, folder.path))
             }
         }
     }
@@ -107,9 +114,20 @@ internal class CopyRunner(
             is RecheckResult.Cancelled -> finishCancelled("")
             is RecheckResult.Failed -> {
                 logFailure(result.failure)
-                fail(CopyMessages.failure(result.failure))
+                val ssd = memory.ssd
+                val fileMissing = result.failure.problem == StorageProblem.DISCONNECTED &&
+                    result.failure.reason == FailureReason.STORAGE && ssd != null &&
+                    ssd.volumeId().equals(done.volume, ignoreCase = true) && isReachable(ssd)
+                fail(if (fileMissing) CopyMessages.copyMissing(done.name) else CopyMessages.failure(result.failure))
             }
         }
+    }
+
+    /** Vrai si le dossier choisi répond et n'est pas vide : Android rend une liste vide pour un support retiré. */
+    private fun isReachable(tree: Uri): Boolean = try {
+        Documents.children(resolver, tree, DocumentsContract.getTreeDocumentId(tree), StorageSide.DESTINATION).isNotEmpty()
+    } catch (_: StorageException) {
+        false
     }
 
     private fun guarded(block: () -> Unit) = try {

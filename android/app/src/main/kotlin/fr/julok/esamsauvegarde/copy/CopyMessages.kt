@@ -15,6 +15,11 @@ internal object CopyMessages {
         "sur le SSD. Laissez l'appli ouverte, débranchez le SSD, attendez que l'écran le constate, rebranchez-le, et appuyez sur " +
         "« Contrôler après rebranchement »."
 
+    const val BOTH_GONE = "La carte et le SSD ne répondent plus. Rebranchez-les, puis recommencez la copie."
+
+    fun copyMissing(name: String) = "« $name » n'est plus à sa place sur le SSD, qui répond pourtant. Il a pu être effacé, " +
+        "déplacé ou renommé. Refaites une copie pour le contrôler."
+
     fun problem(side: StorageSide, problem: StorageProblem): String {
         val support = if (side == StorageSide.SOURCE) "la carte" else "le SSD"
         return when (problem) {

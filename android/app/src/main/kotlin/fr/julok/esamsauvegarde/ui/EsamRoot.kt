@@ -55,7 +55,11 @@ fun EsamRoot(
     EsamTheme {
         Surface(Modifier.fillMaxSize(), color = EsamColors.background) {
             BoxWithConstraints(Modifier.safeDrawingPadding()) {
-                val current = state
+                var selected by rememberSaveable { mutableIntStateOf(0) }
+                // Un essai terminé ne reste affiché que dans son onglet ; un essai en cours, partout.
+                val current = state?.takeIf {
+                    it.outcome == null || selected == if (it.kind == RunKind.COPY) 0 else 1
+                }
                 val panel: @Composable (Modifier, RunState) -> Unit = { modifier, run ->
                     RunPanel(
                         state = run,
@@ -66,13 +70,13 @@ fun EsamRoot(
                 if (maxWidth > maxHeight) {
                     Row {
                         if (current != null) panel(Modifier.weight(1f).fillMaxHeight(), current)
-                        Tabs(Modifier.weight(1f), copyScreen, driveScreen, current)
+                        Tabs(Modifier.weight(1f), copyScreen, driveScreen, state, selected) { selected = it }
                     }
                 } else {
                     val panelHeight = maxHeight * 0.58f
                     Column {
                         if (current != null) panel(Modifier.fillMaxWidth().heightIn(max = panelHeight), current)
-                        Tabs(Modifier.weight(1f), copyScreen, driveScreen, current)
+                        Tabs(Modifier.weight(1f), copyScreen, driveScreen, state, selected) { selected = it }
                     }
                 }
             }
@@ -86,14 +90,15 @@ private fun Tabs(
     copyScreen: @Composable () -> Unit,
     driveScreen: @Composable () -> Unit,
     state: RunState?,
+    selected: Int,
+    onSelect: (Int) -> Unit,
 ) {
-    var selected by rememberSaveable { mutableIntStateOf(0) }
     Column(modifier) {
         PrimaryTabRow(selectedTabIndex = selected, containerColor = EsamColors.background) {
             TABS.forEachIndexed { index, label ->
                 Tab(
                     selected = index == selected,
-                    onClick = { selected = index },
+                    onClick = { onSelect(index) },
                     modifier = Modifier.heightIn(min = 56.dp),
                     selectedContentColor = EsamColors.text,
                     unselectedContentColor = EsamColors.textSecondary,
