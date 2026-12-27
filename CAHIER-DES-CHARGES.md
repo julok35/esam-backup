@@ -172,13 +172,25 @@ L'appli ne voit pas tout le Drive : seulement ce qu'elle a créé ou envoyé, et
 - Bouton « Ouvrir dans Google Drive » pour tout le reste, dont le rangement d'anciens fichiers.
 - Suppression : corbeille Drive uniquement, avec confirmation, et seulement pour les fichiers envoyés par l'appli.
 
-### 5.6 Réseau et batterie
+### 5.6 Vitesse de transfert
+
+Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive.
+
+- **Vitesse actuelle** en Mo/s, lissée sur quelques secondes pour rester lisible. Affichée à l'écran et dans la notification.
+- **Courbe dans le temps**, du début du transfert jusqu'à maintenant, avec la vitesse moyenne et la vitesse maximale. Les pauses, coupures et échecs y sont visibles.
+- Sur la courbe d'envoi, indiquer le réseau utilisé (Wi-Fi ou données mobiles), pour comprendre les ralentissements.
+- Sur la courbe de copie, distinguer la copie de la relecture de contrôle, qui n'ont pas la même vitesse.
+- **Historique :** chaque transfert terminé garde sa courbe, sa durée, son volume et sa vitesse moyenne, pour comparer les cartes, les lecteurs et les réseaux.
+- Le temps restant est calculé à partir de la vitesse récente.
+- Ces mesures restent sur le téléphone. Aucune position GPS n'est enregistrée. Leur enregistrement ne doit pas ralentir le transfert (une mesure par seconde au plus, regroupées ensuite).
+
+### 5.7 Réseau et batterie
 
 - Choix par envoi : Wi-Fi uniquement, ou Wi-Fi et données mobiles.
 - Plafond de données mobiles réglable, avec pause quand il est atteint.
 - Alerte si la batterie est faible et que le hub n'est pas alimenté.
 
-### 5.7 Usage en voiture
+### 5.8 Usage en voiture
 
 - Aucune action nécessaire après le lancement, qui se fait à l'arrêt.
 - Aucune fenêtre bloquante pendant la copie et l'envoi.
@@ -259,8 +271,8 @@ Chaque lot se termine par un essai sur le vrai téléphone avant de passer au su
 1. **Preuve de faisabilité, deux essais indépendants.**
    - **Essai A, Drive :** connexion avec le compte ESAM, choix du dossier « 2026 » du Drive partagé, création d'une intervention de test, envoi avec reprise d'un fichier de plus de 5 Go depuis le SSD, écran éteint. Vérifier les quatre points de la section 8.
    - **Essai B, SSD :** copie d'une vidéo de plus de 1 Go de la carte vers le SSD, en un seul fichier, écran éteint, avec vérification de l'empreinte. C'est ce qui a échoué avec Chrome.
-2. **Envoyer.** Dossier complet du SSD avec ses sous-dossiers, file d'attente, progression totale, relance automatique et manuelle des échecs, vérification, doublons, création de l'intervention sur le Drive.
-3. **Sauvegarder.** Carte entière, index, reprise, doublons, reconnaissance des cartes.
+2. **Envoyer.** Dossier complet du SSD avec ses sous-dossiers, file d'attente, progression totale, relance automatique et manuelle des échecs, vitesse actuelle et courbe, vérification, doublons, création de l'intervention sur le Drive.
+3. **Sauvegarder.** Carte entière, index, reprise, doublons, reconnaissance des cartes, vitesse actuelle et courbe.
 4. **Enchaîner.** « Sauvegarder et envoyer » en un seul lancement, bilan commun, nombre de copies vérifiées.
 5. **Rangement dans Drive et finitions.** Favoris, récents, déplacement, données mobiles, batterie, historique, diffusion Google Play.
 
@@ -294,6 +306,7 @@ Si l'essai A échoue, l'envoi est à revoir, mais la sauvegarde peut avancer. Si
 
 **Les deux ensemble**
 
+- [ ] La vitesse actuelle et sa courbe s'affichent pour la copie et pour l'envoi, et la courbe est complète même si l'écran est resté éteint.
 - [ ] Une seule saisie de l'intervention, puis plus aucune action jusqu'au bilan.
 
 ## 12. À confirmer par Julok
