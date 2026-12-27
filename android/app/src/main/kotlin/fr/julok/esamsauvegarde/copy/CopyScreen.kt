@@ -43,6 +43,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.run.RunHub
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val Ink = Color.White
 private val Muted = Color(0xFFC8D0D8)
@@ -62,6 +65,13 @@ fun CopyScreen() {
     val running = run.let { it != null && it.outcome == null }
 
     LaunchedEffect(Unit) { UnplugWatcher.start(context) }
+    // Les nouvelles d'Android peuvent manquer : tant que l'écran est ouvert, regarder aussi soi-même.
+    LaunchedEffect(state.done, running) {
+        while (state.done?.unpluggedSince == false && !running) {
+            withContext(Dispatchers.IO) { UnplugWatcher.check(context) }
+            delay(2_000)
+        }
+    }
     LifecycleResumeEffect(running) {
         CopyModel.refresh(context)
         onPauseOrDispose { }
@@ -123,7 +133,7 @@ fun CopyScreen() {
             )
             Line(
                 if (done.unpluggedSince) "Débranchement du SSD constaté. Rebranchez-le, puis lancez le contrôle."
-                else "Laissez l'appli ouverte, débranchez le SSD, puis rebranchez-le avant de lancer le contrôle.",
+                else "Laissez l'appli ouverte, débranchez le SSD et attendez que cette phrase change avant de le rebrancher.",
             )
             SecondaryButton("Contrôler après rebranchement", free) { CopyService.startRecheck(context) }
         }

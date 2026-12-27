@@ -12,7 +12,7 @@ internal object CopyMessages {
     const val BUSY = "Un essai est déjà en cours. Attendez sa fin ou annulez-le."
     const val KEEP_CARD = "C'est une seule copie : ne formatez pas la carte."
     const val UNPROVEN = "Copie identique à l'original, mais rien ne prouve encore qu'elle a été relue " +
-        "sur le SSD. Laissez l'appli ouverte, débranchez puis rebranchez le SSD, et appuyez sur " +
+        "sur le SSD. Laissez l'appli ouverte, débranchez le SSD, attendez que l'écran le constate, rebranchez-le, et appuyez sur " +
         "« Contrôler après rebranchement »."
 
     fun problem(side: StorageSide, problem: StorageProblem): String {

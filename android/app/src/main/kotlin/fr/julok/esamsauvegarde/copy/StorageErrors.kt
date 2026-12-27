@@ -40,6 +40,9 @@ internal fun translate(side: StorageSide, action: String, error: Exception): Sto
         errno != null -> errno.toProblem()
         error is SecurityException -> StorageProblem.ACCESS_LOST
         error is FileNotFoundException -> StorageProblem.DISCONNECTED
+        // Forme prise par la même erreur quand tout le support a disparu.
+        error is IllegalArgumentException && "FileNotFoundException" in error.message.orEmpty() ->
+            StorageProblem.DISCONNECTED
         else -> StorageProblem.IO_ERROR
     }
     val code = errno?.let { OsConstants.errnoName(it.errno) ?: "code ${it.errno}" } ?: error.javaClass.simpleName

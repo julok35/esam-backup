@@ -132,8 +132,9 @@ internal class DeviceReader private constructor(
         }
         val after = deviceBytesOfThisThread()
         firstReadProven = before != null && after != null && ReadProof.isFromDevice(count.toLong(), after - before)
-        // Le départ est pris après cet essai, pour ne pas compter deux fois les mêmes octets.
-        countAtStart = after
+        // En lecture directe, le début sera redemandé au support : ne pas le compter deux fois. En lecture
+        // ordinaire, il est déjà en mémoire et ne sera plus compté : garder cet essai dans le total.
+        countAtStart = if (direct) after else before
     }
 
     private fun setDirect(enabled: Boolean): Boolean = try {

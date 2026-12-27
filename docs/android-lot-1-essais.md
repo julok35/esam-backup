@@ -6,9 +6,14 @@ Deux essais indépendants, pour savoir si l'appli native est possible :
   À faire en premier : **aucun réglage Google n'est nécessaire**.
 - **Essai A, Drive** : envoyer un gros fichier du SSD vers le Drive de l'ESAM.
 
-**Rien de ce qui suit n'est encore validé.** La logique (copie, empreintes, reprise, vitesse, échanges
-avec un faux Drive) est testée sur ordinateur. Tout ce qui dépend du téléphone, du hub, du SSD et de
-Google reste à vérifier ici.
+**Rien de ce qui suit n'est encore validé sur le téléphone.** Déjà vérifié sur ordinateur :
+
+- la logique (copie, empreintes, reprise, vitesse, échanges avec un faux Drive), par des tests automatiques ;
+- l'essai B dans un Android 14 émulé, avec une fausse carte et un faux SSD de 512 Mo : copie de 60 Mo écran
+  éteint, contrôle après rebranchement, SSD retiré en pleine copie. Ce n'est ni un S24 Ultra, ni de l'exFAT,
+  ni un fichier de plus de 1 Go.
+
+Tout ce qui dépend du téléphone, du hub, du vrai SSD et de Google reste à vérifier ici.
 
 ## Avant de commencer
 
@@ -61,7 +66,7 @@ La copie arrive dans `ESAM/_essais/essai-B <date et heure>/`, un dossier neuf à
 contenir le fichier.
 
 1. **Laisser l'appli ouverte**. Éjecter le SSD depuis les notifications d'Android, puis le débrancher.
-2. L'écran doit indiquer « Débranchement du SSD constaté ».
+2. **Attendre** que l'écran indique « Débranchement du SSD constaté » avant de rebrancher.
 3. Rebrancher, attendre quelques secondes, puis **Contrôler après rebranchement**.
 
 ### Liste des essais B
@@ -73,7 +78,7 @@ contenir le fichier.
 | B3 | Ouvrir la copie avec une appli vidéo du téléphone | Elle se lit, y compris à la fin | |
 | B4 | Fichier de plus de 4 Go | Vert, un seul fichier | |
 | B5 | Choisir la carte quand l'appli demande le SSD | Refus, ou question. Répondre **Non** : rien n'est écrit | |
-| B6 | Débrancher le SSD pendant une copie | Message clair, jamais « réussi ». Un fichier `.esam-partiel` peut rester : ne pas l'utiliser | |
+| B6 | Débrancher le SSD pendant une copie | Jamais « réussi ». Android peut fermer l'appli : la rouvrir, elle doit signaler la copie incomplète. Un fichier `.esam-partiel` peut rester : ne pas l'utiliser | |
 | B7 | Débrancher la carte pendant une copie | Message clair, jamais « réussi » | |
 | B8 | **Arrêter** pendant une copie | « Essai arrêté », copie incomplète supprimée | |
 | B9 | Comparer les fichiers déjà présents sur le SSD avant et après | Aucun changement en dehors de `ESAM/_essais/` | |
