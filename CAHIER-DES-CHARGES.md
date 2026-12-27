@@ -180,6 +180,7 @@ Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive
 - **Courbe dans le temps**, du début du transfert jusqu'à maintenant, avec la vitesse moyenne et la vitesse maximale. Les pauses, coupures et échecs y sont visibles.
 - Sur la courbe d'envoi, indiquer le réseau utilisé (Wi-Fi ou données mobiles), pour comprendre les ralentissements.
 - Sur la courbe de copie, distinguer la copie de la relecture de contrôle, qui n'ont pas la même vitesse.
+- **Expliquer les ralentissements :** Julok constate avec du bon matériel des vitesses qui baissent, remontent, puis rebaissent. Enregistrer sur la même frise l'état thermique du téléphone donné par Android, le type de réseau, le fichier en cours et le volume déjà écrit. Causes à départager : chauffe du téléphone, chauffe ou cache rapide du SSD plein, réseau, petits fichiers. Afficher une cause seulement si les mesures la montrent, sinon dire qu'elle n'est pas connue.
 - **Historique :** chaque transfert terminé garde sa courbe, sa durée, son volume et sa vitesse moyenne, pour comparer les cartes, les lecteurs et les réseaux.
 - Le temps restant est calculé à partir de la vitesse récente.
 - Ces mesures restent sur le téléphone. Aucune position GPS n'est enregistrée. Leur enregistrement ne doit pas ralentir le transfert (une mesure par seconde au plus, regroupées ensuite).
