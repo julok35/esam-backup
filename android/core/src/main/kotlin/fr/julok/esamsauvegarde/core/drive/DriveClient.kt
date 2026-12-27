@@ -1,0 +1,195 @@
+package fr.julok.esamsauvegarde.core.drive
+
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+
+data class DriveItem(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    /** Non nul seulement dans un Drive partagé. */
+    val driveId: String?,
+    val canAddChildren: Boolean?,
+    val size: Long?,
+    /** En minuscules. Peut manquer juste après l'envoi. */
+    val sha256: String?,
+    /** Lu seulement : l'appli ne met jamais rien à la corbeille. */
+    val trashed: Boolean,
+) {
+    val isFolder: Boolean get() = mimeType == DriveClient.FOLDER_TYPE
+
+    // Le journal et les messages d'erreur ne doivent jamais citer un identifiant de Drive.
+    override fun toString() = "DriveItem(dossier=$isFolder)"
+}
+
+data class DriveAccount(val email: String)
+
+/**
+ * Appels simples à l'API Drive v3. Aucune méthode de suppression ni de mise à la corbeille.
+ * [http] est relu à chaque appel, pour suivre un changement de réseau.
+ */
+class DriveClient(
+    private val tokens: AccessTokens,
+    private val baseUrl: HttpUrl = GOOGLE_URL,
+    private val control: UploadControl = UploadControl(),
+    private val http: () -> OkHttpClient,
+) {
+    fun getItem(id: String): DriveItem = readItem(
+        callJson {
+            url(files().addPathSegment(id).addQueryParameter("fields", ITEM_FIELDS).build())
+        },
+    )
+
+    fun createFolder(parentId: String, name: String): DriveItem {
+        val metadata = buildJsonObject {
+            put("name", name)
+            put("mimeType", FOLDER_TYPE)
+            put("parents", buildJsonArray { add(JsonPrimitive(parentId)) })
+        }
+        return readItem(
+            callJson {
+                url(files().addQueryParameter("fields", ITEM_FIELDS).build())
+                post(metadata.toString().toRequestBody(JSON))
+            },
+        )
+    }
+
+    /** Fichier complet déjà créé par l'envoi [attemptId], ou null. Google ne liste que des envois terminés. */
+    fun findUploaded(attemptId: String): DriveItem? {
+        require(ATTEMPT_ID.matches(attemptId)) { "Identifiant d'essai incorrect" }
+        val answer = callJson {
+            url(
+                files()
+                    .addQueryParameter("q", "appProperties has { key='$ATTEMPT_KEY' and value='$attemptId' }")
+                    .addQueryParameter("corpora", "allDrives")
+                    .addQueryParameter("includeItemsFromAllDrives", "true")
+                    .addQueryParameter("pageSize", "10")
+                    .addQueryParameter("fields", "files($ITEM_FIELDS)")
+                    .build(),
+            )
+        }
+        return (answer["files"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.let(::readItem) }
+            .firstOrNull { !it.trashed }
+    }
+
+    /** Compte auquel appartient le jeton. À garder en stockage privé, jamais dans le journal. */
+    fun about(): DriveAccount {
+        val answer = callJson {
+            url(
+                baseUrl.newBuilder().addPathSegments("drive/v3/about")
+                    .addQueryParameter("fields", "user(emailAddress)").build(),
+            )
+        }
+        val email = (answer["user"] as? JsonObject)?.text("emailAddress") ?: throw unreadable()
+        return DriveAccount(email)
+    }
+
+    private fun files() = baseUrl.newBuilder().addPathSegments("drive/v3/files")
+        .addQueryParameter("supportsAllDrives", "true")
+
+    private fun callJson(prepare: Request.Builder.() -> Unit): JsonObject = withFreshToken(tokens) { token ->
+        val request = Request.Builder().apply(prepare).authorize(token, baseUrl)
+        control.execute({ http().newCall(request) }) { response ->
+            val body = response.readText()
+            if (!response.isSuccessful) throw response.toDriveException(body)
+            parseObject(body) ?: throw unreadable()
+        }
+    }
+
+    private fun readItem(json: JsonObject) = DriveItem(
+        id = json.text("id") ?: throw unreadable(),
+        name = json.text("name").orEmpty(),
+        mimeType = json.text("mimeType").orEmpty(),
+        driveId = json.text("driveId"),
+        canAddChildren = ((json["capabilities"] as? JsonObject)?.get("canAddChildren") as? JsonPrimitive)?.booleanOrNull,
+        size = (json["size"] as? JsonPrimitive)?.longOrNull,
+        sha256 = json.text("sha256Checksum")?.lowercase(),
+        trashed = (json["trashed"] as? JsonPrimitive)?.booleanOrNull ?: false,
+    )
+
+    companion object {
+        val GOOGLE_URL: HttpUrl = "https://www.googleapis.com/".toHttpUrl()
+        const val FOLDER_TYPE = "application/vnd.google-apps.folder"
+        internal const val ATTEMPT_KEY = "esamEssai"
+        internal val JSON = "application/json; charset=UTF-8".toMediaType()
+        private val ATTEMPT_ID = Regex("[0-9a-f-]{8,64}")
+        private const val ITEM_FIELDS =
+            "id,name,mimeType,driveId,capabilities/canAddChildren,size,sha256Checksum,trashed"
+
+        /**
+         * Réglages communs. Aucune nouvelle tentative ni redirection automatique : un fichier envoyé
+         * en flux ne peut pas être rejoué, et le jeton ne doit pas suivre une redirection.
+         * HTTP/1.1 : une connexion par envoi, dont un blocage se voit au délai d'écriture.
+         */
+        fun newHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+}
+
+internal fun unreadable(cause: Throwable? = null) = DriveException(
+    DriveErrorKind.TEMPORARY, "unreadableAnswer", "Réponse de Google illisible.", cause = cause,
+)
+
+/** Exécute [call], et une seconde fois avec un jeton neuf si le premier est refusé. */
+internal fun <T> withFreshToken(tokens: AccessTokens, call: (String) -> T): T {
+    val token = tokens.current()
+    try {
+        return call(token)
+    } catch (e: DriveException) {
+        if (e.kind != DriveErrorKind.TOKEN_EXPIRED) throw e
+    }
+    tokens.invalidate(token)
+    try {
+        return call(tokens.current())
+    } catch (e: DriveException) {
+        if (e.kind != DriveErrorKind.TOKEN_EXPIRED) throw e
+        throw DriveException(
+            DriveErrorKind.AUTHORIZATION_REQUIRED, e.reason, e.userMessage, e.httpCode, cause = e,
+        )
+    }
+}
+
+/** Ajoute le jeton, après avoir vérifié que la requête part bien vers l'hôte attendu. */
+internal fun Request.Builder.authorize(token: String, expected: HttpUrl): Request {
+    val request = header("Authorization", "Bearer $token").build()
+    check(request.url.hasSameOrigin(expected)) { "Adresse inattendue : jeton non envoyé" }
+    return request
+}
+
+internal fun HttpUrl.hasSameOrigin(other: HttpUrl) =
+    scheme == other.scheme && host == other.host && port == other.port
+
+internal fun Response.toDriveException(body: String) = DriveErrors.fromResponse(code, body, header("Retry-After"))
+
+/** Corps de réponse, limité : Drive ne renvoie ici que de petits textes. */
+internal fun Response.readText(): String {
+    val source = body.source()
+    if (source.request(MAX_ANSWER + 1)) throw IOException("Réponse trop longue")
+    return source.readUtf8()
+}
+
+private const val MAX_ANSWER = 1L shl 20

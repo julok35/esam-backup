@@ -1,0 +1,174 @@
+package fr.julok.esamsauvegarde.core.drive
+
+import java.security.MessageDigest
+import java.util.Collections
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import okhttp3.HttpUrl
+import okio.Buffer
+
+/** Imitation de Drive, qui garde réellement les octets reçus pour comparer le contenu final. */
+class FakeDrive : AutoCloseable {
+    class StoredFile(val id: String, val name: String, val parent: String, val attempt: String?, val content: ByteArray)
+
+    class Session(val name: String, val parent: String, val attempt: String, val total: Long) {
+        val received = Buffer()
+        var finishedId: String? = null
+        var expired = false
+    }
+
+    data class Seen(val method: String, val url: HttpUrl, val token: String?, val contentRange: String?, val bodySize: Long)
+
+    private val server = MockWebServer()
+    private var nextId = 0
+
+    val requests: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
+    val files = Collections.synchronizedMap(linkedMapOf<String, StoredFile>())
+    val sessions = Collections.synchronizedMap(linkedMapOf<String, Session>())
+
+    @Volatile var validToken = "jeton-1"
+
+    /** Réponses imposées au prochain envoi d'octets, dans l'ordre. Null : traitement normal. */
+    val onData = ArrayDeque<(Session, ByteArray) -> MockResponse?>()
+
+    /** Réponses imposées à la prochaine question d'état. */
+    val onQuestion = ArrayDeque<(Session) -> MockResponse?>()
+    val onOpen = ArrayDeque<() -> MockResponse>()
+
+    /** Coupe la connexion au milieu du corps des prochaines requêtes d'envoi. */
+    @Volatile var cutsInsideBody = 0
+
+    /** Transforme la fiche renvoyée par files.get. */
+    var describe: (StoredFile) -> String = { file ->
+        """{"id":"${file.id}","name":"${file.name}","mimeType":"video/mp4","driveId":"drive-1",
+           "size":"${file.content.size}","sha256Checksum":"${sha256(file.content)}"}"""
+    }
+    var getFailure: (() -> MockResponse)? = null
+
+    val url: HttpUrl get() = server.url("/")
+
+    init {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = synchronized(this@FakeDrive) { answer(request) }
+
+            override fun peek(): MockResponse =
+                if (cutsInsideBody > 0) {
+                    MockResponse.Builder().onRequestBody(SocketEffect.CloseSocket()).build()
+                } else {
+                    MockResponse()
+                }
+        }
+        server.start()
+    }
+
+    private fun answer(request: RecordedRequest): MockResponse {
+        val url = request.url
+        val token = request.headers["Authorization"]?.removePrefix("Bearer ")
+        requests += Seen(request.method, url, token, request.headers["Content-Range"], request.bodySize)
+        if (token != validToken) return error(401, "authError")
+        val body = request.body?.toByteArray() ?: ByteArray(0)
+        val path = url.encodedPath
+        return when {
+            path == "/upload/drive/v3/files" && request.method == "POST" -> open(request, body)
+            path == "/session" && request.method == "PUT" -> put(request, body)
+            path == "/drive/v3/about" -> json("""{"user":{"emailAddress":"essai@example.org"}}""")
+            path == "/drive/v3/files" && request.method == "GET" -> list(url)
+            path == "/drive/v3/files" && request.method == "POST" -> createFolder(body)
+            path.startsWith("/drive/v3/files/") && request.method == "GET" -> get(url.pathSegments.last())
+            else -> error(400, "badRequest")
+        }
+    }
+
+    private fun open(request: RecordedRequest, body: ByteArray): MockResponse {
+        onOpen.removeFirstOrNull()?.let { return it() }
+        val metadata = Json.parseToJsonElement(body.decodeToString()).jsonObject
+        val id = "session-${nextId++}"
+        sessions[id] = Session(
+            metadata.getValue("name").jsonPrimitive.content,
+            metadata.getValue("parents").jsonArray.single().jsonPrimitive.content,
+            metadata.getValue("appProperties").jsonObject.values.single().jsonPrimitive.content,
+            request.headers["X-Upload-Content-Length"]!!.toLong(),
+        )
+        return MockResponse.Builder().code(200).setHeader("Location", "${url}session?upload_id=$id").build()
+    }
+
+    private fun put(request: RecordedRequest, body: ByteArray): MockResponse {
+        val session = sessions[request.url.queryParameter("upload_id")] ?: return error(404, "notFound")
+        val range = request.headers["Content-Range"].orEmpty()
+        if (range.startsWith("bytes */") && session.total > 0) {
+            onQuestion.removeFirstOrNull()?.invoke(session)?.let { return it }
+            if (session.expired) return error(404, "notFound")
+            return status(session)
+        }
+        onData.removeFirstOrNull()?.invoke(session, body)?.let { return it }
+        if (session.expired) return error(404, "notFound")
+        if (session.total > 0) {
+            val start = range.removePrefix("bytes ").substringBefore('-').toLong()
+            check(start == session.received.size) { "Reprise à $start au lieu de ${session.received.size}" }
+        }
+        session.received.write(body)
+        if (session.received.size == session.total) finish(session)
+        return status(session)
+    }
+
+    fun finish(session: Session): StoredFile {
+        val id = "fichier-${nextId++}"
+        val file = StoredFile(id, session.name, session.parent, session.attempt, session.received.copy().readByteArray())
+        files[id] = file
+        session.finishedId = id
+        return file
+    }
+
+    fun status(session: Session): MockResponse {
+        session.finishedId?.let { return json("""{"id":"$it"}""") }
+        val answer = MockResponse.Builder().code(308)
+        if (session.received.size > 0) answer.setHeader("Range", "bytes=0-${session.received.size - 1}")
+        return answer.build()
+    }
+
+    private fun list(url: HttpUrl): MockResponse {
+        val query = url.queryParameter("q").orEmpty()
+        val found = synchronized(files) { files.values.filter { it.attempt != null && query.contains("'${it.attempt}'") } }
+        return json("""{"files":[${found.joinToString(",") { describe(it) }}]}""")
+    }
+
+    private fun get(id: String): MockResponse {
+        getFailure?.let { return it() }
+        val file = files[id] ?: return error(404, "notFound")
+        return json(describe(file))
+    }
+
+    private fun createFolder(body: ByteArray): MockResponse {
+        val metadata: JsonObject = Json.parseToJsonElement(body.decodeToString()).jsonObject
+        val parent = (metadata.getValue("parents") as JsonArray).single().jsonPrimitive.content
+        return json(
+            """{"id":"dossier-${nextId++}","name":${metadata["name"]},"mimeType":${metadata["mimeType"]},
+               "driveId":"$parent","capabilities":{"canAddChildren":true}}""",
+        )
+    }
+
+    override fun close() = server.close()
+
+    companion object {
+        fun json(body: String) = MockResponse.Builder().code(200).body(body).build()
+
+        fun error(code: Int, reason: String) = MockResponse.Builder().code(code)
+            .body("""{"error":{"code":$code,"message":"secret","errors":[{"domain":"global","reason":"$reason"}]}}""")
+            .build()
+
+        /** La requête est reçue, mais la réponse n'arrive jamais. */
+        fun lostAnswer() = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+
+        fun sha256(bytes: ByteArray) =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+}
