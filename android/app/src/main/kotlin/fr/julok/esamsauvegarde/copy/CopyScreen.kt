@@ -92,7 +92,7 @@ fun CopyScreen() {
         Title("2. SSD")
         Line(
             if (state.hasSsd) "SSD choisi. Aucun fichier existant ne sera modifié."
-            else "Choisissez le SSD lui-même, pas un de ses dossiers.",
+            else "Choisissez le SSD lui-même. Si Android le refuse, choisissez son dossier ESAM, ou créez-le.",
         )
         SecondaryButton(if (state.hasSsd) "Changer de SSD" else "Choisir le SSD", free) { pickSsd.launch(null) }
 

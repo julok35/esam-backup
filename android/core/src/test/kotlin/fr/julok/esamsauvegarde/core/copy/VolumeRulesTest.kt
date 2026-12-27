@@ -28,7 +28,9 @@ class VolumeRulesTest {
         assertNotNull(VolumeRules.cardProblem(picked("BBBB-2222:DCIM"), ssd))
         assertNotNull(VolumeRules.cardProblem(ssd, null))
         assertNotNull(VolumeRules.ssdProblem(picked("CCCC-3333:", "dcim"), null))
-        assertNotNull(VolumeRules.ssdProblem(picked("BBBB-2222:ESAM"), card))
+        assertNotNull(VolumeRules.ssdProblem(picked("BBBB-2222:Divers"), card))
+        assertNotNull(VolumeRules.ssdProblem(picked("BBBB-2222:Divers/ESAM"), card))
+        assertNotNull(VolumeRules.ssdProblem(picked("AAAA-1111:ESAM"), card))
         assertNotNull(VolumeRules.ssdProblem(picked("primary:"), card))
         assertNotNull(VolumeRules.cardProblem(picked("primary:DCIM"), null))
         assertNotNull(VolumeRules.cardProblem(picked("AAAA-1111:", authority = "com.exemple"), null))
@@ -45,6 +47,8 @@ class VolumeRulesTest {
     @Test
     fun `confirmation demandee au moindre doute sur le SSD`() {
         assertNull(VolumeRules.ssdConfirmation(ssd))
+        assertNull(VolumeRules.ssdProblem(picked("BBBB-2222:ESAM", "_essais"), card))
+        assertNotNull(VolumeRules.ssdConfirmation(picked("BBBB-2222:ESAM", "_essais")))
         assertNotNull(VolumeRules.ssdConfirmation(picked("BBBB-2222:")))
         assertNotNull(VolumeRules.ssdConfirmation(picked("BBBB-2222:", "Photos")))
         assertNotNull(VolumeRules.ssdConfirmation(picked("BBBB-2222:", "ESAM", "DCIM")))

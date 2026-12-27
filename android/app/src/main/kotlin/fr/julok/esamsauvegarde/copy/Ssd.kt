@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.system.Os
+import fr.julok.esamsauvegarde.core.copy.PickedFolder
 import fr.julok.esamsauvegarde.core.copy.VolumeRules
 import fr.julok.esamsauvegarde.core.storage.AppendOnlyFolder
 import fr.julok.esamsauvegarde.core.storage.IncompleteFile
@@ -29,7 +30,8 @@ internal class Ssd(private val resolver: ContentResolver, private val tree: Uri)
 
     fun createEssayFolder(now: LocalDateTime): EssayFolder {
         val root = DocumentsContract.getTreeDocumentId(tree)
-        val esam = reuseOrCreate(root, "ESAM")
+        // Le dossier choisi est le SSD entier, ou directement son dossier ESAM.
+        val esam = if (PickedFolder(tree.authority, root).isEsamFolder) root else reuseOrCreate(root, "ESAM")
         val essays = reuseOrCreate(esam, "_essais")
         val name = "essai-B " + now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH'h'mm'm'ss", Locale.ROOT))
         if (children(essays).any { VolumeRules.sameName(it.name, name) }) {

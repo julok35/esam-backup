@@ -40,7 +40,8 @@ passe). Sans elle, il faudrait désinstaller l'appli et refaire le réglage Goog
 
 1. Brancher le hub, la carte et le SSD. Ouvrir l'onglet **Essai B : SSD**.
 2. **Choisir la carte**. Si Android refuse la carte entière, ouvrir son dossier `DCIM` et le choisir.
-3. **Choisir le SSD** : le SSD lui-même, pas un de ses dossiers. Si l'appli demande « Est-ce bien le
+3. **Choisir le SSD** : le SSD lui-même. Si Android le refuse (« Impossible d'utiliser ce dossier »),
+   choisir son dossier `ESAM`, ou le créer sur place. Si l'appli demande « Est-ce bien le
    SSD ? », lire les noms de dossiers affichés avant de confirmer : c'est ce qui évite d'écrire sur une
    autre carte.
 4. Sélectionner une vidéo de plus de 1 Go, puis **Copier et vérifier**.
@@ -76,7 +77,7 @@ contenir le fichier.
 | B7 | Débrancher la carte pendant une copie | Message clair, jamais « réussi » | |
 | B8 | **Arrêter** pendant une copie | « Essai arrêté », copie incomplète supprimée | |
 | B9 | Comparer les fichiers déjà présents sur le SSD avant et après | Aucun changement en dehors de `ESAM/_essais/` | |
-| B10 | Comparer la carte avant et après, sur un ordinateur | Mêmes fichiers. Android peut créer lui-même des dossiers comme `Android` : le noter | |
+| B10 | Comparer la carte avant et après, sur un ordinateur | Mêmes fichiers. Android, et non l'appli, peut créer des dossiers vides (`Android`, `Alarms`, `Music`...) dès le branchement : comparer avec une carte branchée sans ouvrir l'appli | |
 
 **Vitesse.** Noter la vitesse moyenne de copie, puis celle de relecture. L'objectif est 80 % de la vitesse
 de lecture de la carte. Si la copie dure plusieurs minutes, regarder la courbe : la bande du dessous

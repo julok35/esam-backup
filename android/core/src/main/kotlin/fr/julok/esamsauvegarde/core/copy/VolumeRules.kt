@@ -13,6 +13,9 @@ data class PickedFolder(
 ) {
     val volume: String get() = documentId.substringBefore(':')
     val isRoot: Boolean get() = documentId.substringAfter(':', "").isEmpty()
+
+    /** Dossier ESAM à la racine : repli quand Android refuse le support entier. */
+    val isEsamFolder: Boolean get() = VolumeRules.sameName(documentId.substringAfter(':', ""), "ESAM")
 }
 
 /** Contrôles avant d'accepter une carte ou un SSD. Retournent la raison du refus, ou null. */
@@ -37,8 +40,8 @@ object VolumeRules {
     fun ssdProblem(ssd: PickedFolder, card: PickedFolder?): String? =
         commonProblem(ssd) ?: when {
             sameVolume(ssd, card) -> SAME_VOLUME
-            !ssd.isRoot -> "Choisissez le SSD lui-même, sans entrer dans un de ses dossiers. " +
-                "L'appli y crée son dossier ESAM."
+            !ssd.isRoot && !ssd.isEsamFolder -> "Choisissez le SSD lui-même, sans entrer dans un de ses dossiers. " +
+                "Si Android le refuse, choisissez son dossier ESAM."
             ssd.cameraFolder() != null && !ssd.has("ESAM") ->
                 "Ce support ressemble à une carte de caméra (dossier ${ssd.cameraFolder()}). Rien n'y sera écrit. " +
                     "Choisissez le SSD. Si c'est bien le SSD, créez-y d'abord un dossier ESAM avec l'appli " +
@@ -51,6 +54,10 @@ object VolumeRules {
      * contient un dossier ESAM et aucun dossier de caméra. Se tromper ferait écrire sur une carte.
      */
     fun ssdConfirmation(ssd: PickedFolder): String? {
+        if (ssd.isEsamFolder) {
+            return "L'appli va écrire dans le dossier ESAM du support « ${ssd.volume} ». Est-ce bien le SSD, et non une " +
+                "carte mémoire ?"
+        }
         if (ssd.has("ESAM") && ssd.cameraFolder() == null) return null
         val content = when {
             ssd.subfolders.isEmpty() -> "Il ne contient aucun dossier."
