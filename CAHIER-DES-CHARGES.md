@@ -213,16 +213,50 @@ Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive
 - **Envoi en arrière-plan :** *User-Initiated Data Transfer* (`JobScheduler`, `setUserInitiated(true)`), prévu pour les longs transferts.
   - Ne pas bâtir l'envoi sur `dataSync`, à cause de la même limite de 6 h.
   - Le job doit être créé quand l'appli est visible. Pour « Sauvegarder et envoyer », vérifier au lot 4 comment enchaîner l'envoi alors que le téléphone est déjà verrouillé.
-  - Le système peut l'interrompre : l'état est donc enregistré après chaque bloc.
+  - Le système peut l'interrompre : l'état est donc enregistré régulièrement pendant le transfert.
 - **Envoi :** API Drive v3, `uploadType=resumable`, via OkHttp.
-  - Blocs multiples de 256 Kio, 16 Mio pour commencer.
+  - Envoyer chaque fichier en **une seule requête en flux** : Google indique que c'est le plus rapide. La progression se mesure sur les octets lus. Après une coupure, reprendre à l'octet confirmé par Drive.
+  - Repli si le réseau coupe trop souvent : gros blocs, multiples de 256 Kio.
   - Enregistrer l'URI de session et l'octet confirmé. Avant toute reprise, demander à Drive où il en est.
   - Une session expire au bout d'une semaine : dans ce cas, recommencer ce fichier seulement.
-  - Un ou deux envois simultanés, réglable.
+  - Plusieurs envois simultanés, nombre ajusté selon les mesures (voir 7.1).
 - **Drive partagé :** `supportsAllDrives=true` sur tous les appels, `includeItemsFromAllDrives=true` sur les listes.
 - **Base locale :** Room. **Réglages :** DataStore.
 - **Build :** GitHub Actions, puis tests internes Google Play. Ne pas casser la publication actuelle de l'appli web.
 - **Conventions du dépôt :** interface et documentation en français, jamais de tiret cadratin ni demi-cadratin (contrôlé en CI).
+
+### 7.1 Vitesse : la plus haute possible, sans rien céder sur la vérification
+
+**Principe :** mesurer d'abord, optimiser ensuite. La limite doit être le matériel ou le réseau, jamais l'appli. Aucune optimisation ne supprime un contrôle d'empreinte.
+
+**Carte SD vers SSD**
+
+- Lire, calculer l'empreinte et écrire en parallèle, avec de gros tampons (plusieurs Mio, taille choisie par la mesure).
+- Accéder directement aux fichiers par leur descripteur (`openFileDescriptor`), sans copie intermédiaire sur le téléphone.
+- Utiliser le SHA-256 accéléré par le processeur.
+- Relire un fichier déjà copié sur le SSD pendant que le suivant se copie, si la mesure confirme un gain.
+- S'assurer que la relecture de contrôle vient bien du SSD, et non de la mémoire du téléphone : sinon elle est rapide mais ne prouve rien.
+- Parcourir la carte une seule fois et garder la liste : l'accès aux dossiers par Android est lent.
+
+**SSD vers Drive**
+
+- Envoyer plusieurs fichiers en parallèle, et ajuster leur nombre pendant le transfert : en ajouter tant que la vitesse totale augmente, en retirer sinon.
+- Comparer une connexion partagée (HTTP/2) et des connexions séparées (HTTP/1.1), et garder la plus rapide.
+- Envoyer les petits fichiers (`.SRT`, photos) à côté des grosses vidéos, pour ne pas laisser de temps mort.
+- Ralentir proprement si Google le demande (erreurs 403 et 429), puis réaccélérer.
+
+**Les deux en même temps**
+
+- Mesurer si l'envoi ralentit la copie, car la carte et le SSD partagent le hub. Si c'est le cas, donner la priorité à la copie.
+- Surveiller la température du téléphone, qui peut réduire la vitesse.
+
+**Objectifs, à mesurer sur le S24 Ultra avec le même matériel**
+
+- Copie : au moins 80 % de la vitesse de lecture brute de la carte, relecture non comprise.
+- Envoi : au moins aussi rapide que l'appli Google Drive, au même endroit et sur le même réseau.
+- Noter les mesures dans `docs/`, et les refaire à chaque lot pour repérer un ralentissement.
+
+**Aide au diagnostic :** si la copie est anormalement lente, l'appli le signale et conseille de vérifier le câble, le hub, le lecteur et la carte. Un seul élément en USB 2.0 suffit à tout ralentir.
 
 ## 8. Autorisation Google : sans passer par l'administrateur
 
@@ -271,6 +305,7 @@ Chaque lot se termine par un essai sur le vrai téléphone avant de passer au su
 1. **Preuve de faisabilité, deux essais indépendants.**
    - **Essai A, Drive :** connexion avec le compte ESAM, choix du dossier « 2026 » du Drive partagé, création d'une intervention de test, envoi avec reprise d'un fichier de plus de 5 Go depuis le SSD, écran éteint. Vérifier les quatre points de la section 8.
    - **Essai B, SSD :** copie d'une vidéo de plus de 1 Go de la carte vers le SSD, en un seul fichier, écran éteint, avec vérification de l'empreinte. C'est ce qui a échoué avec Chrome.
+   - Pour les deux essais, noter la vitesse obtenue et la comparer aux objectifs de la section 7.1.
 2. **Envoyer.** Dossier complet du SSD avec ses sous-dossiers, file d'attente, progression totale, relance automatique et manuelle des échecs, vitesse actuelle et courbe, vérification, doublons, création de l'intervention sur le Drive.
 3. **Sauvegarder.** Carte entière, index, reprise, doublons, reconnaissance des cartes, vitesse actuelle et courbe.
 4. **Enchaîner.** « Sauvegarder et envoyer » en un seul lancement, bilan commun, nombre de copies vérifiées.
@@ -306,6 +341,7 @@ Si l'essai A échoue, l'envoi est à revoir, mais la sauvegarde peut avancer. Si
 
 **Les deux ensemble**
 
+- [ ] Les objectifs de vitesse de la section 7.1 sont atteints, mesures à l'appui.
 - [ ] La vitesse actuelle et sa courbe s'affichent pour la copie et pour l'envoi, et la courbe est complète même si l'écran est resté éteint.
 - [ ] Une seule saisie de l'intervention, puis plus aucune action jusqu'au bilan.
 
@@ -338,7 +374,7 @@ aucun fichier existant. Le dépôt est public : n'y mets aucun secret.
 - Transferts lancés par l'utilisateur : https://developer.android.com/develop/background-work/background-tasks/uidt
 - Types de services de premier plan : https://developer.android.com/develop/background-work/services/fgs/service-types
 - Limite des services `dataSync` : https://developer.android.com/develop/background-work/services/fgs/timeout
-- Envois avec reprise : https://developers.google.com/drive/manage-uploads
+- Envois avec reprise : https://developers.google.com/workspace/drive/api/guides/manage-uploads
 - Niveaux d'accès à Drive : https://developers.google.com/workspace/drive/api/guides/api-specific-auth
 - Sélecteur Google sur Android : https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker
 - Modes Testing et In production : https://support.google.com/cloud/answer/15549945
