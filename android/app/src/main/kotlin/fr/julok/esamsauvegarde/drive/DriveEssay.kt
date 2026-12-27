@@ -7,7 +7,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.SsdFolder
+import fr.julok.esamsauvegarde.copy.volumeId
 import fr.julok.esamsauvegarde.core.copy.VolumeRules
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
@@ -258,6 +260,14 @@ object DriveEssay {
         }
         if (volume == "primary" || volume == "home") {
             return@act problem("Ce fichier n'est pas sur le SSD. L'essai doit se faire avec un fichier du SSD.")
+        }
+        val supports = CopyMemory(context)
+        if (volume.equals(supports.card?.volumeId(), ignoreCase = true)) {
+            return@act problem("Ce fichier est sur la carte, pas sur le SSD. Choisissez sa copie sur le SSD.")
+        }
+        val ssd = supports.ssd?.volumeId()
+        if (ssd != null && !volume.equals(ssd, ignoreCase = true)) {
+            return@act problem("Ce fichier n'est pas sur le SSD choisi dans l'essai B. Choisissez un fichier de ce SSD.")
         }
         // Lecture seule : aucune permission d'écriture n'est demandée ni conservée.
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

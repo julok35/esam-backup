@@ -25,7 +25,7 @@ Tout ce qui dépend du téléphone, du hub, du vrai SSD et de Google reste à v�
 
 ## 1. Installer l'appli
 
-1. Télécharger le fichier `ESAM-Sauvegarde-0.1.1-lot1.apk` sur le téléphone, puis l'ouvrir.
+1. Télécharger le fichier `ESAM-Sauvegarde-0.1.2-lot1.apk` sur le téléphone, puis l'ouvrir.
 2. Android demande d'autoriser l'installation depuis cette source : accepter pour l'appli utilisée
    (Chrome, Claude, Mes fichiers), puis revenir et appuyer sur **Installer**.
 3. Si Samsung bloque l'installation : Paramètres, Sécurité et confidentialité, **Blocage automatique**,

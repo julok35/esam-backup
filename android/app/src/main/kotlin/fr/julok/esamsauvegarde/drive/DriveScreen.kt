@@ -1,5 +1,9 @@
 package fr.julok.esamsauvegarde.drive
 
+import fr.julok.esamsauvegarde.copy.CopyMemory
+import android.provider.DocumentsContract
+import android.content.Intent
+import android.content.Context
 import android.Manifest
 import android.content.pm.PackageManager
 import android.text.format.Formatter
@@ -155,7 +159,7 @@ private fun UploadStep(
     val context = LocalContext.current
     var mobile by rememberSaveable { mutableStateOf(false) }
     var slow by rememberSaveable { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+    val picker = rememberLauncherForActivityResult(OpenFromSsd()) {
         if (it != null) DriveEssay.chooseFile(context, it)
     }
     var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -319,5 +323,17 @@ private fun SecondButton(text: String, enabled: Boolean, onClick: () -> Unit) =
     OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled) {
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
+
+/** Ouvre le sélecteur directement sur le SSD choisi dans l'essai B, pour ne pas prendre la carte par erreur. */
+private class OpenFromSsd : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent {
+        val intent = super.createIntent(context, input)
+        CopyMemory(context).ssd?.let {
+            val folder = DocumentsContract.buildDocumentUriUsingTree(it, DocumentsContract.getTreeDocumentId(it))
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, folder)
+        }
+        return intent
+    }
+}
 
 private const val FIVE_GB = 5_000_000_000L

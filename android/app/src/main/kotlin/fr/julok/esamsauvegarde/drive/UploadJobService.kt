@@ -51,6 +51,7 @@ class UploadJobService : JobService() {
     /** Une exécution du travail. Android peut en ouvrir une nouvelle avant la fin réelle de la précédente. */
     private class Execution(val params: JobParameters, @Volatile var http: OkHttpClient) {
         val control = UploadControl()
+        @Volatile var network: Network? = params.network
         @Volatile var session: RunSession? = null
         @Volatile var stopped = false
         @Volatile var finished = false
@@ -79,8 +80,16 @@ class UploadJobService : JobService() {
 
     override fun onNetworkChanged(params: JobParameters) {
         val execution = current ?: return
-        val next = httpFor(params.network)
-        execution.session?.log("network_changed", mapOf("network" to networkName(params.network)))
+        val network = params.network
+        // Android prévient aussi quand le même réseau change de qualité : la connexion reste bonne, et la
+        // couper renverrait des données déjà parties (constaté sur le S24 Ultra, six fois en deux minutes).
+        if (network == null || network == execution.network) {
+            execution.session?.log("network_update", mapOf("network" to networkName(network)))
+            return
+        }
+        execution.network = network
+        val next = httpFor(network)
+        execution.session?.log("network_changed", mapOf("network" to networkName(network)))
         execution.control.restartConnection { execution.http = next }
     }
 
