@@ -112,9 +112,11 @@ internal class DeviceReader private constructor(
         private set
 
     override val method: String
-        get() = (if (direct) "O_DIRECT" else "lecture ordinaire") + ", $origin"
+        get() = (if (direct) "O_DIRECT" else "lecture ordinaire") + ", $origin" +
+            (if (countAtStart == null) ", compteur illisible" else "")
 
     private fun prepare() {
+        allowOwnCounters()
         Os.fsync(fd)
         direct = setDirect(true)
         val before = deviceBytesOfThisThread()
@@ -198,6 +200,19 @@ internal class DeviceReader private constructor(
                     throw error
                 }
             }
+
+        /**
+         * Dans une version publiée, Android réserve à l'administrateur les compteurs de l'appli sur
+         * elle-même. Cet appel rend à l'appli la lecture de ses propres compteurs, et rien d'autre :
+         * une autre appli n'y gagne aucun accès. Un refus laisse la preuve inconnue.
+         */
+        private fun allowOwnCounters() {
+            try {
+                Os.prctl(OsConstants.PR_SET_DUMPABLE, 1, 0, 0, 0)
+            } catch (_: ErrnoException) {
+                // Le compteur restera illisible, et l'appli ne parlera pas de réussite.
+            }
+        }
 
         /** Octets demandés au support par le fil courant, ou null si le téléphone ne le dit pas. */
         private fun deviceBytesOfThisThread(): Long? = try {
