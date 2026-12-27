@@ -10,6 +10,8 @@ technique pour le développement est dans [`CLAUDE.md`](../CLAUDE.md) à la raci
   d'arrêt, grille de résultats à remplir.
 - [`lot-1-tests-manuels.md`](lot-1-tests-manuels.md) : tests du MVP (lots 1 et 2) sur
   le téléphone, à faire avant tout usage réel.
+- [`android-lot-1-essais.md`](android-lot-1-essais.md) : appli Android native, installation, réglage
+  Google et essais B (SSD) et A (Drive).
 - [`fiche-usage.md`](fiche-usage.md) : les gestes sur le terrain, une page.
 
 ## Ce qu'on y met
