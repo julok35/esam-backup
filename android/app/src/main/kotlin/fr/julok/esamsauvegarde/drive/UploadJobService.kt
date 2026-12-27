@@ -227,7 +227,10 @@ class UploadJobService : JobService() {
             } catch (e: DriveException) {
                 if (e.kind == DriveErrorKind.AUTHORIZATION_REQUIRED) {
                     settings.tryUpdate {
-                        it.copy(renewsAlone = Check(CheckStatus.FAILED, "Google a demandé une action pendant l'envoi."))
+                        it.copy(
+                            renewsAlone = Check(CheckStatus.FAILED, "Google a demandé une action pendant l'envoi."),
+                            renewedScreenOffRunId = RENEWAL_FAILED + session.runId,
+                        )
                     }
                     session.message(e.userMessage)
                 }
@@ -241,7 +244,12 @@ class UploadJobService : JobService() {
             val data = mapOf("screen_on" to screenOn, "minutes_since_start" to minutes)
             if (problem == null) {
                 session.log("token_renewed", data)
-                if (!screenOn) settings.tryUpdate { it.copy(renewedScreenOffRunId = session.runId) }
+                if (!screenOn) {
+                    settings.tryUpdate {
+                        if (it.renewedScreenOffRunId == RENEWAL_FAILED + session.runId) it
+                        else it.copy(renewedScreenOffRunId = session.runId)
+                    }
+                }
                 wait = RENEWAL_PERIOD_MS
             } else {
                 session.log("token_renewal_failed", data + ("reason" to problem))

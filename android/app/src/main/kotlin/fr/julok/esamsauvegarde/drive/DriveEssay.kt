@@ -5,7 +5,10 @@ import android.app.job.JobScheduler
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import fr.julok.esamsauvegarde.copy.SsdFolder
+import fr.julok.esamsauvegarde.core.copy.VolumeRules
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
@@ -63,6 +66,15 @@ object DriveEssay {
     internal fun chooseFolder(context: Context, show: (PendingIntent) -> Unit) =
         act("Ouverture de Google...") {
             if (UploadJobService.isBusy(context)) return@act busyUpload()
+            // Un nouvel accord peut être donné sans que l'appli l'apprenne (réseau coupé juste après). La
+            // date et les preuves de l'ancien ne valent donc plus rien dès maintenant.
+            DriveSettingsStore.get(context).update {
+                it.copy(
+                    consentAtMs = null,
+                    lastsSevenDays = Check(),
+                    renewedScreenOffRunId = it.renewedScreenOffRunId?.takeIf { id -> id.startsWith(RENEWAL_FAILED) },
+                )
+            }
             val result = GoogleAuth(context).requestFolder()
             val screens = result.pendingIntent
             if (result.hasResolution() && screens != null) {
@@ -199,7 +211,8 @@ object DriveEssay {
         val store = DriveSettingsStore.get(context)
         val settings = store.settings.value
         val email = settings.email ?: return@act problem("Connectez-vous d'abord à l'étape 1.")
-        val consentAt = settings.consentAtMs ?: return@act problem("Connectez-vous d'abord à l'étape 1.")
+        val consentAt = settings.consentAtMs
+            ?: return@act problem("La date de votre accord n'est pas connue. Refaites l'étape 1.")
         val ageMs = System.currentTimeMillis() - consentAt
         val age = "${TimeUnit.MILLISECONDS.toDays(ageMs)} jour(s) après l'accord"
         try {
@@ -238,9 +251,20 @@ object DriveEssay {
     }
 
     internal fun chooseFile(context: Context, uri: Uri) = act("Lecture du fichier choisi...") {
+        val volume = if (uri.authority == VolumeRules.STORAGE_AUTHORITY) {
+            DocumentsContract.getDocumentId(uri).substringBefore(':').lowercase()
+        } else {
+            "primary"
+        }
+        if (volume == "primary" || volume == "home") {
+            return@act problem("Ce fichier n'est pas sur le SSD. L'essai doit se faire avec un fichier du SSD.")
+        }
         // Lecture seule : aucune permission d'écriture n'est demandée ni conservée.
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val source = DocumentSource(context, uri)
+        if (source.name.endsWith(SsdFolder.TEMPORARY_SUFFIX, ignoreCase = true)) {
+            return@act problem("Ce fichier est une copie incomplète. Choisissez un fichier terminé.")
+        }
         val file = ChosenFile(uri.toString(), source.name, source.mimeType, source.open().use { it.size })
         DriveSettingsStore.get(context).update { it.copy(file = file) }
         null

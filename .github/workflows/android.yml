@@ -1,0 +1,39 @@
+# Compile et teste l'appli Android (dossier android/). Aucun secret, aucune publication :
+# l'APK signé se fait hors de GitHub, avec la clé d'essai gardée hors du dépôt.
+name: Android
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Paquets du SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;37.0.0" > /dev/null
+      - run: ./gradlew :core:test :app:assembleDebug :app:lintDebug

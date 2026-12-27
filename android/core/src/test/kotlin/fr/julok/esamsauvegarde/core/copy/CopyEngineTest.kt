@@ -58,7 +58,11 @@ class CopyEngineTest {
         side: StorageSide,
         problem: StorageProblem = StorageProblem.IO_ERROR,
         reason: FailureReason = FailureReason.STORAGE,
-        leftover: Leftover = Leftover.Deleted,
+        // SSD en panne : la suppression demandée ne prouve pas que le fichier a disparu.
+        leftover: Leftover = if (side == StorageSide.DESTINATION && reason == FailureReason.STORAGE &&
+            problem in setOf(StorageProblem.IO_ERROR, StorageProblem.DISCONNECTED)
+        ) Leftover.Incomplete("DJI_0001.MP4.esam-partiel") else Leftover.Deleted,
+        stillThere: Boolean = leftover is Leftover.VerifiedNotFinalized,
     ) {
         val failed = result as CopyResult.Failed
         assertEquals(step, failed.failure.step)
@@ -67,8 +71,7 @@ class CopyEngineTest {
         assertEquals(reason, failed.failure.reason)
         assertEquals(leftover, failed.leftover)
         assertNull(folder.files["DJI_0001.MP4"])
-        assertEquals(leftover is Leftover.Incomplete || leftover is Leftover.VerifiedNotFinalized,
-            "DJI_0001.MP4.esam-partiel" in folder.files)
+        assertEquals(stillThere, "DJI_0001.MP4.esam-partiel" in folder.files)
     }
 
     @Test
@@ -213,7 +216,7 @@ class CopyEngineTest {
     fun `commit qui echoue, le fichier verifie est garde`() {
         folder.onCommit = { throw ioError(StorageSide.DESTINATION) }
         assertFailed(copy(), CopyStep.COMMITTING, StorageSide.DESTINATION,
-            leftover = Leftover.VerifiedNotFinalized("DJI_0001.MP4.esam-partiel"))
+            leftover = Leftover.VerifiedNotFinalized("DJI_0001.MP4.esam-partiel", "DJI_0001.MP4", proven = true))
         assertFalse("discard" in folder.events)
         assertArrayEquals(content, folder.files["DJI_0001.MP4.esam-partiel"])
     }
@@ -264,7 +267,15 @@ class CopyEngineTest {
         folder.discardWorks = false
         folder.failWriteAt = 0
         assertFailed(copy(), CopyStep.COPYING, StorageSide.DESTINATION,
-            leftover = Leftover.Incomplete("DJI_0001.MP4.esam-partiel"))
+            leftover = Leftover.Incomplete("DJI_0001.MP4.esam-partiel"), stillThere = true)
+    }
+
+    @Test
+    fun `commit qui echoue sans preuve de relecture, l'absence de preuve est dite`() {
+        folder.deviceBytes = { 0 }
+        folder.onCommit = { throw ioError(StorageSide.DESTINATION) }
+        assertFailed(copy(), CopyStep.COMMITTING, StorageSide.DESTINATION,
+            leftover = Leftover.VerifiedNotFinalized("DJI_0001.MP4.esam-partiel", "DJI_0001.MP4", proven = false))
     }
 
     private fun assertCancelled(result: CopyResult, step: CopyStep, leftover: Leftover) {

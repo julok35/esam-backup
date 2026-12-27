@@ -57,11 +57,11 @@ internal class CopyRunner(
             is CopyResult.Verified -> {
                 remember(file, result.finalName, result.report, result.sha256, ssd.volumeId())
                 finish(RunOutcome.VERIFIED, "Copie vérifiée : « ${result.finalName} » est dans ${folder.path}, " +
-                    "identique à l'original et relue sur le SSD.")
+                    "identique à l'original et relue sur le SSD. ${CopyMessages.KEEP_CARD}")
             }
             is CopyResult.MatchUnproven -> {
                 remember(file, result.finalName, result.report, result.sha256, ssd.volumeId())
-                finish(RunOutcome.MATCH_UNPROVEN, "${CopyMessages.UNPROVEN} Fichier : « ${result.finalName} », dans ${folder.path}.")
+                finish(RunOutcome.MATCH_UNPROVEN, "${CopyMessages.UNPROVEN} Fichier : « ${result.finalName} », dans ${folder.path}. ${CopyMessages.KEEP_CARD}")
             }
             is CopyResult.Cancelled -> {
                 logLeftover(result.leftover)
@@ -80,12 +80,14 @@ internal class CopyRunner(
     fun recheck() = guarded {
         val done = memory.done ?: return@guarded refuse("Aucune copie à contrôler. Faites d'abord une copie.")
         session.log("recheck_start", mapOf("size" to done.size, "unpluggedSince" to done.unpluggedSince))
-        // Ce contrôle remet le fichier en mémoire : un prochain contrôle demandera un nouveau débranchement.
-        if (done.unpluggedSince) memory.setUnplugged(false)
         val result = CopyEngine(settings).recheck(
             open = {
                 DeviceReader.open("accès standard") {
                     resolver.openFileDescriptor(done.file, "r") ?: throw FileNotFoundException()
+                }.also {
+                    // La lecture a commencé et remet le fichier en mémoire : un prochain contrôle
+                    // demandera un nouveau débranchement. Un essai SSD encore débranché ne compte pas.
+                    if (done.unpluggedSince) memory.setUnplugged(false)
                 }
             },
             expectedSize = done.size,
@@ -97,7 +99,7 @@ internal class CopyRunner(
         logReport("recheck_end", result.report)
         when (result) {
             is RecheckResult.Match -> if (result.proven) {
-                finish(RunOutcome.VERIFIED, "« ${done.name} » a été relu sur le SSD : il est identique à l'original.")
+                finish(RunOutcome.VERIFIED, "« ${done.name} » a été relu sur le SSD : il est identique à l'original. ${CopyMessages.KEEP_CARD}")
             } else {
                 finish(RunOutcome.MATCH_UNPROVEN, "Fichier identique, mais l'appli n'a pas vu le SSD se débrancher " +
                     "depuis la dernière lecture. Laissez l'appli ouverte, débranchez puis rebranchez le SSD, et recommencez.")
@@ -143,7 +145,7 @@ internal class CopyRunner(
 
     /** Garde la note seulement s'il reste quelque chose d'incomplet sur le SSD. */
     private fun settlePending(leftover: Leftover) {
-        if (leftover is Leftover.Deleted || leftover is Leftover.VerifiedNotFinalized) memory.pending = null
+        if (leftover is Leftover.Deleted) memory.pending = null
     }
 
     private fun refuse(message: String) {

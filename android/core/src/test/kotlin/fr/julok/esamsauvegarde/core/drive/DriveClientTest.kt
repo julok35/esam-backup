@@ -34,7 +34,21 @@ class DriveClientTest {
     }
 
     @Test
-    fun `recherche sans resultat`() = assertNull(client.findUploaded(UploadState.newAttemptId()))
+    fun `recherche sans resultat`() = assertNull(client.findUploaded(UploadState.newAttemptId(), "dossier-1"))
+
+    @Test
+    fun `recherche dans le Drive du dossier, et recherche partielle jamais prise pour une absence`() {
+        client.findUploaded(UploadState.newAttemptId(), "dossier-1")
+        assertEquals("drive", drive.requests.last().url.queryParameter("corpora"))
+        assertEquals("drive-1", drive.requests.last().url.queryParameter("driveId"))
+        drive.incompleteSearch = true
+        try {
+            client.findUploaded(UploadState.newAttemptId(), "dossier-1")
+            fail()
+        } catch (e: DriveException) {
+            assertEquals(DriveErrorKind.TEMPORARY, e.kind)
+        }
+    }
 
     @Test
     fun `element introuvable`() = try {

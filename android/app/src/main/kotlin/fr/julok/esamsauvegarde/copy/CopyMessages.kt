@@ -10,6 +10,7 @@ import fr.julok.esamsauvegarde.core.storage.StorageSide
 /** Phrases affichées telles quelles : dire quoi faire, sans jargon. */
 internal object CopyMessages {
     const val BUSY = "Un essai est déjà en cours. Attendez sa fin ou annulez-le."
+    const val KEEP_CARD = "C'est une seule copie : ne formatez pas la carte."
     const val UNPROVEN = "Copie identique à l'original, mais rien ne prouve encore qu'elle a été relue " +
         "sur le SSD. Laissez l'appli ouverte, débranchez puis rebranchez le SSD, et appuyez sur " +
         "« Contrôler après rebranchement »."
@@ -49,10 +50,14 @@ internal object CopyMessages {
         Leftover.Nothing -> ""
         Leftover.Deleted -> " La copie incomplète a été supprimée du SSD."
         is Leftover.Incomplete ->
-            " Une copie incomplète, « ${leftover.name} », est restée sur le SSD dans ${folder.orEmpty()}."
+            " Une copie incomplète, « ${leftover.name} », a pu rester sur le SSD dans ${folder.orEmpty()}. " +
+                "Ne l'utilisez pas."
         is Leftover.VerifiedNotFinalized ->
-            " Le contenu copié est bon, mais le fichier n'a pas pu être terminé. Il est conservé sous le nom " +
-                "« ${leftover.name} » dans ${folder.orEmpty()}."
+            " La copie n'a pas pu être terminée. " +
+                (if (leftover.proven) "Son contenu, relu sur le SSD, était identique à l'original. "
+                else "Rien ne prouve qu'elle est bonne sur le SSD. ") +
+                "Elle est conservée dans ${folder.orEmpty()}, sous le nom « ${leftover.name} » ou " +
+                "« ${leftover.finalName} ». Ne vous y fiez pas : recommencez l'essai."
     }
 
     fun pending(pending: PendingCopy): String =

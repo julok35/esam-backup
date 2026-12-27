@@ -18,6 +18,13 @@ data class PickedFolder(
 /** Contrôles avant d'accepter une carte ou un SSD. Retournent la raison du refus, ou null. */
 object VolumeRules {
     const val STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+    private const val SHOWN_FOLDERS = 8
+
+    /** Dossiers créés par les caméras et les drones : DCIM, « 100MEDIA », « DJI_001 », Sony, Panasonic. */
+    private val CAMERA_FOLDER = Regex(
+        "dcim|\\d{3}[a-z0-9_]{5}|dji_\\d.*|private|misc|avf_info|m4root|clip",
+        RegexOption.IGNORE_CASE,
+    )
     private val INTERNAL_VOLUMES = setOf("primary", "home")
 
     fun cardProblem(card: PickedFolder, ssd: PickedFolder?): String? =
@@ -32,10 +39,28 @@ object VolumeRules {
             sameVolume(ssd, card) -> SAME_VOLUME
             !ssd.isRoot -> "Choisissez le SSD lui-même, sans entrer dans un de ses dossiers. " +
                 "L'appli y crée son dossier ESAM."
-            ssd.has("DCIM") && !ssd.has("ESAM") ->
-                "Ce support ressemble à une carte de caméra (dossier DCIM). Rien n'y sera écrit. Choisissez le SSD."
+            ssd.cameraFolder() != null && !ssd.has("ESAM") ->
+                "Ce support ressemble à une carte de caméra (dossier ${ssd.cameraFolder()}). Rien n'y sera écrit. " +
+                    "Choisissez le SSD. Si c'est bien le SSD, créez-y d'abord un dossier ESAM avec l'appli " +
+                    "Fichiers du téléphone, puis recommencez."
             else -> null
         }
+
+    /**
+     * Question à poser avant d'accepter ce SSD, ou null s'il est reconnu sans doute possible : il
+     * contient un dossier ESAM et aucun dossier de caméra. Se tromper ferait écrire sur une carte.
+     */
+    fun ssdConfirmation(ssd: PickedFolder): String? {
+        if (ssd.has("ESAM") && ssd.cameraFolder() == null) return null
+        val content = when {
+            ssd.subfolders.isEmpty() -> "Il ne contient aucun dossier."
+            else -> "Il contient : " + ssd.subfolders.take(SHOWN_FOLDERS).joinToString(", ") +
+                (if (ssd.subfolders.size > SHOWN_FOLDERS) "..." else ".")
+        }
+        return "L'appli va écrire sur le support « ${ssd.volume} ». $content Est-ce bien le SSD, et non une carte mémoire ?"
+    }
+
+    private fun PickedFolder.cameraFolder() = subfolders.firstOrNull { CAMERA_FOLDER.matches(it) }
 
     /** Même nom pour un système de fichiers exFAT : casse et forme des accents ignorées. */
     fun sameName(first: String, second: String): Boolean = foldName(first) == foldName(second)

@@ -72,7 +72,7 @@ class CopyEngine(private val settings: CopySettings = CopySettings()) {
         } catch (_: CancelledException) {
             CopyResult.Cancelled(step, leftover(), recorder.report)
         } catch (error: Throwable) {
-            CopyResult.Failed(failure(step, error), leftover(), recorder.report)
+            CopyResult.Failed(failure(step, error), leftover(error), recorder.report)
         }
 
         private fun run(): CopyResult {
@@ -158,16 +158,24 @@ class CopyEngine(private val settings: CopySettings = CopySettings()) {
             }
         }
 
-        private fun leftover(): Leftover {
+        private fun leftover(error: Throwable? = null): Leftover {
             val created = file ?: return Leftover.Nothing
             // Dès que le nom définitif est demandé, le contenu est vérifié : ne plus rien supprimer.
-            if (step == CopyStep.COMMITTING) return Leftover.VerifiedNotFinalized(created.temporaryName)
+            if (step == CopyStep.COMMITTING) {
+                return Leftover.VerifiedNotFinalized(
+                    created.temporaryName, finalName,
+                    ReadProof.isFromDevice(recorder.report.size ?: 0, recorder.report.bytesFromDevice),
+                )
+            }
             val deleted = try {
                 created.discard()
             } catch (_: Throwable) {
                 false
             }
-            return if (deleted) Leftover.Deleted else Leftover.Incomplete(created.temporaryName)
+            // SSD en panne ou arraché : l'effacement a pu ne jamais atteindre le support.
+            val ssdFailing = error is StorageException && error.side == StorageSide.DESTINATION &&
+                (error.problem == StorageProblem.DISCONNECTED || error.problem == StorageProblem.IO_ERROR)
+            return if (deleted && !ssdFailing) Leftover.Deleted else Leftover.Incomplete(created.temporaryName)
         }
     }
 

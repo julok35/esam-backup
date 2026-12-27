@@ -30,6 +30,8 @@ internal data class CopyUiState(
     val done: DoneCopy? = null,
     val pending: PendingCopy? = null,
     val error: String? = null,
+    /** SSD choisi mais pas encore accepté : question à poser, et dossier concerné. */
+    val ssdQuestion: Pair<String, Uri>? = null,
 )
 
 /** État de l'écran de copie, gardé tant que l'appli vit. */
@@ -77,10 +79,18 @@ internal object CopyModel {
         null
     }
 
-    fun pickSsd(context: Context, tree: Uri) = check(context) { app, resolver, memory ->
+    fun forgetSsdQuestion() = mutable.update { it.copy(ssdQuestion = null) }
+
+    fun pickSsd(context: Context, tree: Uri, confirmed: Boolean = false) = check(context) { app, resolver, memory ->
         val picked = Documents.describe(resolver, tree, StorageSide.DESTINATION)
         val card = memory.card?.let { pickedVolume(it) }
+        mutable.update { it.copy(ssdQuestion = null) }
         VolumeRules.ssdProblem(picked, card)?.let { return@check it }
+        val question = if (confirmed) null else VolumeRules.ssdConfirmation(picked)
+        if (question != null) {
+            mutable.update { it.copy(ssdQuestion = question to tree) }
+            return@check null
+        }
         resolver.takePersistableUriPermission(
             tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
         )

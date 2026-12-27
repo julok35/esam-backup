@@ -238,7 +238,7 @@ internal class ResumableUploader(private val context: UploadContext) {
     private fun findFinished(): String? {
         repeat(config.searchAttempts) { attempt ->
             if (attempt > 0) control.pause(config.searchPauseMs)
-            context.client.findUploaded(state.attemptId)?.let { return it.id }
+            context.client.findUploaded(state.attemptId, state.parentId)?.let { return it.id }
         }
         return null
     }

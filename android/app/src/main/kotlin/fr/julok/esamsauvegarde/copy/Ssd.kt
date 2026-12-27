@@ -35,7 +35,7 @@ internal class Ssd(private val resolver: ContentResolver, private val tree: Uri)
         if (children(essays).any { VolumeRules.sameName(it.name, name) }) {
             throw StorageException(SIDE, StorageProblem.NAME_TAKEN, "dossier d'essai déjà présent")
         }
-        return EssayFolder("ESAM/_essais/$name", SsdFolder(resolver, tree, createFolder(essays, name)))
+        return EssayFolder("ESAM/_essais/$name", SsdFolder(resolver, tree, essays, createFolder(essays, name)))
     }
 
     private fun children(folderId: String) = Documents.children(resolver, tree, folderId, SIDE)
@@ -70,6 +70,7 @@ private fun createDocument(resolver: ContentResolver, tree: Uri, parentId: Strin
 internal class SsdFolder(
     private val resolver: ContentResolver,
     private val tree: Uri,
+    private val parentId: String,
     private val folderId: String,
 ) : AppendOnlyFolder {
     var onCreating: (temporaryName: String) -> Unit = {}
@@ -95,6 +96,15 @@ internal class SsdFolder(
     }
 
     private fun children() = Documents.children(resolver, tree, folderId, SIDE)
+
+    /**
+     * Android rend une liste vide, sans erreur, quand le SSD vient d'être retiré. Une absence ne
+     * compte donc que si le dossier de l'essai est encore visible dans son parent, avant et après.
+     */
+    private fun isGone(documentId: String): Boolean {
+        fun folderVisible() = Documents.children(resolver, tree, parentId, SIDE).any { it.id == folderId }
+        return folderVisible() && children().none { it.id == documentId } && folderVisible()
+    }
 
     /** Seul objet capable d'effacer, et seulement le fichier provisoire qu'il représente. */
     private inner class NewFile(
@@ -177,12 +187,13 @@ internal class SsdFolder(
 
         override fun discard(): Boolean {
             if (commitStarted) return false
-            val present = children().singleOrNull { it.id == DocumentsContract.getDocumentId(createdUri) } ?: return true
+            val createdId = DocumentsContract.getDocumentId(createdUri)
+            val present = children().singleOrNull { it.id == createdId } ?: return isGone(createdId)
             if (present.name != createdName || present.isFolder) return false
             storageCall(SIDE, "suppression de la copie incomplète") {
                 DocumentsContract.deleteDocument(resolver, createdUri)
             }
-            return children().none { VolumeRules.sameName(it.name, createdName) }
+            return isGone(createdId)
         }
 
         private fun open(target: Uri, mode: String): ParcelFileDescriptor = storageCall(SIDE, "ouverture") {

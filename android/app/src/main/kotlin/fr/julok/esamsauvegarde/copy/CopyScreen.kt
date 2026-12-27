@@ -96,6 +96,15 @@ fun CopyScreen() {
         )
         SecondaryButton(if (state.hasSsd) "Changer de SSD" else "Choisir le SSD", free) { pickSsd.launch(null) }
 
+        state.ssdQuestion?.let { (question, tree) ->
+            Notice(question, Danger)
+            SecondaryButton("Oui, c'est le SSD", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
+            SecondaryButton("Non, choisir un autre support", free) {
+                CopyModel.forgetSsdQuestion()
+                pickSsd.launch(null)
+            }
+        }
+
         Title("3. Vidéo à copier")
         Videos(state, free)
 

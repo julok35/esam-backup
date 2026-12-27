@@ -32,11 +32,14 @@ sealed interface Leftover {
     /** La copie incomplète a été supprimée. */
     data object Deleted : Leftover
 
-    /** La copie incomplète n'a pas pu être supprimée. */
+    /** La copie incomplète est restée, ou rien ne prouve qu'elle a disparu. */
     data class Incomplete(val name: String) : Leftover
 
-    /** Contenu vérifié, mais le nom définitif n'est pas confirmé. Le fichier est conservé. */
-    data class VerifiedNotFinalized(val name: String) : Leftover
+    /**
+     * Empreintes identiques, mais le nom définitif n'est pas confirmé : le fichier est conservé, sous
+     * [name] ou déjà sous [finalName]. [proven] : la relecture venait bien du SSD.
+     */
+    data class VerifiedNotFinalized(val name: String, val finalName: String, val proven: Boolean) : Leftover
 }
 
 enum class FailureReason { STORAGE, SIZE_MISMATCH, HASH_MISMATCH, INTERNAL }

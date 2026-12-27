@@ -36,6 +36,21 @@ class VolumeRulesTest {
     }
 
     @Test
+    fun `carte sans DCIM refusee comme SSD`() {
+        for (folders in listOf(listOf("PRIVATE", "MISC"), listOf("100MEDIA"), listOf("DJI_001"), listOf("101_0001"))) {
+            assertNotNull(VolumeRules.ssdProblem(picked("CCCC-3333:", *folders.toTypedArray()), card))
+        }
+    }
+
+    @Test
+    fun `confirmation demandee au moindre doute sur le SSD`() {
+        assertNull(VolumeRules.ssdConfirmation(ssd))
+        assertNotNull(VolumeRules.ssdConfirmation(picked("BBBB-2222:")))
+        assertNotNull(VolumeRules.ssdConfirmation(picked("BBBB-2222:", "Photos")))
+        assertNotNull(VolumeRules.ssdConfirmation(picked("BBBB-2222:", "ESAM", "DCIM")))
+    }
+
+    @Test
     fun `noms compares sans casse ni forme d'accent`() {
         assertTrue(VolumeRules.sameName("Re\u0301sume\u0301.MP4", "R\u00e9sum\u00e9.mp4"))
         assertFalse(VolumeRules.sameName("a.mp4", "b.mp4"))

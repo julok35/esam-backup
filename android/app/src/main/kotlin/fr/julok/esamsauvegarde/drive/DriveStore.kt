@@ -82,6 +82,8 @@ data class DriveFolder(val id: String, val name: String, val driveId: String?)
 
 data class ChosenFile(val uri: String, val name: String, val mimeType: String, val size: Long)
 
+internal const val RENEWAL_FAILED = "échec:"
+
 data class DriveSettings(
     /** Compte choisi. Reste sur le téléphone, jamais dans le journal. */
     val email: String? = null,
@@ -93,7 +95,10 @@ data class DriveSettings(
     val inSharedDrive: Check = Check(),
     val lastsSevenDays: Check = Check(),
     val renewsAlone: Check = Check(),
-    /** Envoi pendant lequel un jeton a été renouvelé écran éteint. */
+    /**
+     * Envoi pendant lequel un jeton a été renouvelé écran éteint. Précédé de [RENEWAL_FAILED] si
+     * Google a demandé une action : cet envoi ne pourra plus jamais valider le point 4.
+     */
     val renewedScreenOffRunId: String? = null,
 ) {
     override fun toString() = "DriveSettings(connecté=${email != null})"

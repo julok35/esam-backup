@@ -71,22 +71,32 @@ class DriveClient(
     }
 
     /** Fichier complet déjà créé par l'envoi [attemptId], ou null. Google ne liste que des envois terminés. */
-    fun findUploaded(attemptId: String): DriveItem? {
+    fun findUploaded(attemptId: String, parentId: String): DriveItem? {
         require(ATTEMPT_ID.matches(attemptId)) { "Identifiant d'essai incorrect" }
+        // Chercher dans le seul Drive concerné : une recherche dans tous peut rester partielle.
+        val driveId = getItem(parentId).driveId
         val answer = callJson {
             url(
                 files()
                     .addQueryParameter("q", "appProperties has { key='$ATTEMPT_KEY' and value='$attemptId' }")
-                    .addQueryParameter("corpora", "allDrives")
+                    .apply {
+                        if (driveId == null) addQueryParameter("corpora", "user")
+                        else addQueryParameter("corpora", "drive").addQueryParameter("driveId", driveId)
+                    }
                     .addQueryParameter("includeItemsFromAllDrives", "true")
                     .addQueryParameter("pageSize", "10")
-                    .addQueryParameter("fields", "files($ITEM_FIELDS)")
+                    .addQueryParameter("fields", "incompleteSearch,files($ITEM_FIELDS)")
                     .build(),
             )
         }
-        return (answer["files"] as? JsonArray).orEmpty()
+        val found = (answer["files"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let(::readItem) }
             .firstOrNull { !it.trashed }
+        // Recherche partielle : conclure « absent » créerait un doublon.
+        if (found == null && (answer["incompleteSearch"] as? JsonPrimitive)?.booleanOrNull == true) {
+            throw DriveException(DriveErrorKind.TEMPORARY, "incompleteSearch", "Recherche incomplète dans Drive.")
+        }
+        return found
     }
 
     /** Compte auquel appartient le jeton. À garder en stockage privé, jamais dans le journal. */

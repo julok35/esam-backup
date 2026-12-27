@@ -52,6 +52,7 @@ class FakeDrive : AutoCloseable {
         """{"id":"${file.id}","name":"${file.name}","mimeType":"video/mp4","driveId":"drive-1",
            "size":"${file.content.size}","sha256Checksum":"${sha256(file.content)}"}"""
     }
+    var incompleteSearch = false
     var getFailure: (() -> MockResponse)? = null
 
     val url: HttpUrl get() = server.url("/")
@@ -138,10 +139,13 @@ class FakeDrive : AutoCloseable {
     private fun list(url: HttpUrl): MockResponse {
         val query = url.queryParameter("q").orEmpty()
         val found = synchronized(files) { files.values.filter { it.attempt != null && query.contains("'${it.attempt}'") } }
-        return json("""{"files":[${found.joinToString(",") { describe(it) }}]}""")
+        return json("""{"incompleteSearch":$incompleteSearch,"files":[${found.joinToString(",") { describe(it) }}]}""")
     }
 
     private fun get(id: String): MockResponse {
+        if (id in setOf("dossier-1", "dossier") || sessions.values.any { it.parent == id }) {
+            return json("""{"id":"$id","name":"Dossier","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1"}""")
+        }
         getFailure?.let { return it() }
         val file = files[id] ?: return error(404, "notFound")
         return json(describe(file))
