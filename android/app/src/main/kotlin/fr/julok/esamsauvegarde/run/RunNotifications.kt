@@ -1,7 +1,15 @@
 package fr.julok.esamsauvegarde.run
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import fr.julok.esamsauvegarde.MainActivity
+import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.core.metrics.percentDone
+import fr.julok.esamsauvegarde.core.metrics.phaseLabel
 
 /** Notifications des essais. Appeler [ensureChannels] avant toute autre méthode. */
 object RunNotifications {
@@ -9,12 +17,69 @@ object RunNotifications {
     const val UPLOAD_ID = 2
     const val FINISHED_ID = 3
 
-    fun ensureChannels(context: Context): Unit = TODO("Écrit par le lot mesures et journal")
+    private const val ONGOING_CHANNEL = "essai_en_cours"
+    private const val FINISHED_CHANNEL = "essai_termine"
+
+    fun ensureChannels(context: Context) {
+        manager(context).createNotificationChannels(
+            listOf(
+                NotificationChannel(ONGOING_CHANNEL, "Essai en cours", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Avancement et vitesse, sans son."
+                    setShowBadge(false)
+                },
+                NotificationChannel(FINISHED_CHANNEL, "Fin d'essai", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Résultat de l'essai, ou action nécessaire, avec un son."
+                    enableVibration(true)
+                },
+            ),
+        )
+    }
 
     /** Notification silencieuse et permanente d'un essai en cours. [state] null : préparation. */
-    fun ongoing(context: Context, title: String, state: RunState?): Notification =
-        TODO("Écrit par le lot mesures et journal")
+    fun ongoing(context: Context, title: String, state: RunState?): Notification {
+        val builder = builder(context, ONGOING_CHANNEL)
+            .setContentTitle(title)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        if (state == null) return builder.setContentText("Préparation").setProgress(0, 0, true).build()
+
+        val percent = percentDone(state.bytesDone, state.bytesTotal)
+        return builder
+            .setContentText(progressText(state))
+            .setSubText(phaseLabel(state.phase))
+            .setProgress(100, percent ?: 0, percent == null)
+            .build()
+    }
 
     /** Notification sonore de fin, ou d'action indispensable. */
-    fun finished(context: Context, state: RunState): Unit = TODO("Écrit par le lot mesures et journal")
+    fun finished(context: Context, state: RunState) {
+        val outcome = state.outcome
+        val text = listOfNotNull(state.message.takeIf(String::isNotBlank), outcome?.let(::outcomeGap)).distinct().joinToString("\n")
+        val notification = builder(context, FINISHED_CHANNEL)
+            .setContentTitle(if (outcome == null) "Action nécessaire" else outcomeLabel(outcome))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setSubText(state.kind.label)
+            .setAutoCancel(true)
+            .build()
+        // Sans l'accord de l'utilisateur, Android ignore la notification : l'écran reste la référence.
+        manager(context).notify(FINISHED_ID, notification)
+    }
+
+    private fun builder(context: Context, channel: String): Notification.Builder {
+        val open = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(open)
+    }
+
+    private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 }
