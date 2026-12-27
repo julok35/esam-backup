@@ -14,6 +14,8 @@ Nom de travail : **ESAM Sauvegarde**, identifiant `fr.julok.esamsauvegarde`. À 
 - La copie de la carte SD vers le SSD se fait à la main, sans vérification.
 - Dans l'appli Google Drive, naviguer, créer des dossiers et déplacer des fichiers est laborieux sur un téléphone.
 - Quand un envoi échoue, Google Drive affiche seulement « Échec de l'importation », sans cause ni bouton pour relancer. Il faut retrouver le fichier soi-même, puis le renvoyer.
+- Google Drive n'affiche aucune progression totale : ni pourcentage global, ni nombre de fichiers déjà envoyés.
+- Dans l'appli Google Drive, Julok ne peut pas importer un dossier complet : il doit sélectionner tous les fichiers un par un.
 - L'envoi se fait souvent pendant un trajet en voiture, donc sans pouvoir toucher au téléphone.
 
 **Objectif :** saisir l'intervention une seule fois à l'arrêt, ne plus toucher au téléphone, et trouver à l'arrivée un bilan fiable.
@@ -116,12 +118,36 @@ Dans le dépôt `esam-backup`, dossier `android/`. L'appli web reste en place, s
 
 ### 5.3 Envoi vers Drive
 
+**Choisir quoi envoyer**
+
+- **Dossier complet en un seul choix**, avec tous ses sous-dossiers. Aucune sélection fichier par fichier.
+- Deux possibilités : recréer le dossier sur le Drive avec le même nom (proposé d'office), ou envoyer seulement son contenu dans le dossier de destination. L'arborescence des sous-dossiers est conservée dans les deux cas.
+- Plusieurs dossiers à la fois, et possibilité de décocher des fichiers.
+- Sélection de fichiers isolés possible aussi, avec « Tout sélectionner ».
+- Avant de démarrer, afficher le nombre de fichiers et le volume total.
+
+**Suivre l'envoi**
+
+- **Barre de progression totale**, toujours visible en haut de l'écran et dans la notification : pourcentage calculé sur le volume, et non sur le nombre de fichiers.
+- À côté : fichiers terminés sur le total, volume envoyé sur le total, débit, temps restant, nombre d'échecs. Exemple : « 62 % - 31 fichiers sur 84 - 24 Go sur 39 Go - 1 échec ».
+- Progression de chaque fichier en dessous, les échecs regroupés en premier.
+- La copie de la carte vers le SSD a sa propre barre, avec les mêmes informations.
+
+**Reprendre après un échec**
+
+- **L'appli réessaie d'elle-même** chaque fichier en échec, sans action de Julok, avec un délai croissant. Elle refait aussi un passage sur tous les échecs à la fin de la file.
+- Si l'échec demande une action (Drive plein, accès refusé, SSD débranché), elle le dit clairement au lieu de réessayer sans fin.
+- **Bouton « Relancer » sur chaque fichier en échec**, et un bouton unique « Relancer tous les échecs ». Aucun fichier à rechercher ni à resélectionner.
+- La relance repart du dernier octet confirmé par Drive quand c'est possible.
+
+**File d'attente**
+
 - File enregistrée en base locale : elle survit à la fermeture de l'appli et au redémarrage du téléphone.
 - États : en attente, en cours, en pause, vérification, terminé, échec.
-- Actions : pause, reprise, annulation, et un bouton unique « Relancer tous les échecs ».
+- Actions : pause, reprise, annulation, relance.
 - Coupure réseau : reprise automatique au dernier octet confirmé par Drive.
 - SSD débranché : pause et notification, puis reprise au rebranchement, automatique si Android le permet, sinon en un appui.
-- Erreurs temporaires : nouvelles tentatives avec délai croissant. Un fichier en échec ne bloque jamais les suivants.
+- Un fichier en échec ne bloque jamais les suivants.
 - Chaque échec affiche une cause en français simple : « SSD débranché », « Drive plein », « Accès refusé au dossier ».
 
 ### 5.4 Vérification de bout en bout
@@ -150,7 +176,6 @@ L'appli ne voit pas tout le Drive : seulement ce qu'elle a créé ou envoyé, et
 
 - Choix par envoi : Wi-Fi uniquement, ou Wi-Fi et données mobiles.
 - Plafond de données mobiles réglable, avec pause quand il est atteint.
-- Affichage du débit réel et du temps restant.
 - Alerte si la batterie est faible et que le hub n'est pas alimenté.
 
 ### 5.7 Usage en voiture
@@ -234,7 +259,7 @@ Chaque lot se termine par un essai sur le vrai téléphone avant de passer au su
 1. **Preuve de faisabilité, deux essais indépendants.**
    - **Essai A, Drive :** connexion avec le compte ESAM, choix du dossier « 2026 » du Drive partagé, création d'une intervention de test, envoi avec reprise d'un fichier de plus de 5 Go depuis le SSD, écran éteint. Vérifier les quatre points de la section 8.
    - **Essai B, SSD :** copie d'une vidéo de plus de 1 Go de la carte vers le SSD, en un seul fichier, écran éteint, avec vérification de l'empreinte. C'est ce qui a échoué avec Chrome.
-2. **Envoyer.** Dossier entier du SSD, file d'attente, relance des échecs, vérification, doublons, création de l'intervention sur le Drive.
+2. **Envoyer.** Dossier complet du SSD avec ses sous-dossiers, file d'attente, progression totale, relance automatique et manuelle des échecs, vérification, doublons, création de l'intervention sur le Drive.
 3. **Sauvegarder.** Carte entière, index, reprise, doublons, reconnaissance des cartes.
 4. **Enchaîner.** « Sauvegarder et envoyer » en un seul lancement, bilan commun, nombre de copies vérifiées.
 5. **Rangement dans Drive et finitions.** Favoris, récents, déplacement, données mobiles, batterie, historique, diffusion Google Play.
@@ -262,7 +287,10 @@ Si l'essai A échoue, l'envoi est à revoir, mais la sauvegarde peut avancer. Si
 - [ ] SSD débranché en plein fichier puis rebranché : aucun fichier corrompu, reprise au bon endroit.
 - [ ] Téléphone redémarré : la file est intacte.
 - [ ] Même dossier relancé : aucun doublon.
-- [ ] Un fichier volontairement en échec se relance en un appui, sans le rechercher.
+- [ ] Un échec temporaire est réessayé par l'appli, sans aucune action.
+- [ ] Un fichier resté en échec se relance en un appui, sans le rechercher.
+- [ ] Un dossier avec des sous-dossiers s'envoie en un seul choix, et se retrouve à l'identique sur le Drive.
+- [ ] Le pourcentage total, le nombre de fichiers et le volume sont exacts pendant l'envoi, y compris après une coupure ou un redémarrage.
 
 **Les deux ensemble**
 
