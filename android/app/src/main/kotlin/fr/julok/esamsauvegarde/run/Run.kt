@@ -3,11 +3,14 @@ package fr.julok.esamsauvegarde.run
 import android.content.Context
 import fr.julok.esamsauvegarde.core.journal.Journal
 import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.metrics.PhaseStats
 import fr.julok.esamsauvegarde.core.metrics.ProgressListener
 import fr.julok.esamsauvegarde.core.metrics.Sample
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class RunKind { COPY, UPLOAD }
 
@@ -43,6 +46,8 @@ data class RunState(
     val outcome: RunOutcome? = null,
     /** Phrase en français simple, affichée telle quelle. */
     val message: String = "",
+    /** Bilan de chaque phase déjà vue : vitesse moyenne et maximale, volume. */
+    val phases: List<PhaseStats> = emptyList(),
 )
 
 /** Un essai en cours : reçoit la progression, tient le journal, alimente l'écran. */
@@ -62,10 +67,30 @@ object RunHub {
     /** Essai en cours, ou dernier essai terminé depuis l'ouverture de l'appli. */
     val state: StateFlow<RunState?> = mutable.asStateFlow()
 
+    private val busy = AtomicBoolean(false)
+
     /**
      * Ouvre un essai, ou retourne null si un autre est en cours. [resumeRunId] poursuit le
      * journal d'un envoi interrompu.
      */
-    fun start(context: Context, kind: RunKind, title: String, resumeRunId: String? = null): RunSession? =
-        TODO("Écrit par le lot mesures et journal")
+    fun start(context: Context, kind: RunKind, title: String, resumeRunId: String? = null): RunSession? {
+        if (!busy.compareAndSet(false, true)) return null
+        try {
+            return ActiveRun.open(
+                context = context.applicationContext,
+                kind = kind,
+                title = title,
+                resumeRunId = resumeRunId,
+                publish = { mutable.value = it },
+                update = { runId, change ->
+                    // Une mesure en retard ne doit pas toucher un essai terminé ou l'essai suivant.
+                    mutable.update { if (it != null && it.runId == runId && it.outcome == null) change(it) else it }
+                },
+                release = { busy.set(false) },
+            )
+        } catch (error: Throwable) {
+            busy.set(false)
+            throw error
+        }
+    }
 }
