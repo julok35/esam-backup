@@ -162,6 +162,9 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
     }
 }
 
+internal fun openPersistence(context: Context, file: File): QueuePersistence =
+    RoomPersistence(Room.databaseBuilder(context, QueueDatabase::class.java, file.absolutePath).build().queue())
+
 /** La file, une seule pour toute l'appli. */
 internal object QueueStore {
     @Volatile private var instance: UploadQueue? = null
@@ -173,9 +176,7 @@ internal object QueueStore {
     fun get(context: Context): UploadQueue = instance ?: synchronized(this) {
         instance ?: run {
             val app = context.applicationContext
-            val file = File(app.noBackupFilesDir, "envoi.db")
-            val database = Room.databaseBuilder(app, QueueDatabase::class.java, file.absolutePath).build()
-            UploadQueue(RoomPersistence(database.queue())).also { instance = it }
+            UploadQueue(openPersistence(app, File(app.noBackupFilesDir, "envoi.db"))).also { instance = it }
         }
     }
 }

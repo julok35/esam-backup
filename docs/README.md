@@ -12,6 +12,8 @@ technique pour le développement est dans [`CLAUDE.md`](../CLAUDE.md) à la raci
   le téléphone, à faire avant tout usage réel.
 - [`android-lot-1-essais.md`](android-lot-1-essais.md) : appli Android native, installation, réglage
   Google et essais B (SSD) et A (Drive).
+- [`android-lots-2-3-4-essais.md`](android-lots-2-3-4-essais.md) : appli Android, sauvegarde d'une carte
+  entière, envoi de dossiers et enchaînement des deux.
 - [`fiche-usage.md`](fiche-usage.md) : les gestes sur le terrain, une page.
 
 ## Ce qu'on y met
