@@ -65,7 +65,8 @@ fun planImport(
         val sameNameSize = index.byNameAndSize(candidate.name, candidate.size)
         val match = sameNameSize.find { sameMtime(it.mtime, candidate.mtime, mtimeToleranceMs) }
         when {
-            match != null -> PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
+            // Sans date, le nom et la taille ne suffisent pas : l'empreinte tranchera.
+            match != null && candidate.mtime > 0 -> PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
             sameNameSize.isNotEmpty() -> PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.SAME_NAME_SIZE)
             else -> PlannedFile(candidate, PlanDecision.COPY, PlanReason.NEW)
         }

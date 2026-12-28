@@ -167,7 +167,7 @@ class UploadJobService : JobService() {
 
     private fun close(execution: Execution, session: RunSession, result: UploadResult) {
         val outcome = when (result.status) {
-            UploadStatus.VERIFIED -> RunOutcome.VERIFIED
+            UploadStatus.VERIFIED, UploadStatus.ALREADY_THERE -> RunOutcome.VERIFIED
             UploadStatus.SENT_UNVERIFIED -> RunOutcome.SENT_UNVERIFIED
             UploadStatus.MISMATCH, UploadStatus.SOURCE_CHANGED -> RunOutcome.FAILED
             UploadStatus.CANCELLED -> if (execution.cancelledByUser) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED
