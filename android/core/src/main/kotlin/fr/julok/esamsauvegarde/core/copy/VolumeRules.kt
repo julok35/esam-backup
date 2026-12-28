@@ -75,7 +75,8 @@ object VolumeRules {
     /** Même nom pour un système de fichiers exFAT : casse et forme des accents ignorées. */
     fun sameName(first: String, second: String): Boolean = foldName(first) == foldName(second)
 
-    private fun foldName(name: String) =
+    /** Forme commune à deux noms que [sameName] confond. */
+    fun foldName(name: String): String =
         Normalizer.normalize(name, Normalizer.Form.NFC).uppercase(Locale.ROOT).lowercase(Locale.ROOT)
 
     private fun commonProblem(folder: PickedFolder): String? = when {

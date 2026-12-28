@@ -33,16 +33,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunState
-import fr.julok.esamsauvegarde.run.isEssay
 import fr.julok.esamsauvegarde.run.label
 
 /** Onglets. Les essais du lot 1 restent accessibles tant qu'ils ne sont pas tous validés. */
-private enum class Screen(val label: String) { SEND("Envoyer"), ESSAYS("Essais"), JOURNALS("Journaux") }
+private enum class Screen(val label: String) { BACKUP("Carte"), SEND("Envoi"), ESSAYS("Essais"), JOURNALS("Journaux") }
 
-private val RunKind.screen: Screen get() = if (isEssay) Screen.ESSAYS else Screen.SEND
+private val RunKind.screen: Screen get() = when (this) {
+        RunKind.BACKUP -> Screen.BACKUP
+        RunKind.QUEUE -> Screen.SEND
+        RunKind.COPY, RunKind.UPLOAD -> Screen.ESSAYS
+    }
 
 /** Contenus des onglets. Ceux des essais sont placés dans une zone qui défile déjà. */
 class Screens(
+    val backup: @Composable () -> Unit,
     val send: @Composable () -> Unit,
     val copyEssay: @Composable () -> Unit,
     val driveEssay: @Composable () -> Unit,
@@ -56,7 +60,7 @@ fun EsamRoot(screens: Screens, onCancel: (RunKind) -> Unit) {
     EsamTheme {
         Surface(Modifier.fillMaxSize(), color = EsamColors.background) {
             BoxWithConstraints(Modifier.safeDrawingPadding()) {
-                var selected by rememberSaveable { mutableStateOf(Screen.SEND) }
+                var selected by rememberSaveable { mutableStateOf(Screen.BACKUP) }
                 // Un travail terminé ne reste affiché que dans son onglet ; un travail en cours, partout.
                 val current = state?.takeIf { it.outcome == null || selected == it.kind.screen }
                 val panel: @Composable (Modifier, RunState) -> Unit = { modifier, run ->
@@ -95,6 +99,7 @@ private fun Tabs(modifier: Modifier, screens: Screens, state: RunState?, selecte
             }
         }
         when (selected) {
+            Screen.BACKUP -> screens.backup()
             Screen.SEND -> screens.send()
             Screen.ESSAYS -> Essays(screens)
             Screen.JOURNALS -> JournalsScreen(state)

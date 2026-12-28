@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
+import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.core.drive.DriveClient
@@ -131,7 +132,7 @@ internal object SendModel {
     fun review(context: Context, mode: FolderMode = FolderMode.KEEP_FOLDER) = act("Comptage des fichiers...") {
         val tree = ssd(context) ?: return@act "Choisissez d'abord le SSD."
         val ui = mutable.value
-        val plan = SendPlan.build(ui.entries.filter { it.id in ui.chosen }, mode, tree)
+        val plan = SendPlan.build(ui.entries.filter { it.id in ui.chosen }, mode, tree, known = SsdStore(context, checkNotNull(CopyMemory(context).ssd)).knownFiles())
         val date = mostFrequentCaptureDate(
             plan.files.map { it.lastModified }, System.currentTimeMillis(), ZoneId.systemDefault(),
         )

@@ -11,13 +11,14 @@ import fr.julok.esamsauvegarde.core.metrics.percentDone
  */
 
 /** Phase qui compte pour comparer deux essais. */
-val RunKind.mainPhase: Phase get() = if (this == RunKind.COPY) Phase.COPY else Phase.UPLOAD
+val RunKind.mainPhase: Phase get() = if (this == RunKind.COPY || this == RunKind.BACKUP) Phase.COPY else Phase.UPLOAD
 
 val RunKind.label: String
     get() = when (this) {
         RunKind.COPY -> "Essai B : SSD"
         RunKind.UPLOAD -> "Essai A : Drive"
         RunKind.QUEUE -> "Envoi vers Drive"
+        RunKind.BACKUP -> "Sauvegarde de la carte"
     }
 
 /** Essai du lot 1, par opposition à l'usage normal de l'appli. */

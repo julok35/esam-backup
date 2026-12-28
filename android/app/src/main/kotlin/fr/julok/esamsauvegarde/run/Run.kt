@@ -21,6 +21,9 @@ enum class RunKind {
 
     /** File d'envoi vers Drive. */
     QUEUE,
+
+    /** Sauvegarde d'une carte entière sur le SSD. */
+    BACKUP,
 }
 
 /** Issue d'un essai. Seul [VERIFIED] est une réussite. */
@@ -79,7 +82,7 @@ interface RunSession : ProgressListener, Journal {
     fun finish(outcome: RunOutcome, message: String)
 }
 
-/** Un seul essai à la fois : la mesure et la preuve de relecture seraient faussées sinon. */
+/** Un seul travail à la fois : la mesure et la preuve de relecture seraient faussées sinon. */
 object RunHub {
     private val mutable = MutableStateFlow<RunState?>(null)
 

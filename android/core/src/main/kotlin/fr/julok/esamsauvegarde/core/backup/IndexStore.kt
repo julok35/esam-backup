@@ -34,6 +34,18 @@ class IndexStore(private val ssd: BackupStore) {
         )
     }
 
+    /** Index lisible, ou vide. N'écrit rien : à utiliser pour consulter seulement. */
+    fun peek(): MediaIndex {
+        for (name in listOf(INDEX_FILE_NAME, COPY_NAME)) {
+            try {
+                return parseIndex(ssd.readSystem(name) ?: continue)
+            } catch (_: IndexException) {
+                continue
+            }
+        }
+        return MediaIndex()
+    }
+
     fun save(index: MediaIndex) {
         val text = serializeIndex(index)
         ssd.writeSystem(INDEX_FILE_NAME, text)

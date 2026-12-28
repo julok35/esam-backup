@@ -75,7 +75,6 @@ internal object CopyModel {
         memory.card = tree
         mutable.update { it.copy(videos = null, selected = null) }
         refresh(app)
-        scan(resolver, tree)
         null
     }
 

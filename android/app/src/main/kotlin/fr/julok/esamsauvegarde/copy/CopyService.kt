@@ -10,6 +10,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import fr.julok.esamsauvegarde.backup.BackupJob
+import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
@@ -40,7 +42,7 @@ class CopyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
         when (intent?.action) {
-            ACTION_COPY, ACTION_RECHECK -> begin(intent, startId)
+            ACTION_COPY, ACTION_RECHECK, ACTION_BACKUP -> begin(intent, startId)
             ACTION_CANCEL -> {
                 cancelCurrent()
                 if (current == null) stopSelf(startId)
@@ -53,7 +55,12 @@ class CopyService : Service() {
     private fun begin(intent: Intent, startId: Int) {
         val running = current
         val video = intent.video()
-        val title = running?.title ?: if (video != null) "Copie de ${video.name}" else "Contrôle après rebranchement"
+        val isBackup = intent.action == ACTION_BACKUP
+        val title = running?.title ?: when {
+            isBackup -> "Sauvegarde de la carte"
+            video != null -> "Copie de ${video.name}"
+            else -> "Contrôle après rebranchement"
+        }
         try {
             RunNotifications.ensureChannels(this)
             // Exigé par Android à chaque démarrage, même si un essai est déjà en cours.
@@ -64,7 +71,7 @@ class CopyService : Service() {
             )
         } catch (_: IllegalStateException) {
             // Appli passée en arrière-plan, ou durée permise par Android épuisée.
-            CopyModel.error("Android n'autorise pas l'essai pour le moment. Gardez l'appli ouverte et recommencez.")
+            CopyModel.error("Android n'autorise pas la copie pour le moment. Gardez l'appli ouverte et recommencez.")
             if (running == null) stopSelf(startId)
             return
         }
@@ -77,7 +84,7 @@ class CopyService : Service() {
             }
             return
         }
-        val session = RunHub.start(this, RunKind.COPY, title)
+        val session = RunHub.start(this, if (isBackup) RunKind.BACKUP else RunKind.COPY, title)
         if (session == null) {
             CopyModel.error(CopyMessages.BUSY)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -99,10 +106,14 @@ class CopyService : Service() {
             try {
                 wakeLock.acquire(MAX_DURATION_MS)
                 val runner = CopyRunner(app, session, job.cancel) { job.timedOut }
-                if (video != null) runner.copy(video) else runner.recheck()
+                when {
+                    isBackup -> BackupJob(app, session, job.cancel) { job.timedOut }.run()
+                    video != null -> runner.copy(video)
+                    else -> runner.recheck()
+                }
             } catch (error: Throwable) {
                 session.log("copy_crash", mapOf("type" to error.javaClass.simpleName))
-                session.finish(RunOutcome.FAILED, "L'essai s'est arrêté à cause d'une erreur de l'appli. Gardez la carte intacte.")
+                session.finish(RunOutcome.FAILED, "Arrêt à cause d'une erreur de l'appli. Gardez la carte intacte et relancez.")
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
                 main.post { end(app) }
@@ -131,6 +142,7 @@ class CopyService : Service() {
         // Avec le numéro : une demande arrivée entre-temps n'est pas perdue.
         stopSelf(lastStartId)
         CopyModel.refresh(app)
+        BackupModel.refresh(app)
         RunHub.state.value?.takeIf { it.outcome != null }?.let { RunNotifications.finished(app, it) }
     }
 
@@ -160,6 +172,7 @@ class CopyService : Service() {
         const val ACTION_CANCEL = "fr.julok.esamsauvegarde.copy.CANCEL"
         private const val ACTION_COPY = "fr.julok.esamsauvegarde.copy.COPY"
         private const val ACTION_RECHECK = "fr.julok.esamsauvegarde.copy.RECHECK"
+        private const val ACTION_BACKUP = "fr.julok.esamsauvegarde.copy.BACKUP"
         private const val EXTRA_ID = "document"
         private const val EXTRA_NAME = "nom"
         private const val EXTRA_SIZE = "taille"
@@ -187,11 +200,15 @@ class CopyService : Service() {
         internal fun startRecheck(context: Context) =
             start(context, Intent(context, CopyService::class.java).setAction(ACTION_RECHECK))
 
+        /** Sauvegarde décrite par BackupMemory. */
+        internal fun startBackup(context: Context) =
+            start(context, Intent(context, CopyService::class.java).setAction(ACTION_BACKUP))
+
         private fun start(context: Context, intent: Intent) {
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: IllegalStateException) {
-                CopyModel.error("Android n'autorise pas l'essai pour le moment. Gardez l'appli ouverte et recommencez.")
+                CopyModel.error("Android n'autorise pas la copie pour le moment. Gardez l'appli ouverte et recommencez.")
             }
         }
 

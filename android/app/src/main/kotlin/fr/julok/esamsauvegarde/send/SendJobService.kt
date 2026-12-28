@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Network
 import android.os.PowerManager
+import fr.julok.esamsauvegarde.backup.BackupMemory
+import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueOutcome
@@ -96,11 +98,7 @@ class SendJobService : JobService() {
 
     private suspend fun work(execution: Execution) {
         val queue = QueueStore.get(this)
-        val state = queue.state.value
-        if (execution.mustEnd || state.settings.paused || !state.hasWork) return end(execution, reschedule = false)
-        // Une copie est en cours : Android relancera l'envoi un peu plus tard.
-        val session = RunHub.start(this, RunKind.QUEUE, "File d'envoi", state.settings.runId)
-            ?: return end(execution, reschedule = true)
+        val session = waitForTurn(execution, queue) ?: return end(execution, reschedule = false)
         execution.session = session
         val helper = scope.launch { follow(execution, queue, session) }
         val outcome = try {
@@ -119,6 +117,31 @@ class SendJobService : JobService() {
         publish(execution, queue, session)
         mutableLive.value = emptyMap()
         close(execution, queue, session, outcome)
+    }
+
+    /**
+     * Attend la fin de la sauvegarde qui doit remplir la file, ou de tout autre travail : la carte
+     * et le SSD partagent le hub. Null s'il n'y a rien à envoyer.
+     */
+    private suspend fun waitForTurn(execution: Execution, queue: UploadQueue): RunSession? {
+        var idleMs = 0L
+        while (!execution.mustEnd) {
+            val state = queue.state.value
+            if (state.settings.paused) return null
+            if (!CopyService.isBusy) {
+                // La sauvegarde vient d'être demandée : lui laisser le temps de démarrer d'abord.
+                val expected = BackupMemory(this).operation?.awaitsBackup == true && idleMs < BACKUP_START_MS
+                when {
+                    expected -> idleMs += FOLLOW_MS
+                    state.hasWork ->
+                        RunHub.start(this, RunKind.QUEUE, "File d'envoi", state.settings.runId)?.let { return it }
+                    else -> return null
+                }
+            }
+            if (!execution.stopped) showOngoing(execution.params)
+            delay(FOLLOW_MS)
+        }
+        return null
     }
 
     /** Relance l'envoi dès que le SSD revient, sans rien demander. */
@@ -157,7 +180,9 @@ class SendJobService : JobService() {
             QueueStatus.STOPPED -> if (execution.pausedByUser) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED
             QueueStatus.BLOCKED, QueueStatus.SSD_LOST, QueueStatus.OFFLINE -> RunOutcome.INTERRUPTED
         }
-        session.finish(result, if (execution.pausedByUser) PAUSED else outcome.message)
+        // « 84 fichiers sauvegardés et vérifiés, 84 envoyés et vérifiés, 0 échec. »
+        val summary = if (outcome.status == QueueStatus.FINISHED) BackupMemory(this).conclude(this, queue.state.value) else null
+        session.finish(result, if (execution.pausedByUser) PAUSED else summary ?: outcome.message)
         val needsUser = outcome.status == QueueStatus.BLOCKED || outcome.status == QueueStatus.SSD_LOST
         try {
             queue.updateSettings {
@@ -203,7 +228,8 @@ class SendJobService : JobService() {
     private fun showOngoing(params: JobParameters) {
         val state = RunHub.state.value?.takeIf { it.kind == RunKind.QUEUE && it.outcome == null }
         setNotification(
-            params, RunNotifications.QUEUE_ID, RunNotifications.ongoing(this, "Envoi vers Drive", state),
+            params, RunNotifications.QUEUE_ID,
+            RunNotifications.ongoing(this, if (CopyService.isBusy) "Envoi après la sauvegarde" else "Envoi vers Drive", state),
             JOB_END_NOTIFICATION_POLICY_REMOVE,
         )
     }
@@ -212,6 +238,7 @@ class SendJobService : JobService() {
         const val JOB_ID = 1002
         private const val PAUSED = "Envoi en pause. Il reprendra où il en était."
         private const val FOLLOW_MS = 1_000L
+        private const val BACKUP_START_MS = 20_000L
         private const val SSD_POLL_MS = 3_000L
         private val SSD_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
         private val BACKOFF_MS = TimeUnit.SECONDS.toMillis(30)
@@ -244,7 +271,7 @@ class SendJobService : JobService() {
         }
 
         /** À appeler avec l'appli visible à l'écran, condition imposée par Android. */
-        fun schedule(context: Context, queue: UploadQueue): Boolean {
+        fun schedule(context: Context, queue: UploadQueue, expectedBytes: Long = 0): Boolean {
             // Reprogrammer un travail en cours l'arrêterait. Il verra de lui-même les fichiers ajoutés.
             if (running.value && current?.mustEnd == false) return true
             val state = queue.state.value
@@ -252,7 +279,7 @@ class SendJobService : JobService() {
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, SendJobService::class.java))
                 .setUserInitiated(true)
                 .setRequiredNetwork(JobNetwork.request(state.settings.allowMobileData))
-                .setEstimatedNetworkBytes(DOWNLOAD_ESTIMATE, (totals.bytes - totals.bytesArrived).coerceAtLeast(1))
+                .setEstimatedNetworkBytes(DOWNLOAD_ESTIMATE, (totals.bytes - totals.bytesArrived + expectedBytes).coerceAtLeast(1))
                 .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 // Compatible avec setUserInitiated : l'envoi survit à un redémarrage du téléphone.
                 .setPersisted(true)

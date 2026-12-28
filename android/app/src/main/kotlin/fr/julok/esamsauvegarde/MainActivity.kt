@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import fr.julok.esamsauvegarde.backup.BackupScreen
 import fr.julok.esamsauvegarde.copy.CopyEssay
 import fr.julok.esamsauvegarde.copy.CopyScreen
 import fr.julok.esamsauvegarde.drive.DriveEssay
@@ -22,10 +23,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             EsamRoot(
-                Screens(send = { SendScreen() }, copyEssay = { CopyScreen() }, driveEssay = { DriveScreen() }),
+                Screens(
+                    backup = { BackupScreen() }, send = { SendScreen() }, copyEssay = { CopyScreen() }, driveEssay = { DriveScreen() },
+                ),
                 onCancel = { kind ->
                     when (kind) {
-                        RunKind.COPY -> CopyEssay.cancel(this)
+                        RunKind.COPY, RunKind.BACKUP -> CopyEssay.cancel(this)
                         RunKind.UPLOAD -> DriveEssay.cancel(this)
                         RunKind.QUEUE -> SendModel.pause(this)
                     }

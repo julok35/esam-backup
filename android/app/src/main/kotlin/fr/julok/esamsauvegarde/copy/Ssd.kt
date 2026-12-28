@@ -43,7 +43,8 @@ internal class Ssd(private val resolver: ContentResolver, private val tree: Uri)
 
     private fun children(folderId: String) = Documents.children(resolver, tree, folderId, SIDE)
 
-    private fun reuseOrCreate(parentId: String, name: String): String {
+    /** Dossier existant, ou neuf s'il n'existe pas encore. */
+    fun reuseOrCreate(parentId: String, name: String): String {
         val same = children(parentId).filter { VolumeRules.sameName(it.name, name) }
         val existing = same.firstOrNull { it.name == name } ?: same.firstOrNull() ?: return createFolder(parentId, name)
         if (!existing.isFolder) {
@@ -69,7 +70,10 @@ private fun createDocument(resolver: ContentResolver, tree: Uri, parentId: Strin
             ?: throw StorageException(SIDE, StorageProblem.IO_ERROR, "création refusée")
     }
 
-/** Dossier d'un essai. [onCreating] est appelé juste avant la création, avec le nom provisoire. */
+/**
+ * Dossier d'arrivée. [onCreating] est appelé juste avant la création, avec le nom provisoire, et
+ * [onSettled] quand ce nom n'existe plus : fichier terminé, ou copie incomplète effacée.
+ */
 internal class SsdFolder(
     private val resolver: ContentResolver,
     private val tree: Uri,
@@ -77,24 +81,35 @@ internal class SsdFolder(
     private val folderId: String,
 ) : AppendOnlyFolder {
     var onCreating: (temporaryName: String) -> Unit = {}
+    var onSettled: (temporaryName: String) -> Unit = {}
+
+    /** Noms présents, sous leur forme commune. Lus une fois : la lecture d'un dossier est lente. */
+    private var names: MutableSet<String>? = null
 
     /** Adresse du dernier fichier terminé, pour le contrôle après rebranchement. */
     var finishedFile: Uri? = null
         private set
 
     override fun createFile(finalName: String): IncompleteFile {
-        val temporaryName = finalName + TEMPORARY_SUFFIX
-        val before = children()
-        if (before.any { VolumeRules.sameName(it.name, finalName) || VolumeRules.sameName(it.name, temporaryName) }) {
+        val present = names ?: children().mapTo(HashSet()) { VolumeRules.foldName(it.name) }
+        // Relu à la prochaine création si celle-ci échoue.
+        names = null
+        if (VolumeRules.foldName(finalName) in present) {
             throw StorageException(SIDE, StorageProblem.NAME_TAKEN, "nom déjà présent")
         }
+        // Le reste d'une copie coupée net garde son nom : il n'est ni repris ni écrasé.
+        val temporaryName = generateSequence(1) { it + 1 }
+            .map { if (it == 1) finalName + TEMPORARY_SUFFIX else "$finalName.$it$TEMPORARY_SUFFIX" }
+            .first { VolumeRules.foldName(it) !in present }
         onCreating(temporaryName)
         val uri = createDocument(resolver, tree, folderId, "application/octet-stream", temporaryName)
         val created = Documents.entry(resolver, uri, SIDE)
         // Au moindre doute sur ce qui a été créé, ne rien écrire et ne rien effacer.
-        if (created.name != temporaryName || created.isFolder || created.size != 0L || before.any { it.id == created.id }) {
+        if (created.name != temporaryName || created.isFolder || created.size != 0L) {
             throw StorageException(SIDE, StorageProblem.NAME_TAKEN, "fichier créé différent de la demande")
         }
+        present += VolumeRules.foldName(temporaryName)
+        names = present
         return NewFile(finalName, temporaryName, uri)
     }
 
@@ -169,7 +184,10 @@ internal class SsdFolder(
             check(!commitStarted) { "Fichier déjà terminé" }
             // Dès maintenant, le contenu est vérifié : plus aucune suppression possible.
             commitStarted = true
-            if (children().any { VolumeRules.sameName(it.name, finalName) }) {
+            val present = names ?: children().mapTo(HashSet()) { VolumeRules.foldName(it.name) }
+            names = null
+            // Android ne remplace jamais un fichier en renommant : au pire, il ajoute « (1) » au nom.
+            if (VolumeRules.foldName(finalName) in present) {
                 throw StorageException(SIDE, StorageProblem.NAME_TAKEN, "nom définitif déjà pris")
             }
             val renamed = storageCall(SIDE, "nom définitif") {
@@ -185,18 +203,23 @@ internal class SsdFolder(
                 open(renamed, "r").use { Os.fsync(it.fileDescriptor) }
             }
             finishedFile = renamed
+            present -= VolumeRules.foldName(createdName)
+            present += VolumeRules.foldName(entry.name)
+            names = present
+            onSettled(createdName)
             return entry.name
         }
 
         override fun discard(): Boolean {
             if (commitStarted) return false
+            names = null
             val createdId = DocumentsContract.getDocumentId(createdUri)
             val present = children().singleOrNull { it.id == createdId } ?: return isGone(createdId)
             if (present.name != createdName || present.isFolder) return false
             storageCall(SIDE, "suppression de la copie incomplète") {
                 DocumentsContract.deleteDocument(resolver, createdUri)
             }
-            return isGone(createdId)
+            return isGone(createdId).also { if (it) onSettled(createdName) }
         }
 
         private fun open(target: Uri, mode: String): ParcelFileDescriptor = storageCall(SIDE, "ouverture") {

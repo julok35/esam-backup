@@ -33,6 +33,7 @@ class JournalStore(context: Context) {
             RunKind.COPY -> "ssd"
             RunKind.UPLOAD -> "drive"
             RunKind.QUEUE -> "envoi"
+            RunKind.BACKUP -> "sauvegarde"
         }
         val base = "essai-$name-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HH'h'mm-ss"))
         var id = base
