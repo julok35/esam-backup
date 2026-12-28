@@ -4,6 +4,7 @@ import fr.julok.esamsauvegarde.core.queue.LocalEntry
 import fr.julok.esamsauvegarde.core.queue.LocalFolders
 import fr.julok.esamsauvegarde.core.storage.AppendOnlyFolder
 import fr.julok.esamsauvegarde.core.storage.ReadableFile
+import fr.julok.esamsauvegarde.core.storage.VerificationChannel
 
 /** Carte source. Aucune méthode d'écriture : « lecture seule, sans exception ». */
 interface CardSource : LocalFolders {
@@ -28,8 +29,8 @@ interface BackupStore {
     /** Dossier où ajouter des fichiers, créé au besoin. */
     fun folder(path: List<String>): AppendOnlyFolder
 
-    /** Fichier existant, à relire. */
-    fun file(path: List<String>): ReadableFile
+    /** Fichier existant, à relire depuis le support. Lire et consulter le compteur depuis un seul fil. */
+    fun reread(path: List<String>): VerificationChannel
 
     /** Fichier propre à l'appli dans « _systeme », ou null s'il n'existe pas. */
     fun readSystem(name: String): String?

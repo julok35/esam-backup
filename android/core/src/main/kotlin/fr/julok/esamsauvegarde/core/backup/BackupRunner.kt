@@ -13,6 +13,7 @@ import fr.julok.esamsauvegarde.core.copy.CopyReport
 import fr.julok.esamsauvegarde.core.copy.CopyResult
 import fr.julok.esamsauvegarde.core.copy.CopySettings
 import fr.julok.esamsauvegarde.core.copy.FailureReason
+import fr.julok.esamsauvegarde.core.copy.ReadProof
 import fr.julok.esamsauvegarde.core.index.HashDecision
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
@@ -28,6 +29,7 @@ import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.naming.nameKey
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
 import fr.julok.esamsauvegarde.core.storage.AppendOnlyFolder
+import fr.julok.esamsauvegarde.core.storage.ReadChannel
 import fr.julok.esamsauvegarde.core.storage.ReadableFile
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
@@ -222,14 +224,20 @@ class BackupRunner(
             // tranche avant toute écriture. Rare, donc sans effet sur la vitesse.
             val twin = names[nameKey(candidate.name)]?.takeIf { it.size == candidate.size && candidate.size > 0 }
             if (twin != null || (candidate.size > 0 && index.entries.any { it.size == candidate.size })) {
-                val sha256 = hash(source)
+                val sha256 = source.open().use(::hash)
                 val decision = decideAfterHash(index, candidate.name, sha256, emptyList())
                 if (decision is HashDecision.Duplicate) {
                     alreadySaved += decision.existing
                     return
                 }
                 // Copie terminée juste avant une coupure, que l'index ne connaît pas encore.
-                if (twin != null && hash(ssd.file(target.path + twin.name)) == sha256) {
+                val proven = twin?.let { sameOnSsd(it, sha256) }
+                if (proven == false) {
+                    listener.log("backup_adopt_unproven")
+                    unproven += candidate.name
+                    return
+                }
+                if (proven == true) {
                     listener.log("backup_adopted")
                     val entry = entry(candidate.name, candidate.size, candidate.mtime, twin.name, sha256)
                     index = addEntry(index, entry)
@@ -385,17 +393,24 @@ class BackupRunner(
     /** « DJI_0001.MP4.001 » occupe aussi le nom « DJI_0001.MP4 ». */
     private fun partOwners() = names.values.mapNotNull { it?.name }.filter { PART.containsMatchIn(it) }.map { it.replace(PART, "") }
 
-    private fun hash(file: ReadableFile): String {
+    /**
+     * Null si le contenu diffère. Sinon, vrai seulement si la relecture vient bien du SSD : juste après
+     * une copie, elle peut encore venir de la mémoire du téléphone.
+     */
+    private fun sameOnSsd(twin: StoredEntry, sha256: String): Boolean? = ssd.reread(target.path + twin.name).use {
+        if (hash(it) == sha256) ReadProof.isFromDevice(it.size, it.bytesFromDevice()) else null
+    }
+
+    private fun hash(input: ReadChannel): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteBuffer.allocateDirect(HASH_BUFFER)
-        file.open().use { input ->
-            while (true) {
-                if (cancel.isCancelled) throw Stop(BackupStatus.CANCELLED)
-                buffer.clear()
-                if (input.read(buffer) < 0) break
-                buffer.flip()
-                digest.update(buffer)
-            }
+        // Aligné : condition de la relecture directe sur le support.
+        val buffer = ByteBuffer.allocateDirect(HASH_BUFFER + CopySettings.ALIGNMENT).alignedSlice(CopySettings.ALIGNMENT)
+        while (true) {
+            if (cancel.isCancelled) throw Stop(BackupStatus.CANCELLED)
+            buffer.clear().limit(HASH_BUFFER)
+            if (input.read(buffer) < 0) break
+            buffer.flip()
+            digest.update(buffer)
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }

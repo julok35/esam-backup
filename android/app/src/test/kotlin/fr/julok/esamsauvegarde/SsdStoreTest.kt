@@ -5,16 +5,26 @@ import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.Leftover
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.core.backup.BackupListener
+import fr.julok.esamsauvegarde.core.backup.BackupReport
+import fr.julok.esamsauvegarde.core.backup.BackupRunner
+import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardScan
 import fr.julok.esamsauvegarde.core.backup.IndexStore
+import fr.julok.esamsauvegarde.core.backup.PreparedBackup
+import fr.julok.esamsauvegarde.core.backup.isoInstant
+import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
+import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.send.SsdTree
 import java.io.File
+import kotlin.random.Random
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,7 +41,7 @@ import org.robolectric.annotation.Config
 
 /** Accès à la carte et au SSD à travers les dossiers d'Android, sans la copie elle-même. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], shadows = [ShadowFileCalls::class])
 class SsdStoreTest {
     @get:Rule
     val temporary = TemporaryFolder()
@@ -124,5 +134,42 @@ class SsdStoreTest {
         FakeDocuments.unplugged += "1234-ABCD"
         assertFalse(card.isReachable())
         assertThrows(StorageException::class.java) { CardScan.of(card) }
+    }
+
+    @Test
+    fun `sauvegarde complete, de la carte au SSD`() {
+        val sd = temporary.newFolder("carte")
+        val contents = mapOf("DJI_0001_W.MP4" to 3_000_000, "DJI_0001_T.MP4" to 1_234_567, "DJI_0002_V.JPG" to 1)
+        File(sd, "DCIM/DJI_001").mkdirs()
+        contents.forEach { (name, size) -> File(sd, "DCIM/DJI_001/$name").writeBytes(Random(size).nextBytes(size)) }
+        val before = sd.walk().map { Triple(it.path, it.length(), it.lastModified()) }.toList()
+        FakeDocuments.volumes["1234-ABCD"] = sd
+        val card = SdCard(context, FakeDocuments.tree("1234-ABCD"))
+        val target = BackupTarget("2026", folder[2], "Drone")
+
+        val listener = object : BackupListener {
+            override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) = Unit
+            override fun log(event: String, data: Map<String, Any?>) = Unit
+        }
+
+        fun backup(): BackupReport {
+            val prepared = PreparedBackup.prepare(card, ssd, System.currentTimeMillis())
+            return BackupRunner(card, ssd, target, isoInstant(System.currentTimeMillis()), CancelSignal(), listener).run(prepared)
+        }
+        val first = backup()
+        assertEquals(first.message, emptyList<String>(), first.failed.map { "${it.name} : ${it.reason}" })
+        assertEquals(3, first.copied.size + first.unproven.size)
+        val copied = esam(*folder.toTypedArray())
+        assertEquals(contents.keys, copied.list()?.toSet())
+        for (name in contents.keys) {
+            assertArrayEquals(name, File(sd, "DCIM/DJI_001/$name").readBytes(), File(copied, name).readBytes())
+        }
+        assertEquals("carte intacte", before, sd.walk().map { Triple(it.path, it.length(), it.lastModified()) }.toList())
+        assertEquals(emptyList<Leftover>(), BackupMemory(context).leftovers)
+
+        // Relancée : aucun doublon, et toujours pas « vérifié » sans preuve que le SSD a été relu.
+        val second = backup()
+        assertEquals(second.message, 3, second.unproven.size)
+        assertEquals(contents.keys, copied.list()?.toSet())
     }
 }

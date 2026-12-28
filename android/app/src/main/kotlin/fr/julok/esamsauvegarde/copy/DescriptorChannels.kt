@@ -202,6 +202,19 @@ internal class DeviceReader private constructor(
                 }
             }
 
+        /** Accès standard, ou accès direct si le premier ne prouve pas que les octets viennent du support. */
+        fun best(expected: Long, descriptor: (mode: String) -> ParcelFileDescriptor): DeviceReader {
+            val first = open("accès standard") { descriptor("r") }
+            if (first.firstReadProven && first.size == expected) return first
+            val second = try {
+                open("accès direct") { descriptor("rw") }
+            } catch (_: StorageException) {
+                return first
+            }
+            val better = second.size == expected && (second.firstReadProven || first.size != expected)
+            return if (better) second.also { first.close() } else first.also { second.close() }
+        }
+
         /**
          * Dans une version publiée, Android réserve à l'administrateur les compteurs de l'appli sur
          * elle-même. Cet appel rend à l'appli la lecture de ses propres compteurs, et rien d'autre :

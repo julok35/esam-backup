@@ -275,6 +275,15 @@ class BackupRunnerTest {
         assertEquals(3, first.unproven.size)
         assertNull(ssd.system[INDEX_FILE_NAME])
         ssd.configure = {}
+        // Relancée sans débrancher : la relecture vient encore de la mémoire, rien n'est prouvé.
+        ssd.rereadsDevice = false
+        val again = run()
+        assertEquals(BackupStatus.INCOMPLETE, again.status)
+        assertEquals(3, again.unproven.size)
+        assertNull(ssd.system[INDEX_FILE_NAME])
+        assertEquals(3, saved.size)
+
+        ssd.rereadsDevice = true
         val second = run()
         assertEquals(BackupStatus.COMPLETE, second.status)
         assertEquals(3, second.alreadySaved.size)

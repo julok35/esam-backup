@@ -167,18 +167,8 @@ internal class SsdFolder(
          * il donne un accès direct au fichier du SSD. Ce second accès n'est essayé que sur ce fichier
          * neuf, et le type retourné ne permet pas d'écrire.
          */
-        override fun openForVerification(): VerificationChannel {
-            val expected = writtenSize ?: 0
-            val first = DeviceReader.open("accès standard") { open(createdUri, "r") }
-            if (first.firstReadProven && first.size == expected) return first
-            val second = try {
-                DeviceReader.open("accès direct") { open(createdUri, "rw") }
-            } catch (_: StorageException) {
-                return first
-            }
-            val better = second.size == expected && (second.firstReadProven || first.size != expected)
-            return if (better) second.also { first.close() } else first.also { second.close() }
-        }
+        override fun openForVerification(): VerificationChannel =
+            DeviceReader.best(writtenSize ?: 0) { mode -> open(createdUri, mode) }
 
         override fun commit(): String {
             check(!commitStarted) { "Fichier déjà terminé" }

@@ -10,6 +10,7 @@ import fr.julok.esamsauvegarde.core.storage.ReadChannel
 import fr.julok.esamsauvegarde.core.storage.ReadableFile
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.core.storage.StorageSide
+import fr.julok.esamsauvegarde.core.storage.VerificationChannel
 import java.nio.ByteBuffer
 
 private fun lost(side: StorageSide) = ioError(side, StorageProblem.DISCONNECTED)
@@ -98,11 +99,15 @@ internal class FakeStore : BackupStore {
         }
     }
 
-    override fun file(path: List<String>) = object : ReadableFile {
-        private val content = folders.getValue(path.dropLast(1)).files.getValue(path.last())
-        override val name = path.last()
-        override val declaredSize = content.size.toLong()
-        override fun open(): ReadChannel = MemoryChannel(content) { check() }
+    /** Faux : la relecture vient de la mémoire du téléphone. */
+    var rereadsDevice = true
+
+    override fun reread(path: List<String>): VerificationChannel {
+        val content = folders.getValue(path.dropLast(1)).files.getValue(path.last())
+        return object : VerificationChannel, ReadChannel by MemoryChannel(content, { check() }) {
+            override fun bytesFromDevice() = if (rereadsDevice) content.size.toLong() else 0
+            override val method = "test"
+        }
     }
 
     override fun readSystem(name: String): String? {

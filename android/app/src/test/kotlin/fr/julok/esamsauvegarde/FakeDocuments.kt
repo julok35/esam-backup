@@ -1,10 +1,13 @@
 package fr.julok.esamsauvegarde
 
 import android.Manifest
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -27,15 +30,15 @@ class FakeDocuments : DocumentsProvider() {
         fun install() {
             volumes.clear()
             unplugged.clear()
-            Robolectric.buildContentProvider(FakeDocuments::class.java).create(
-                ProviderInfo().apply {
-                    authority = AUTHORITY
-                    exported = true
-                    grantUriPermissions = true
-                    readPermission = Manifest.permission.MANAGE_DOCUMENTS
-                    writePermission = Manifest.permission.MANAGE_DOCUMENTS
-                },
-            )
+            val info = ProviderInfo().apply {
+                authority = AUTHORITY
+                exported = true
+                grantUriPermissions = true
+                readPermission = Manifest.permission.MANAGE_DOCUMENTS
+                writePermission = Manifest.permission.MANAGE_DOCUMENTS
+            }
+            val documents = Robolectric.buildContentProvider(FakeDocuments::class.java).create(info).get()
+            Robolectric.buildContentProvider(Bridge::class.java).create(info).get().documents = documents
         }
 
         fun tree(volume: String): Uri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "$volume:")
@@ -59,14 +62,6 @@ class FakeDocuments : DocumentsProvider() {
 
     override fun onCreate() = true
 
-    // Android demande les dossiers par la forme à « Bundle ». Le simulateur, lui, utilise encore les anciennes.
-    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? =
-        query(uri, projection, null, null)
-
-    override fun query(
-        uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?, signal: CancellationSignal?,
-    ): Cursor? = query(uri, projection, null, signal)
-
     override fun queryRoots(projection: Array<out String>?): Cursor = MatrixCursor(arrayOf("root_id"))
     override fun isChildDocument(parentDocumentId: String, documentId: String) = documentId.startsWith(parentDocumentId)
 
@@ -88,10 +83,36 @@ class FakeDocuments : DocumentsProvider() {
         return child(parentDocumentId, displayName)
     }
 
+    override fun renameDocument(documentId: String, displayName: String): String {
+        val renamed = File(file(documentId).parentFile, displayName)
+        check(!renamed.exists() && file(documentId).renameTo(renamed))
+        val parent = documentId.substringBeforeLast('/', documentId.substringBefore(':') + ":")
+        return child(parent, displayName)
+    }
+
     override fun deleteDocument(documentId: String) {
         check(file(documentId).delete())
     }
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
         ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
+}
+
+/**
+ * Android demande les dossiers par la forme « Bundle » de query. Le simulateur utilise encore l'ancienne,
+ * que DocumentsProvider refuse : ce relais traduit.
+ */
+class Bridge : ContentProvider() {
+    lateinit var documents: ContentProvider
+
+    override fun onCreate() = true
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? =
+        documents.query(uri, projection, null, null)
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = documents.call(method, arg, extras)
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = documents.openFile(uri, mode)
+    override fun getType(uri: Uri): String? = documents.getType(uri)
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
 }

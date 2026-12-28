@@ -65,8 +65,12 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        // Sans cela, GitHub n'affiche qu'une ligne par échec.
-        unitTests.all { it.testLogging.exceptionFormat = TestExceptionFormat.FULL }
+        unitTests.all {
+            // Sans cela, GitHub n'affiche qu'une ligne par échec.
+            it.testLogging.exceptionFormat = TestExceptionFormat.FULL
+            // Android simulé manipule les descripteurs de fichiers de Java.
+            it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
+        }
     }
 
     lint {

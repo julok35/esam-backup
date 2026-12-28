@@ -9,6 +9,7 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.system.Os
 import fr.julok.esamsauvegarde.copy.DescriptorReader
+import fr.julok.esamsauvegarde.copy.DeviceReader
 import fr.julok.esamsauvegarde.copy.DocumentEntry
 import fr.julok.esamsauvegarde.copy.Documents
 import fr.julok.esamsauvegarde.copy.Ssd
@@ -35,6 +36,7 @@ import fr.julok.esamsauvegarde.core.storage.ReadableFile
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.core.storage.StorageSide
+import fr.julok.esamsauvegarde.core.storage.VerificationChannel
 import java.io.FileOutputStream
 
 private fun gone(side: StorageSide) = StorageException(side, StorageProblem.DISCONNECTED, "support absent")
@@ -157,12 +159,11 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
         }
     }
 
-    override fun file(path: List<String>): ReadableFile {
+    /** « rw » ne sert qu'à contourner la mémoire du téléphone : ce canal ne sait que lire. */
+    override fun reread(path: List<String>): VerificationChannel {
         val entry = find(path) ?: throw gone(SIDE)
-        return object : ReadableFile {
-            override val name = entry.name
-            override val declaredSize = entry.size
-            override fun open(): ReadChannel = DescriptorReader(openToRead(resolver, uri(entry.id), SIDE), SIDE)
+        return DeviceReader.best(entry.size) { mode ->
+            resolver.openFileDescriptor(uri(entry.id), mode) ?: throw gone(SIDE)
         }
     }
 
