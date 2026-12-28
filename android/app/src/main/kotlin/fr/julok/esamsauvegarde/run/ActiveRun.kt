@@ -50,6 +50,10 @@ internal class ActiveRun private constructor(
         journal.log("message", mapOf("text" to text))
     }
 
+    override fun overall(value: Overall) {
+        if (!finished.get()) update(runId) { it.copy(overall = value) }
+    }
+
     override fun finish(outcome: RunOutcome, message: String) {
         if (!finished.compareAndSet(false, true)) return
         timer.shutdown()

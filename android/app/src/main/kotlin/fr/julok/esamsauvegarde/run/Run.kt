@@ -12,7 +12,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicBoolean
 
-enum class RunKind { COPY, UPLOAD }
+enum class RunKind {
+    /** Essai B du lot 1. */
+    COPY,
+
+    /** Essai A du lot 1. */
+    UPLOAD,
+
+    /** File d'envoi vers Drive. */
+    QUEUE,
+}
 
 /** Issue d'un essai. Seul [VERIFIED] est une réussite. */
 enum class RunOutcome {
@@ -25,11 +34,17 @@ enum class RunOutcome {
     /** Transfert terminé, mais la vérification n'a pas pu être faite. */
     SENT_UNVERIFIED,
 
+    /** Terminé, mais une partie des fichiers est en échec. */
+    PARTIAL,
+
     /** Arrêt provisoire : une reprise est prévue ou possible. */
     INTERRUPTED,
     CANCELLED,
     FAILED,
 }
+
+/** Avancement de toute l'opération, quand elle porte sur plusieurs fichiers. */
+data class Overall(val bytesDone: Long, val bytesTotal: Long, /** Phrase complète, affichée telle quelle. */ val text: String)
 
 data class RunState(
     val runId: String,
@@ -48,6 +63,7 @@ data class RunState(
     val message: String = "",
     /** Bilan de chaque phase déjà vue : vitesse moyenne et maximale, volume. */
     val phases: List<PhaseStats> = emptyList(),
+    val overall: Overall? = null,
 )
 
 /** Un essai en cours : reçoit la progression, tient le journal, alimente l'écran. */
@@ -55,6 +71,9 @@ interface RunSession : ProgressListener, Journal {
     val runId: String
 
     fun message(text: String)
+
+    /** Avancement total, mis à jour souvent : il ne va pas dans le journal. */
+    fun overall(value: Overall)
 
     /** Termine l'essai et libère la place pour le suivant. Un second appel est ignoré. */
     fun finish(outcome: RunOutcome, message: String)

@@ -26,6 +26,8 @@ class FakeDrive : AutoCloseable {
         var expired = false
     }
 
+    class Folder(val id: String, val name: String, val parent: String, @Volatile var trashed: Boolean = false)
+
     data class Seen(val method: String, val url: HttpUrl, val token: String?, val contentRange: String?, val bodySize: Long)
 
     private val server = MockWebServer()
@@ -33,6 +35,14 @@ class FakeDrive : AutoCloseable {
 
     val requests: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
     val files = Collections.synchronizedMap(linkedMapOf<String, StoredFile>())
+    val folders = Collections.synchronizedMap(linkedMapOf<String, Folder>())
+
+    /** Nombre maximal d'éléments par page de liste. */
+    var pageSize = 1000
+
+    /** Crée le dossier, mais ne répond pas. */
+    @Volatile var losesFolderAnswers = 0
+
     val sessions = Collections.synchronizedMap(linkedMapOf<String, Session>())
 
     @Volatile var validToken = "jeton-1"
@@ -138,11 +148,25 @@ class FakeDrive : AutoCloseable {
 
     private fun list(url: HttpUrl): MockResponse {
         val query = url.queryParameter("q").orEmpty()
+        PARENT.find(query)?.let { return children(it.groupValues[1], url.queryParameter("pageToken")?.toInt() ?: 0) }
         val found = synchronized(files) { files.values.filter { it.attempt != null && query.contains("'${it.attempt}'") } }
         return json("""{"incompleteSearch":$incompleteSearch,"files":[${found.joinToString(",") { describe(it) }}]}""")
     }
 
+    private fun children(parent: String, start: Int): MockResponse {
+        val all = synchronized(folders) { folders.values.filter { it.parent == parent && !it.trashed }.map(::describe) } +
+            synchronized(files) { files.values.filter { it.parent == parent }.map { describe(it) } }
+        val end = minOf(start + pageSize, all.size)
+        val next = if (end < all.size) """"nextPageToken":"$end",""" else ""
+        return json("""{$next"incompleteSearch":$incompleteSearch,"files":[${all.subList(start, end).joinToString(",")}]}""")
+    }
+
+    private fun describe(folder: Folder) =
+        """{"id":"${folder.id}","name":"${folder.name}","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1",
+           "trashed":${folder.trashed},"capabilities":{"canAddChildren":true}}"""
+
     private fun get(id: String): MockResponse {
+        folders[id]?.let { return json(describe(it)) }
         if (id in setOf("dossier-1", "dossier") || sessions.values.any { it.parent == id }) {
             return json("""{"id":"$id","name":"Dossier","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1"}""")
         }
@@ -154,8 +178,14 @@ class FakeDrive : AutoCloseable {
     private fun createFolder(body: ByteArray): MockResponse {
         val metadata: JsonObject = Json.parseToJsonElement(body.decodeToString()).jsonObject
         val parent = (metadata.getValue("parents") as JsonArray).single().jsonPrimitive.content
+        val id = "dossier-${nextId++}"
+        folders[id] = Folder(id, metadata.getValue("name").jsonPrimitive.content, parent)
+        if (losesFolderAnswers > 0) {
+            losesFolderAnswers--
+            return lostAnswer()
+        }
         return json(
-            """{"id":"dossier-${nextId++}","name":${metadata["name"]},"mimeType":${metadata["mimeType"]},
+            """{"id":"$id","name":${metadata["name"]},"mimeType":${metadata["mimeType"]},
                "driveId":"$parent","capabilities":{"canAddChildren":true}}""",
         )
     }
@@ -163,6 +193,8 @@ class FakeDrive : AutoCloseable {
     override fun close() = server.close()
 
     companion object {
+        private val PARENT = Regex("'([^']+)' in parents")
+
         fun json(body: String) = MockResponse.Builder().code(200).body(body).build()
 
         fun error(code: Int, reason: String) = MockResponse.Builder().code(code)

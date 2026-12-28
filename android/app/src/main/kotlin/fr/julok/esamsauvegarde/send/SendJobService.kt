@@ -1,0 +1,263 @@
+package fr.julok.esamsauvegarde.send
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.net.Network
+import android.os.PowerManager
+import fr.julok.esamsauvegarde.core.queue.FileProgress
+import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.QueueOutcome
+import fr.julok.esamsauvegarde.core.queue.QueueRunner
+import fr.julok.esamsauvegarde.core.queue.QueueStatus
+import fr.julok.esamsauvegarde.core.queue.QueueTotals
+import fr.julok.esamsauvegarde.core.queue.UploadQueue
+import fr.julok.esamsauvegarde.drive.GoogleAuth
+import fr.julok.esamsauvegarde.drive.JobNetwork
+import fr.julok.esamsauvegarde.run.Overall
+import fr.julok.esamsauvegarde.run.RunHub
+import fr.julok.esamsauvegarde.run.RunKind
+import fr.julok.esamsauvegarde.run.RunNotifications
+import fr.julok.esamsauvegarde.run.RunOutcome
+import fr.julok.esamsauvegarde.run.RunSession
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+
+/**
+ * Vide la file d'envoi, confiée à Android comme « transfert lancé par l'utilisateur » : elle avance
+ * écran éteint, et reprend après une coupure du réseau ou un redémarrage du téléphone.
+ */
+class SendJobService : JobService() {
+    private class Execution(val params: JobParameters, @Volatile var http: OkHttpClient) {
+        @Volatile var network: Network? = params.network
+        @Volatile var runner: QueueRunner? = null
+        @Volatile var session: RunSession? = null
+
+        /** Android a repris la main : ne plus rien lui dire de ce travail. */
+        @Volatile var stopped = false
+        @Volatile var pausedByUser = false
+        val mustEnd: Boolean get() = stopped || pausedByUser
+    }
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        RunNotifications.ensureChannels(this)
+        // Obligatoire dans les 10 secondes, sinon Android arrête l'appli.
+        showOngoing(params)
+        val execution = Execution(params, JobNetwork.httpFor(params.network))
+        current = execution
+        mutableRunning.value = true
+        scope.launch {
+            // La précédente doit avoir vraiment fini : deux envois mélangeraient leurs octets.
+            turn.withLock { work(execution) }
+            if (current === execution) mutableRunning.value = false
+        }
+        return true
+    }
+
+    override fun onNetworkChanged(params: JobParameters) {
+        val execution = current ?: return
+        val network = params.network
+        // Même réseau, qualité différente : couper renverrait des données déjà parties.
+        if (network == null || network == execution.network) return
+        execution.network = network
+        val next = JobNetwork.httpFor(network)
+        execution.session?.log("network_changed", mapOf("network" to JobNetwork.name(this, network)))
+        val runner = execution.runner
+        if (runner == null) execution.http = next else runner.restartConnections { execution.http = next }
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        val execution = current ?: return true
+        val byUser = execution.pausedByUser || params.stopReason == JobParameters.STOP_REASON_USER ||
+            params.stopReason == JobParameters.STOP_REASON_CANCELLED_BY_APP
+        execution.stopped = true
+        execution.runner?.stop()
+        // Tout de suite, car l'appli peut être fermée dès le retour de cette méthode.
+        execution.session?.log("job_stopped", mapOf("reason" to params.stopReason, "by_user" to byUser))
+        val text = if (byUser) PAUSED else "Envoi suspendu par Android (${JobNetwork.stopText(params.stopReason)}). Il reprendra tout seul."
+        execution.session?.finish(if (byUser) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED, text)
+        return !byUser
+    }
+
+    private suspend fun work(execution: Execution) {
+        val queue = QueueStore.get(this)
+        val state = queue.state.value
+        if (execution.mustEnd || state.settings.paused || !state.hasWork) return end(execution, reschedule = false)
+        // Une copie est en cours : Android relancera l'envoi un peu plus tard.
+        val session = RunHub.start(this, RunKind.QUEUE, "File d'envoi", state.settings.runId)
+            ?: return end(execution, reschedule = true)
+        execution.session = session
+        val helper = scope.launch { follow(execution, queue, session) }
+        val outcome = try {
+            queue.updateSettings { it.copy(runId = session.runId, blockedBy = null) }
+            // Un nouveau départ : inutile d'attendre la fin des délais d'avant.
+            queue.retryNow()
+            RunNotifications.clearFinished(this)
+            session.log("queue_job_started", mapOf("network" to JobNetwork.name(this, execution.network)))
+            run(execution, queue, session)
+        } catch (e: IOException) {
+            unexpected(session, e)
+        } catch (e: RuntimeException) {
+            unexpected(session, e)
+        }
+        helper.cancelAndJoin()
+        publish(execution, queue, session)
+        mutableLive.value = emptyMap()
+        close(execution, queue, session, outcome)
+    }
+
+    /** Relance l'envoi dès que le SSD revient, sans rien demander. */
+    private suspend fun run(execution: Execution, queue: UploadQueue, session: RunSession): QueueOutcome {
+        val support = SsdSupport(this)
+        while (true) {
+            val runner = QueueRunner(queue, support, GoogleAuth(this), session, session) { execution.http }
+            execution.runner = runner
+            if (execution.mustEnd) runner.stop()
+            session.message("Envoi en cours")
+            val outcome = runner.run()
+            if (outcome.status != QueueStatus.SSD_LOST) return outcome
+            session.message(outcome.message)
+            RunNotifications.actionNeeded(this, RunKind.QUEUE, outcome.message)
+            val item = queue.state.value.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return outcome
+            var waited = 0L
+            while (!support.isReachable(item)) {
+                if (execution.mustEnd || waited >= SSD_WAIT_MS) return outcome
+                delay(SSD_POLL_MS)
+                waited += SSD_POLL_MS
+            }
+            session.log("ssd_back", mapOf("waited_ms" to waited))
+            RunNotifications.clearFinished(this)
+        }
+    }
+
+    private fun unexpected(session: RunSession, error: Exception): QueueOutcome {
+        session.log("unexpected_error", mapOf("type" to error.javaClass.simpleName))
+        return QueueOutcome(QueueStatus.BLOCKED, "Erreur imprévue (${error.javaClass.simpleName}). Appuyez sur « Reprendre ».")
+    }
+
+    private fun close(execution: Execution, queue: UploadQueue, session: RunSession, outcome: QueueOutcome) {
+        val failures = queue.state.value.items.any { it.status == ItemStatus.FAILED }
+        val result = when (outcome.status) {
+            QueueStatus.FINISHED -> if (failures) RunOutcome.PARTIAL else RunOutcome.VERIFIED
+            QueueStatus.STOPPED -> if (execution.pausedByUser) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED
+            QueueStatus.BLOCKED, QueueStatus.SSD_LOST, QueueStatus.OFFLINE -> RunOutcome.INTERRUPTED
+        }
+        session.finish(result, if (execution.pausedByUser) PAUSED else outcome.message)
+        val needsUser = outcome.status == QueueStatus.BLOCKED || outcome.status == QueueStatus.SSD_LOST
+        try {
+            queue.updateSettings {
+                it.copy(
+                    // Un journal par envoi : le suivant en ouvrira un neuf.
+                    runId = if (outcome.status == QueueStatus.FINISHED) null else it.runId,
+                    blockedBy = if (needsUser) outcome.message else null,
+                )
+            }
+        } catch (_: IOException) {
+            // La file reste telle qu'enregistrée ; l'écran montre déjà la cause.
+        }
+        if (outcome.status == QueueStatus.FINISHED || needsUser) {
+            RunHub.state.value?.takeIf { it.runId == session.runId }?.let { RunNotifications.finished(this, it) }
+        }
+        // Un fichier a pu être ajouté juste après la fin.
+        val late = outcome.status == QueueStatus.FINISHED && queue.state.value.hasWork
+        end(execution, reschedule = late || outcome.status == QueueStatus.OFFLINE)
+    }
+
+    private fun end(execution: Execution, reschedule: Boolean) {
+        if (!execution.stopped) jobFinished(execution.params, reschedule && !execution.pausedByUser)
+    }
+
+    /** Une fois par seconde : écran, notification et température. */
+    private suspend fun follow(execution: Execution, queue: UploadQueue, session: RunSession) {
+        val power = getSystemService(PowerManager::class.java)
+        while (true) {
+            execution.runner?.limit?.hot = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+            publish(execution, queue, session)
+            if (!execution.stopped) showOngoing(execution.params)
+            delay(FOLLOW_MS)
+        }
+    }
+
+    private fun publish(execution: Execution, queue: UploadQueue, session: RunSession) {
+        val live = execution.runner?.live().orEmpty()
+        val totals = QueueTotals.of(queue.state.value.items, live)
+        mutableLive.value = live
+        session.overall(Overall(totals.bytesArrived, totals.bytes, totals.text))
+    }
+
+    private fun showOngoing(params: JobParameters) {
+        val state = RunHub.state.value?.takeIf { it.kind == RunKind.QUEUE && it.outcome == null }
+        setNotification(
+            params, RunNotifications.QUEUE_ID, RunNotifications.ongoing(this, "Envoi vers Drive", state),
+            JOB_END_NOTIFICATION_POLICY_REMOVE,
+        )
+    }
+
+    companion object {
+        const val JOB_ID = 1002
+        private const val PAUSED = "Envoi en pause. Il reprendra où il en était."
+        private const val FOLLOW_MS = 1_000L
+        private const val SSD_POLL_MS = 3_000L
+        private val SSD_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
+        private val BACKOFF_MS = TimeUnit.SECONDS.toMillis(30)
+        private const val DOWNLOAD_ESTIMATE = 1L shl 20
+
+        /** Au-delà de la vie du service : une fin d'envoi doit pouvoir s'enregistrer. */
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val turn = Mutex()
+        @Volatile private var current: Execution? = null
+        private val mutableRunning = MutableStateFlow(false)
+        private val mutableLive = MutableStateFlow<Map<Long, FileProgress>>(emptyMap())
+
+        /** Vrai tant qu'un envoi travaille réellement. */
+        val running: StateFlow<Boolean> = mutableRunning.asStateFlow()
+
+        /** Fichiers en cours d'envoi, pour l'écran. */
+        val live: StateFlow<Map<Long, FileProgress>> = mutableLive.asStateFlow()
+
+        /** Vrai si Android a accepté l'envoi, en cours ou en attente du réseau. */
+        fun isPending(context: Context): Boolean =
+            context.getSystemService(JobScheduler::class.java).getPendingJob(JOB_ID) != null
+
+        /** Arrête l'envoi. La file garde tout. */
+        fun pause(context: Context) {
+            current?.takeIf { running.value }?.let {
+                it.pausedByUser = true
+                it.runner?.stop()
+            }
+            context.getSystemService(JobScheduler::class.java).cancel(JOB_ID)
+        }
+
+        /** À appeler avec l'appli visible à l'écran, condition imposée par Android. */
+        fun schedule(context: Context, queue: UploadQueue): Boolean {
+            // Reprogrammer un travail en cours l'arrêterait. Il verra de lui-même les fichiers ajoutés.
+            if (running.value && current?.mustEnd == false) return true
+            val state = queue.state.value
+            val totals = QueueTotals.of(state.items)
+            val job = JobInfo.Builder(JOB_ID, ComponentName(context, SendJobService::class.java))
+                .setUserInitiated(true)
+                .setRequiredNetwork(JobNetwork.request(state.settings.allowMobileData))
+                .setEstimatedNetworkBytes(DOWNLOAD_ESTIMATE, (totals.bytes - totals.bytesArrived).coerceAtLeast(1))
+                .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                // Compatible avec setUserInitiated : l'envoi survit à un redémarrage du téléphone.
+                .setPersisted(true)
+                .build()
+            return context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
+        }
+    }
+}

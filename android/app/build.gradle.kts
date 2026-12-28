@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 // Clé d'essai : hors du dépôt, qui est public. Le fichier de réglages (storeFile,
@@ -25,8 +26,8 @@ android {
         applicationId = "fr.julok.esamsauvegarde"
         minSdk = 34
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2-lot1"
+        versionCode = 4
+        versionName = "0.2.0-lot2"
     }
 
     signingConfigs {
@@ -77,5 +78,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.androidx.core)
     implementation(libs.play.services.auth)
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
     testImplementation(libs.junit)
 }

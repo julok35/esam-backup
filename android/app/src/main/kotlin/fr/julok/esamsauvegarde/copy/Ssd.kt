@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.system.Os
 import fr.julok.esamsauvegarde.core.copy.PickedFolder
+import fr.julok.esamsauvegarde.core.copy.TEMPORARY_SUFFIX
 import fr.julok.esamsauvegarde.core.copy.VolumeRules
 import fr.julok.esamsauvegarde.core.storage.AppendOnlyFolder
 import fr.julok.esamsauvegarde.core.storage.IncompleteFile
@@ -202,9 +203,5 @@ internal class SsdFolder(
             resolver.openFileDescriptor(target, mode)
                 ?: throw StorageException(SIDE, StorageProblem.DISCONNECTED, "ouverture refusée")
         }
-    }
-
-    companion object {
-        const val TEMPORARY_SUFFIX = ".esam-partiel"
     }
 }

@@ -8,7 +8,7 @@
     <!-- Essai B : copie locale. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Essai A : envoi lancé par l'utilisateur. -->
+    <!-- Envoi vers Drive lancé par l'utilisateur. -->
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -36,6 +36,11 @@
 
         <service
             android:name=".drive.UploadJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".send.SendJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

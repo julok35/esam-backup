@@ -29,7 +29,11 @@ class JournalStore(context: Context) {
 
     /** Réserve un nom de journal neuf, lisible une fois exporté. */
     fun newId(kind: RunKind): String {
-        val name = if (kind == RunKind.COPY) "ssd" else "drive"
+        val name = when (kind) {
+            RunKind.COPY -> "ssd"
+            RunKind.UPLOAD -> "drive"
+            RunKind.QUEUE -> "envoi"
+        }
         val base = "essai-$name-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HH'h'mm-ss"))
         var id = base
         var suffix = 2

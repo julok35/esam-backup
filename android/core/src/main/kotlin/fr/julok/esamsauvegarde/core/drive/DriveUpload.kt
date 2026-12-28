@@ -16,6 +16,9 @@ enum class UploadStatus {
     /** Empreinte et taille identiques dans Drive. Seule réussite. */
     VERIFIED,
 
+    /** Le même contenu est déjà dans le dossier d'arrivée : rien n'a été envoyé. */
+    ALREADY_THERE,
+
     /** Envoyé, mais Drive n'a pas donné de quoi le vérifier. */
     SENT_UNVERIFIED,
 
@@ -35,7 +38,12 @@ enum class UploadStatus {
     CANCELLED,
 }
 
-data class UploadResult(val status: UploadStatus, val message: String)
+data class UploadResult(
+    val status: UploadStatus,
+    val message: String,
+    /** Code court de Google, ou nom du problème de lecture. Peut aller dans le journal. */
+    val reason: String? = null,
+)
 
 /**
  * Envoi complet d'un fichier : empreinte, envoi avec reprise, puis comparaison avec l'empreinte
@@ -52,22 +60,30 @@ class DriveUpload(
     say: (String) -> Unit = {},
     config: UploadConfig = UploadConfig(),
     baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
+    /**
+     * Appelé une fois l'empreinte connue, avant d'ouvrir un envoi neuf. Peut changer le nom à donner au
+     * fichier, ou retourner null si le même contenu est déjà arrivé.
+     */
+    private val arrange: (UploadState) -> UploadState? = { it },
+    /** Prévenu quand Google refuse pour l'instant, par exemple pour demander de ralentir. */
+    onRefusal: (DriveException) -> Unit = {},
     http: () -> OkHttpClient,
 ) {
     private val context = UploadContext(
         source, store, tokens, DriveClient(tokens, baseUrl, control, http), http, baseUrl, control, progress,
-        journal, say, config,
+        journal, say, config, onRefusal,
     )
 
     fun run(initial: UploadState): UploadResult {
         val result = try {
-            val ready = if (initial.fileId == null) prepare(initial) else initial
-            verify(ResumableUploader(context).send(ready))
+            val ready = if (initial.fileId == null) arrangeRetrying(prepare(initial)) else initial
+            if (ready == null) UploadResult(UploadStatus.ALREADY_THERE, "Déjà dans Drive, contenu identique.")
+            else verify(ResumableUploader(context).send(ready))
         } catch (e: UploadCancelledException) {
             UploadResult(UploadStatus.CANCELLED, "Envoi arrêté. Il pourra reprendre où il en était.")
         } catch (e: StorageException) {
             journal.log("source_error", mapOf("problem" to e.problem.name))
-            UploadResult(UploadStatus.SOURCE_LOST, sourceMessage(e.problem))
+            UploadResult(UploadStatus.SOURCE_LOST, sourceMessage(e.problem), e.problem.name)
         } catch (e: SourceChangedException) {
             forgetHash()
             UploadResult(
@@ -75,21 +91,46 @@ class DriveUpload(
                 "Le fichier du SSD a changé. Relancez l'envoi : il repartira du début.",
             )
         } catch (e: StalledException) {
-            UploadResult(UploadStatus.STALLED, "Réseau ou Google indisponible trop longtemps. Reprise possible.")
+            UploadResult(
+                UploadStatus.STALLED, "Réseau ou Google indisponible trop longtemps. Reprise possible.",
+                (e.cause as? DriveException)?.reason ?: NETWORK,
+            )
         } catch (e: StateNotSavedException) {
             UploadResult(
                 UploadStatus.ACTION_REQUIRED,
                 "Impossible d'enregistrer l'avancement. Libérez de la place dans le téléphone.",
+                STATE_NOT_SAVED,
             )
         } catch (e: DriveException) {
             UploadResult(
                 if (e.kind == DriveErrorKind.AUTHORIZATION_REQUIRED) UploadStatus.AUTHORIZATION_REQUIRED
                 else UploadStatus.ACTION_REQUIRED,
-                e.userMessage,
+                e.userMessage, e.reason,
             )
         }
         journal.log("upload_result", mapOf("status" to result.status.name))
         return result
+    }
+
+    /** Un envoi déjà commencé garde son nom et sa session. */
+    private fun arrangeRetrying(state: UploadState): UploadState? {
+        if (state.sessionUri != null) return state
+        val backoff = Backoff(context)
+        while (true) {
+            context.control.throwIfCancelled()
+            try {
+                val arranged = arrange(state) ?: return null
+                return if (arranged == state) state else context.save(arranged)
+            } catch (e: DriveException) {
+                if (e.kind != DriveErrorKind.TEMPORARY) throw e
+                journal.log("arrange_error", mapOf("reason" to e.reason, "code" to e.httpCode))
+                backoff.pause(e)
+            } catch (e: IOException) {
+                if (e is UploadCancelledException || e is StateNotSavedException) throw e
+                journal.log("network_error", mapOf("type" to e.javaClass.simpleName))
+                if (!context.control.consumeRestart()) backoff.pause(e)
+            }
+        }
     }
 
     /** Calcule l'empreinte, sauf si le fichier est certainement le même qu'au dernier calcul. */
@@ -214,5 +255,12 @@ class DriveUpload(
         StorageProblem.ACCESS_LOST -> "L'appli n'a plus accès au fichier du SSD. Choisissez-le à nouveau."
         StorageProblem.DISCONNECTED -> "SSD débranché. Rebranchez-le, puis appuyez sur « Reprendre l'envoi »."
         else -> "Lecture du SSD impossible. Vérifiez le branchement, puis appuyez sur « Reprendre l'envoi »."
+    }
+
+    companion object {
+        const val STATE_NOT_SAVED = "stateNotSaved"
+
+        /** Aucune réponse de Google, contrairement à un refus de sa part. */
+        const val NETWORK = "network"
     }
 }

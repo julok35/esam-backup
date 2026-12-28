@@ -3,6 +3,9 @@ package fr.julok.esamsauvegarde.core.copy
 import java.text.Normalizer
 import java.util.Locale
 
+/** Ajouté au nom d'une copie tant qu'elle n'est pas terminée et vérifiée. */
+const val TEMPORARY_SUFFIX = ".esam-partiel"
+
 /** Dossier choisi par l'utilisateur, tel que décrit par Android. */
 data class PickedFolder(
     val authority: String?,

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,48 +33,45 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunState
+import fr.julok.esamsauvegarde.run.isEssay
 import fr.julok.esamsauvegarde.run.label
 
-private val TABS = listOf(RunKind.COPY.label, RunKind.UPLOAD.label, "Journaux")
+/** Onglets. Les essais du lot 1 restent accessibles tant qu'ils ne sont pas tous validés. */
+private enum class Screen(val label: String) { SEND("Envoyer"), ESSAYS("Essais"), JOURNALS("Journaux") }
 
-/**
- * Cadre commun : l'essai en cours ou terminé en haut, trois onglets dessous.
- * [copyScreen] et [driveScreen] sont placés dans une zone qui défile déjà.
- */
+private val RunKind.screen: Screen get() = if (isEssay) Screen.ESSAYS else Screen.SEND
+
+/** Contenus des onglets. Ceux des essais sont placés dans une zone qui défile déjà. */
+class Screens(
+    val send: @Composable () -> Unit,
+    val copyEssay: @Composable () -> Unit,
+    val driveEssay: @Composable () -> Unit,
+)
+
+/** Cadre commun : le travail en cours ou terminé en haut, les onglets dessous. */
 @Composable
-fun EsamRoot(
-    copyScreen: @Composable () -> Unit,
-    driveScreen: @Composable () -> Unit,
-    onCancelCopy: () -> Unit,
-    onCancelUpload: () -> Unit,
-) {
+fun EsamRoot(screens: Screens, onCancel: (RunKind) -> Unit) {
     val state by RunHub.state.collectAsStateWithLifecycle()
     AskNotificationsOnce()
     EsamTheme {
         Surface(Modifier.fillMaxSize(), color = EsamColors.background) {
             BoxWithConstraints(Modifier.safeDrawingPadding()) {
-                var selected by rememberSaveable { mutableIntStateOf(0) }
-                // Un essai terminé ne reste affiché que dans son onglet ; un essai en cours, partout.
-                val current = state?.takeIf {
-                    it.outcome == null || selected == if (it.kind == RunKind.COPY) 0 else 1
-                }
+                var selected by rememberSaveable { mutableStateOf(Screen.SEND) }
+                // Un travail terminé ne reste affiché que dans son onglet ; un travail en cours, partout.
+                val current = state?.takeIf { it.outcome == null || selected == it.kind.screen }
                 val panel: @Composable (Modifier, RunState) -> Unit = { modifier, run ->
-                    RunPanel(
-                        state = run,
-                        onCancel = if (run.kind == RunKind.COPY) onCancelCopy else onCancelUpload,
-                        modifier = modifier.verticalScroll(rememberScrollState()),
-                    )
+                    RunPanel(run, { onCancel(run.kind) }, modifier.verticalScroll(rememberScrollState()))
                 }
                 if (maxWidth > maxHeight) {
                     Row {
                         if (current != null) panel(Modifier.weight(1f).fillMaxHeight(), current)
-                        Tabs(Modifier.weight(1f), copyScreen, driveScreen, state, selected) { selected = it }
+                        Tabs(Modifier.weight(1f), screens, state, selected) { selected = it }
                     }
                 } else {
-                    val panelHeight = maxHeight * 0.58f
+                    val panelHeight = maxHeight * 0.5f
                     Column {
                         if (current != null) panel(Modifier.fillMaxWidth().heightIn(max = panelHeight), current)
-                        Tabs(Modifier.weight(1f), copyScreen, driveScreen, state, selected) { selected = it }
+                        Tabs(Modifier.weight(1f), screens, state, selected) { selected = it }
                     }
                 }
             }
@@ -85,34 +80,35 @@ fun EsamRoot(
 }
 
 @Composable
-private fun Tabs(
-    modifier: Modifier,
-    copyScreen: @Composable () -> Unit,
-    driveScreen: @Composable () -> Unit,
-    state: RunState?,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-) {
+private fun Tabs(modifier: Modifier, screens: Screens, state: RunState?, selected: Screen, onSelect: (Screen) -> Unit) {
     Column(modifier) {
-        PrimaryTabRow(selectedTabIndex = selected, containerColor = EsamColors.background) {
-            TABS.forEachIndexed { index, label ->
+        PrimaryTabRow(selectedTabIndex = selected.ordinal, containerColor = EsamColors.background) {
+            Screen.entries.forEach { screen ->
                 Tab(
-                    selected = index == selected,
-                    onClick = { onSelect(index) },
+                    selected = screen == selected,
+                    onClick = { onSelect(screen) },
                     modifier = Modifier.heightIn(min = 56.dp),
                     selectedContentColor = EsamColors.text,
                     unselectedContentColor = EsamColors.textSecondary,
-                    text = { Text(label, textAlign = TextAlign.Center, maxLines = 2) },
+                    text = { Text(screen.label, textAlign = TextAlign.Center, maxLines = 2) },
                 )
             }
         }
-        if (selected == 2) {
-            JournalsScreen(state)
-        } else {
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                if (selected == 0) copyScreen() else driveScreen()
-            }
+        when (selected) {
+            Screen.SEND -> screens.send()
+            Screen.ESSAYS -> Essays(screens)
+            Screen.JOURNALS -> JournalsScreen(state)
         }
+    }
+}
+
+@Composable
+private fun Essays(screens: Screens) {
+    var drive by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        RadioLine(RunKind.COPY.label, !drive) { drive = false }
+        RadioLine(RunKind.UPLOAD.label, drive) { drive = true }
+        if (drive) screens.driveEssay() else screens.copyEssay()
     }
 }
 

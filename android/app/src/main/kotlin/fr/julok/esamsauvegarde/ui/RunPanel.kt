@@ -57,13 +57,16 @@ fun RunPanel(state: RunState, onCancel: () -> Unit, modifier: Modifier = Modifie
 private fun Running(state: RunState, onCancel: () -> Unit) {
     val percent = percentDone(state.bytesDone, state.bytesTotal)
     Text(
-        listOfNotNull(phaseLabel(state.phase), percent?.let { "$it %" }).joinToString(" : "),
+        listOfNotNull(phaseLabel(state.phase), percent?.takeIf { state.overall == null }?.let { "$it %" }).joinToString(" : "),
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.SemiBold,
     )
-    if (percent != null) {
+    val overall = state.overall
+    if (overall != null) Text(overall.text, style = MaterialTheme.typography.titleMedium)
+    val barPercent = if (overall == null) percent else percentDone(overall.bytesDone, overall.bytesTotal)
+    if (barPercent != null) {
         LinearProgressIndicator(
-            progress = { percent / 100f },
+            progress = { barPercent / 100f },
             modifier = Modifier.fillMaxWidth(),
             color = state.phase.color,
             trackColor = EsamColors.grid,
@@ -71,13 +74,17 @@ private fun Running(state: RunState, onCancel: () -> Unit) {
     }
     if (state.message.isNotBlank()) Text(state.message)
     val stats = state.phases.find { it.phase == state.phase } ?: state.phases.find { it.phase == state.kind.mainPhase }
-    val remaining = if (state.phase == Phase.WAITING) null else remainingMs(state.bytesDone, state.bytesTotal, state.currentSpeed)
+    val remaining = if (state.phase == Phase.WAITING) null else remainingMs(
+        // La moyenne est plus stable pour une longue série de fichiers.
+        overall?.bytesDone ?: state.bytesDone, overall?.bytesTotal ?: state.bytesTotal,
+        if (overall == null) state.currentSpeed else stats?.averageSpeed ?: 0.0,
+    )
     Figures(
         "Vitesse actuelle" to formatRate(state.currentSpeed),
         "Moyenne" to formatRate(stats?.averageSpeed),
         "Maximum" to formatRate(stats?.maxSpeed),
         "Volume" to if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else "-",
-        "Reste pour cette étape" to (remaining?.let(::formatDuration) ?: "-"),
+        (if (overall == null) "Reste pour cette étape" else "Temps restant") to (remaining?.let(::formatDuration) ?: "-"),
         "Téléphone" to thermalLabel(state.samples.lastOrNull()?.device?.thermalStatus),
     )
     StopButton(onCancel)
@@ -135,8 +142,8 @@ private fun StopButton(onCancel: () -> Unit) {
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text("Arrêter l'essai ?") },
-            text = { Text("Le transfert en cours ne sera pas terminé. Le fichier d'origine n'est pas touché.") },
+            title = { Text("Arrêter ?") },
+            text = { Text("Le transfert en cours ne sera pas terminé. Les fichiers d'origine ne sont pas touchés.") },
             confirmButton = {
                 Button(
                     onClick = {

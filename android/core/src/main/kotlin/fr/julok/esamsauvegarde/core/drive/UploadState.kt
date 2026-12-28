@@ -36,6 +36,10 @@ data class UploadState(
     /** Connu une fois l'envoi terminé : il ne reste qu'à vérifier. */
     val fileId: String? = null,
 ) {
+    /** Même fichier, envoi à refaire depuis le début. */
+    fun restarted() =
+        copy(attemptId = newAttemptId(), sessionUri = null, confirmedBytes = 0, fileId = null, sha256 = null)
+
     override fun toString() =
         "UploadState(taille=$size, confirmé=$confirmedBytes, session=${sessionUri != null}, terminé=${fileId != null})"
 

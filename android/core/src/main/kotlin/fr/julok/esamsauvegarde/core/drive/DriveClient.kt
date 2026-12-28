@@ -70,6 +70,35 @@ class DriveClient(
         )
     }
 
+    /**
+     * Dossiers et fichiers contenus dans [folder], du plus ancien au plus récent. Avec l'accès
+     * `drive.file`, Google ne montre que ce que l'appli a créé ou ce que Julok lui a désigné.
+     */
+    fun listChildren(folder: DriveItem): List<DriveItem> {
+        require(ITEM_ID.matches(folder.id)) { "Identifiant de dossier incorrect" }
+        val found = mutableListOf<DriveItem>()
+        var page: String? = null
+        do {
+            val answer = callJson {
+                url(
+                    files()
+                        .addQueryParameter("q", "'${folder.id}' in parents and trashed = false")
+                        .searchIn(folder.driveId)
+                        .addQueryParameter("orderBy", "createdTime")
+                        .addQueryParameter("pageSize", "1000")
+                        .addQueryParameter("fields", "nextPageToken,incompleteSearch,files($ITEM_FIELDS)")
+                        .apply { page?.let { addQueryParameter("pageToken", it) } }
+                        .build(),
+                )
+            }
+            // Une liste partielle ferait renvoyer un fichier déjà présent, ou créer un dossier en double.
+            if (answer.isIncomplete()) throw incomplete()
+            (answer["files"] as? JsonArray).orEmpty().mapNotNullTo(found) { (it as? JsonObject)?.let(::readItem) }
+            page = answer.text("nextPageToken")
+        } while (page != null)
+        return found.filterNot { it.trashed }
+    }
+
     /** Fichier complet déjà créé par l'envoi [attemptId], ou null. Google ne liste que des envois terminés. */
     fun findUploaded(attemptId: String, parentId: String): DriveItem? {
         require(ATTEMPT_ID.matches(attemptId)) { "Identifiant d'essai incorrect" }
@@ -79,11 +108,7 @@ class DriveClient(
             url(
                 files()
                     .addQueryParameter("q", "appProperties has { key='$ATTEMPT_KEY' and value='$attemptId' }")
-                    .apply {
-                        if (driveId == null) addQueryParameter("corpora", "user")
-                        else addQueryParameter("corpora", "drive").addQueryParameter("driveId", driveId)
-                    }
-                    .addQueryParameter("includeItemsFromAllDrives", "true")
+                    .searchIn(driveId)
                     .addQueryParameter("pageSize", "10")
                     .addQueryParameter("fields", "incompleteSearch,files($ITEM_FIELDS)")
                     .build(),
@@ -93,9 +118,7 @@ class DriveClient(
             .mapNotNull { (it as? JsonObject)?.let(::readItem) }
             .firstOrNull { !it.trashed }
         // Recherche partielle : conclure « absent » créerait un doublon.
-        if (found == null && (answer["incompleteSearch"] as? JsonPrimitive)?.booleanOrNull == true) {
-            throw DriveException(DriveErrorKind.TEMPORARY, "incompleteSearch", "Recherche incomplète dans Drive.")
-        }
+        if (found == null && answer.isIncomplete()) throw incomplete()
         return found
     }
 
@@ -110,6 +133,17 @@ class DriveClient(
         val email = (answer["user"] as? JsonObject)?.text("emailAddress") ?: throw unreadable()
         return DriveAccount(email)
     }
+
+    private fun HttpUrl.Builder.searchIn(driveId: String?) = apply {
+        if (driveId == null) addQueryParameter("corpora", "user")
+        else addQueryParameter("corpora", "drive").addQueryParameter("driveId", driveId)
+        addQueryParameter("includeItemsFromAllDrives", "true")
+    }
+
+    private fun JsonObject.isIncomplete() = (get("incompleteSearch") as? JsonPrimitive)?.booleanOrNull == true
+
+    private fun incomplete() =
+        DriveException(DriveErrorKind.TEMPORARY, "incompleteSearch", "Recherche incomplète dans Drive.")
 
     private fun files() = baseUrl.newBuilder().addPathSegments("drive/v3/files")
         .addQueryParameter("supportsAllDrives", "true")
@@ -140,6 +174,7 @@ class DriveClient(
         internal const val ATTEMPT_KEY = "esamEssai"
         internal val JSON = "application/json; charset=UTF-8".toMediaType()
         private val ATTEMPT_ID = Regex("[0-9a-f-]{8,64}")
+        private val ITEM_ID = Regex("[A-Za-z0-9_-]{1,200}")
         private const val ITEM_FIELDS =
             "id,name,mimeType,driveId,capabilities/canAddChildren,size,sha256Checksum,trashed"
 

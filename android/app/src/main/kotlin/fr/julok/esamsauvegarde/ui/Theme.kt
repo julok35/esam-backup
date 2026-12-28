@@ -34,7 +34,8 @@ val Phase.color: Color
 
 fun outcomeColor(outcome: RunOutcome?): Color = when (outcome) {
     RunOutcome.VERIFIED -> EsamColors.success
-    RunOutcome.MATCH_UNPROVEN, RunOutcome.SENT_UNVERIFIED, RunOutcome.INTERRUPTED -> EsamColors.warning
+    RunOutcome.MATCH_UNPROVEN, RunOutcome.SENT_UNVERIFIED, RunOutcome.PARTIAL, RunOutcome.INTERRUPTED ->
+        EsamColors.warning
     RunOutcome.FAILED -> EsamColors.failure
     RunOutcome.CANCELLED, null -> EsamColors.text
 }

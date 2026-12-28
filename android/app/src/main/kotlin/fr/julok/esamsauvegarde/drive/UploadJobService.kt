@@ -6,10 +6,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.Uri
 import android.os.PowerManager
 import fr.julok.esamsauvegarde.core.drive.DriveClient
@@ -39,7 +36,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 
 /**
@@ -67,7 +63,7 @@ class UploadJobService : JobService() {
         showOngoing(params, title)
         if (state == null) return false
 
-        val execution = Execution(params, httpFor(params.network))
+        val execution = Execution(params, JobNetwork.httpFor(params.network))
         current = execution
         mutableRunning.value = true
         scope.launch {
@@ -84,12 +80,12 @@ class UploadJobService : JobService() {
         // Android prévient aussi quand le même réseau change de qualité : la connexion reste bonne, et la
         // couper renverrait des données déjà parties (constaté sur le S24 Ultra, six fois en deux minutes).
         if (network == null || network == execution.network) {
-            execution.session?.log("network_update", mapOf("network" to networkName(network)))
+            execution.session?.log("network_update", mapOf("network" to JobNetwork.name(this, network)))
             return
         }
         execution.network = network
-        val next = httpFor(network)
-        execution.session?.log("network_changed", mapOf("network" to networkName(network)))
+        val next = JobNetwork.httpFor(network)
+        execution.session?.log("network_changed", mapOf("network" to JobNetwork.name(this, network)))
         execution.control.restartConnection { execution.http = next }
     }
 
@@ -103,7 +99,7 @@ class UploadJobService : JobService() {
         execution.control.cancel()
         // Tout de suite, car l'appli peut être fermée dès le retour de cette méthode.
         val text = if (byUser) "Envoi arrêté. Il pourra reprendre où il en était."
-        else "Envoi suspendu par Android (${stopText(reason)}). Il reprendra tout seul."
+        else "Envoi suspendu par Android (${JobNetwork.stopText(reason)}). Il reprendra tout seul."
         execution.session?.finish(if (byUser) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED, text)
         return !byUser && !execution.finished
     }
@@ -127,7 +123,7 @@ class UploadJobService : JobService() {
                 "confirmed_bytes" to saved.confirmedBytes,
                 "allow_mobile_data" to saved.allowMobileData,
                 "min_duration_ms" to saved.minDurationMs,
-                "network" to networkName(execution.params.network),
+                "network" to JobNetwork.name(this, execution.params.network),
             ),
         )
         val state = saved.copy(runId = session.runId)
@@ -293,37 +289,6 @@ class UploadJobService : JobService() {
         Unit
     }
 
-    /** Toutes les connexions passent par le réseau donné par Android pour ce travail. */
-    private fun httpFor(network: Network?): OkHttpClient {
-        val base = DriveClient.newHttpClient()
-        if (network == null) return base
-        return base.newBuilder()
-            .socketFactory(network.socketFactory)
-            .dns(object : Dns {
-                override fun lookup(hostname: String) = network.getAllByName(hostname).toList()
-            })
-            .build()
-    }
-
-    private fun networkName(network: Network?): String? {
-        val capabilities = network?.let {
-            getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(it)
-        } ?: return null
-        return when {
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Données mobiles"
-            else -> "Autre"
-        }
-    }
-
-    private fun stopText(reason: Int) = when (reason) {
-        JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY -> "plus de réseau autorisé"
-        JobParameters.STOP_REASON_TIMEOUT -> "durée limite atteinte"
-        JobParameters.STOP_REASON_DEVICE_STATE -> "téléphone trop chaud ou en économie d'énergie"
-        JobParameters.STOP_REASON_PREEMPT, JobParameters.STOP_REASON_SYSTEM_PROCESSING -> "téléphone occupé"
-        else -> "raison $reason"
-    }
-
     companion object {
         const val JOB_ID = 1001
         private val NOTIFICATION_PERIOD_MS = TimeUnit.SECONDS.toMillis(2)
@@ -358,12 +323,7 @@ class UploadJobService : JobService() {
         /** À appeler avec l'appli visible à l'écran, condition imposée par Android. */
         fun schedule(context: Context): Boolean {
             val state = UploadStateFile.get(context).load() ?: return false
-            val network = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                .apply { if (!state.allowMobileData) addTransportType(NetworkCapabilities.TRANSPORT_WIFI) }
-                .build()
+            val network = JobNetwork.request(state.allowMobileData)
             val left = ((state.size ?: 0) - state.confirmedBytes).coerceAtLeast(1)
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, UploadJobService::class.java))
                 .setUserInitiated(true)

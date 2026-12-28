@@ -13,15 +13,24 @@ import fr.julok.esamsauvegarde.core.metrics.percentDone
 /** Phase qui compte pour comparer deux essais. */
 val RunKind.mainPhase: Phase get() = if (this == RunKind.COPY) Phase.COPY else Phase.UPLOAD
 
-val RunKind.label: String get() = if (this == RunKind.COPY) "Essai B : SSD" else "Essai A : Drive"
+val RunKind.label: String
+    get() = when (this) {
+        RunKind.COPY -> "Essai B : SSD"
+        RunKind.UPLOAD -> "Essai A : Drive"
+        RunKind.QUEUE -> "Envoi vers Drive"
+    }
+
+/** Essai du lot 1, par opposition à l'usage normal de l'appli. */
+val RunKind.isEssay: Boolean get() = this == RunKind.COPY || this == RunKind.UPLOAD
 
 fun outcomeLabel(outcome: RunOutcome): String = when (outcome) {
-    RunOutcome.VERIFIED -> "Essai réussi"
+    RunOutcome.VERIFIED -> "Réussi et vérifié"
     RunOutcome.MATCH_UNPROVEN -> "Copie identique, preuve incomplète"
     RunOutcome.SENT_UNVERIFIED -> "Transfert terminé, non vérifié"
-    RunOutcome.INTERRUPTED -> "Essai interrompu"
-    RunOutcome.CANCELLED -> "Essai arrêté"
-    RunOutcome.FAILED -> "Échec de l'essai"
+    RunOutcome.PARTIAL -> "Terminé avec des échecs"
+    RunOutcome.INTERRUPTED -> "Interrompu"
+    RunOutcome.CANCELLED -> "Arrêté"
+    RunOutcome.FAILED -> "Échec"
 }
 
 /** Ce qui manque pour parler de réussite, ou null si l'issue se suffit à elle-même. */
@@ -34,7 +43,7 @@ fun outcomeGap(outcome: RunOutcome): String? = when (outcome) {
 }
 
 /** « 42 %, 2,1 Go sur 5 Go, 85,3 Mo/s ». */
-fun progressText(state: RunState): String = listOfNotNull(
+fun progressText(state: RunState): String = state.overall?.let { "${it.text}, ${formatRate(state.currentSpeed)}" } ?: listOfNotNull(
     percentDone(state.bytesDone, state.bytesTotal)?.let { "$it %" },
     if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else null,
     formatRate(state.currentSpeed),

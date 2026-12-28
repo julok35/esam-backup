@@ -14,6 +14,8 @@ internal class DocumentEntry(
     val name: String,
     val mimeType: String,
     val size: Long,
+    /** Null si le support ne la donne pas. */
+    val lastModified: Long? = null,
 ) {
     val isFolder: Boolean get() = mimeType == Document.MIME_TYPE_DIR
 }
@@ -25,6 +27,7 @@ internal object Documents {
         Document.COLUMN_DISPLAY_NAME,
         Document.COLUMN_MIME_TYPE,
         Document.COLUMN_SIZE,
+        Document.COLUMN_LAST_MODIFIED,
     )
 
     fun children(resolver: ContentResolver, tree: Uri, folderId: String, side: StorageSide): List<DocumentEntry> =
@@ -53,6 +56,7 @@ internal object Documents {
                                 name = it.getString(1).orEmpty(),
                                 mimeType = it.getString(2).orEmpty(),
                                 size = if (it.isNull(3)) -1 else it.getLong(3),
+                                lastModified = if (it.isNull(4)) null else it.getLong(4).takeIf { date -> date > 0 },
                             ),
                         )
                     }

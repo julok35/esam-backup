@@ -110,13 +110,14 @@ private fun Feedback(action: String?, message: ActionMessage?) {
     )
 }
 
+/** Aussi utilisé par l'écran d'envoi. */
 @Composable
-private fun ConnectionStep(settings: DriveSettings, enabled: Boolean) {
+internal fun ConnectionStep(settings: DriveSettings, enabled: Boolean, title: String = "1. Connexion et dossier de l'année") {
     val context = LocalContext.current
     val google = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         DriveEssay.onFolderAnswer(context, it.data)
     }
-    Step("1. Connexion et dossier de l'année") {
+    Step(title) {
         val folder = settings.folder
         if (folder == null) {
             Body("Connectez-vous avec le compte ESAM, puis choisissez le dossier de l'année (par exemple « 2026 »).")

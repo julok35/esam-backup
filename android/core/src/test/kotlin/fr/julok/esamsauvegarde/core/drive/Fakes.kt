@@ -19,7 +19,8 @@ class MemorySource(var content: ByteArray) : UploadSource {
     /** Débranche le SSD quand la lecture atteint cette position, à partir de l'ouverture numéro [unplugOnOpen]. */
     var unplugAt: Long? = null
     var unplugOnOpen = 2
-    var unplugged = false
+    @Volatile var unplugged = false
+    var beforeUnplug: () -> Unit = {}
     var opens = 0
 
     override fun lastModified() = modified
@@ -34,6 +35,7 @@ class MemorySource(var content: ByteArray) : UploadSource {
             override fun read(buffer: ByteBuffer): Int {
                 val limit = unplugAt?.takeIf { number >= unplugOnOpen }
                 if (unplugged || (limit != null && position >= limit)) {
+                    if (!unplugged) beforeUnplug()
                     unplugged = true
                     throw lost()
                 }

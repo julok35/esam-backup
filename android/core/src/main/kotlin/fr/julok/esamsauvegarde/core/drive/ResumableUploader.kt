@@ -72,6 +72,7 @@ internal class UploadContext(
     val journal: Journal,
     val say: (String) -> Unit,
     val config: UploadConfig,
+    val onRefusal: (DriveException) -> Unit = {},
 ) {
     fun save(state: UploadState): UploadState {
         try {
@@ -104,6 +105,7 @@ internal class Backoff(private val context: UploadContext) {
 
     fun pause(cause: IOException) {
         val config = context.config
+        if (cause is DriveException) context.onRefusal(cause)
         if (elapsedMs() >= config.maxStallMs) throw StalledException(cause)
         val ceiling = (config.backoffBaseMs shl attempts.coerceAtMost(20)).coerceAtMost(config.backoffMaxMs)
         attempts++

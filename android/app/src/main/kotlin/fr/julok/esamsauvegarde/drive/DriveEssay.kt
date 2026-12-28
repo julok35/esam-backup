@@ -8,8 +8,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import fr.julok.esamsauvegarde.copy.CopyMemory
-import fr.julok.esamsauvegarde.copy.SsdFolder
 import fr.julok.esamsauvegarde.copy.volumeId
+import fr.julok.esamsauvegarde.core.copy.TEMPORARY_SUFFIX
 import fr.julok.esamsauvegarde.core.copy.VolumeRules
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
@@ -272,7 +272,7 @@ object DriveEssay {
         // Lecture seule : aucune permission d'écriture n'est demandée ni conservée.
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val source = DocumentSource(context, uri)
-        if (source.name.endsWith(SsdFolder.TEMPORARY_SUFFIX, ignoreCase = true)) {
+        if (source.name.endsWith(TEMPORARY_SUFFIX, ignoreCase = true)) {
             return@act problem("Ce fichier est une copie incomplète. Choisissez un fichier terminé.")
         }
         val file = ChosenFile(uri.toString(), source.name, source.mimeType, source.open().use { it.size })

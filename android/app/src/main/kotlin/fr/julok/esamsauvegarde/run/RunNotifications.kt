@@ -16,6 +16,7 @@ object RunNotifications {
     const val COPY_ID = 1
     const val UPLOAD_ID = 2
     const val FINISHED_ID = 3
+    const val QUEUE_ID = 4
 
     private const val ONGOING_CHANNEL = "essai_en_cours"
     private const val FINISHED_CHANNEL = "essai_termine"
@@ -23,12 +24,12 @@ object RunNotifications {
     fun ensureChannels(context: Context) {
         manager(context).createNotificationChannels(
             listOf(
-                NotificationChannel(ONGOING_CHANNEL, "Essai en cours", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(ONGOING_CHANNEL, "Travail en cours", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Avancement et vitesse, sans son."
                     setShowBadge(false)
                 },
-                NotificationChannel(FINISHED_CHANNEL, "Fin d'essai", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Résultat de l'essai, ou action nécessaire, avec un son."
+                NotificationChannel(FINISHED_CHANNEL, "Fin ou action nécessaire", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Résultat, ou action nécessaire, avec un son."
                     enableVibration(true)
                 },
             ),
@@ -46,7 +47,8 @@ object RunNotifications {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (state == null) return builder.setContentText("Préparation").setProgress(0, 0, true).build()
 
-        val percent = percentDone(state.bytesDone, state.bytesTotal)
+        val percent = state.overall?.let { percentDone(it.bytesDone, it.bytesTotal) }
+            ?: percentDone(state.bytesDone, state.bytesTotal)
         return builder
             .setContentText(progressText(state))
             .setSubText(phaseLabel(state.phase))
@@ -68,6 +70,20 @@ object RunNotifications {
         // Sans l'accord de l'utilisateur, Android ignore la notification : l'écran reste la référence.
         manager(context).notify(FINISHED_ID, notification)
     }
+
+    /** Prévient avec un son qu'il faut faire quelque chose, sans que le travail soit terminé. */
+    fun actionNeeded(context: Context, kind: RunKind, text: String) {
+        val notification = builder(context, FINISHED_CHANNEL)
+            .setContentTitle("Action nécessaire")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setSubText(kind.label)
+            .setAutoCancel(true)
+            .build()
+        manager(context).notify(FINISHED_ID, notification)
+    }
+
+    fun clearFinished(context: Context) = manager(context).cancel(FINISHED_ID)
 
     private fun builder(context: Context, channel: String): Notification.Builder {
         val open = PendingIntent.getActivity(
