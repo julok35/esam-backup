@@ -13,6 +13,7 @@ import fr.julok.esamsauvegarde.core.card.transitionCard
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.storage.StorageException
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -31,15 +32,17 @@ internal data class Operation(
     val cardId: String? = null,
     /** Bilan de la sauvegarde. Null tant qu'elle n'est pas finie. */
     val safety: CardSafety? = null,
-    /** Lot de la file d'envoi qui contient ses fichiers. */
-    val batchId: Long? = null,
+    /** Date de création de son lot dans la file d'envoi. Le numéro, lui, resservirait après « Vider la file ». */
+    val batchAtMs: Long? = null,
+    /** Empreintes calculées à la lecture de la carte : seules celles-là comptent comme deuxième copie. */
+    val hashes: Set<String> = emptySet(),
 ) {
     val awaitsBackup: Boolean get() = send && safety == null
 
     fun toJson(): String = JSONObject().apply {
         put("year", target.year).put("intervention", target.intervention).put("source", target.source)
         put("startedAt", startedAt).put("fingerprint", fingerprint).put("send", send).put("olderSafe", olderSafe)
-        put("cardId", cardId).put("batchId", batchId)
+        put("cardId", cardId).put("batchAtMs", batchAtMs).put("hashes", JSONArray(hashes))
         safety?.let {
             put("complete", it.complete).put("saved", it.saved).put("older", it.older)
             put("toSend", it.toSend).put("sent", it.sent).put("sendFailed", it.sendFailed)
@@ -61,7 +64,8 @@ internal data class Operation(
                 } else {
                     null
                 },
-                if (json.has("batchId")) json.getLong("batchId") else null,
+                if (json.has("batchAtMs")) json.getLong("batchAtMs") else null,
+                json.getJSONArray("hashes").let { list -> List(list.length(), list::getString).toSet() },
             )
         } catch (_: JSONException) {
             null
@@ -104,8 +108,10 @@ internal class BackupMemory(context: Context) {
         val current = operation ?: return null
         // Bilan déjà donné : la file a servi à autre chose depuis.
         val safety = current.safety?.takeIf { it.toSend > 0 && it.sent < it.toSend } ?: return null
-        val items = queue.items.filter { it.batchId == current.batchId }.ifEmpty { return null }
-        val result = safety.copy(sent = items.count { it.status.isArrived }, sendFailed = items.count { it.status == ItemStatus.FAILED })
+        val batch = queue.batches.firstOrNull { it.createdAtMs == current.batchAtMs } ?: return null
+        val items = queue.items.filter { it.batchId == batch.id }
+        val sent = items.count { it.status.isArrived && it.upload.sha256 in current.hashes }
+        val result = safety.copy(sent = sent, sendFailed = items.count { it.status == ItemStatus.FAILED })
         operation = current.copy(safety = result)
         if (result.copies == 2) markArchived(context, current.cardId)
         BackupModel.refresh(context)

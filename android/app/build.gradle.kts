@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     alias(libs.plugins.android.application)
@@ -64,6 +65,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Sans cela, GitHub n'affiche qu'une ligne par échec.
+        unitTests.all { it.testLogging.exceptionFormat = TestExceptionFormat.FULL }
     }
 
     lint {

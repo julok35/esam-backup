@@ -124,12 +124,14 @@ internal class BackupJob(
             older = if (operation.olderSafe) 0 else elsewhere.distinctBy { it.sha256 }.size,
         )
         var problem: String? = null
-        var batchId: Long? = null
+        var batchAtMs: Long? = null
+        var hashes = emptySet<String>()
         if (finished && operation.send && here.isNotEmpty()) {
             try {
                 val plan = plan(operation, here.distinctBy { it.path }, ssd)
                 safety = safety.copy(toSend = plan.files.size)
-                batchId = queue(plan)
+                hashes = plan.files.mapNotNullTo(HashSet()) { it.sha256 }
+                batchAtMs = queue(plan)
             } catch (_: StorageException) {
                 problem = "L'envoi n'a pas pu être préparé. Relancez « Sauvegarder et envoyer » : rien ne sera recopié."
             } catch (_: IOException) {
@@ -137,7 +139,7 @@ internal class BackupJob(
             }
         }
         if (finished) {
-            memory.operation = operation.copy(cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchId = batchId)
+            memory.operation = operation.copy(cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = batchAtMs, hashes = hashes)
         }
         val text = listOfNotNull(
             if (report.status == BackupStatus.CANCELLED) stopText else report.message,
@@ -145,7 +147,7 @@ internal class BackupJob(
             report.failed.firstOrNull()?.let { "${it.name} : ${it.reason}" },
             report.warnings.takeIf { it.isNotEmpty() }?.joinToString(" "),
             if (report.status == BackupStatus.COMPLETE) "Vous pouvez retirer la carte, à l'arrêt." else null,
-            if (batchId != null) "L'envoi vers Drive commence : gardez le SSD branché." else null,
+            if (batchAtMs != null) "L'envoi vers Drive commence : gardez le SSD branché." else null,
             problem,
             safety.advice,
         ).joinToString(" ")
@@ -164,18 +166,21 @@ internal class BackupJob(
         return SendPlan(
             target.intervention,
             entries.map { entry ->
-                val parts = ssd.addresses(entry) ?: throw StorageException(
+                val parts = ssd.stored(entry) ?: throw StorageException(
                     StorageSide.DESTINATION, StorageProblem.DISCONNECTED, "fichier copié introuvable",
                 )
                 PlannedFile(
                     listOf(target.intervention, target.source), entry.path.substringAfterLast('/'),
-                    parts.map { (uri, size) -> SourcePart(uri.toString(), size) }, entry.size, entry.mtime.takeIf { it > 0 },
+                    parts.map { SourcePart(it.id, it.size) }, entry.size,
+                    // Date du fichier sur le SSD : inchangée, elle évite de le relire avant l'envoi.
+                    parts.mapNotNull { it.lastModified }.maxOrNull(),
                     SplitFiles.mimeType(entry.name), entry.sha256,
                 )
             },
         )
     }
 
+    /** Date du lot créé, ou null si tout attendait déjà dans la file. */
     private fun queue(plan: SendPlan): Long? {
         val year = DriveSettingsStore.get(context).settings.value.folder ?: throw IOException("Drive non connecté")
         val queue = QueueStore.get(context)
@@ -184,7 +189,7 @@ internal class BackupJob(
         if (!SendJobService.isPending(context) && !SendJobService.running.value && !SendJobService.schedule(context, queue)) {
             RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, et appuyez sur « Reprendre » pour lancer l'envoi.")
         }
-        return batch.id
+        return batch.createdAtMs
     }
 
     private val stopText: String

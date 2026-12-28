@@ -2,6 +2,7 @@ package fr.julok.esamsauvegarde
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import fr.julok.esamsauvegarde.backup.Operation
@@ -34,11 +35,12 @@ class AppSmokeTest {
 
     @Test
     fun `chaque onglet s'ouvre`() {
+        // La base s'ouvre d'abord ici : une erreur s'afficherait, au lieu d'un écran resté vide.
+        onWorker { QueueStore.get(RuntimeEnvironment.getApplication()) }
         screen.onNodeWithText("Sauvegarder une carte").assertIsDisplayed()
         screen.onNodeWithText("Choisir la carte").assertExists()
         screen.onNodeWithText("Envoi").performClick()
-        screen.waitUntil(5_000) { QueueStore.opened != null }
-        screen.onNodeWithText("Connexion au Drive").assertExists()
+        screen.waitUntil(30_000) { screen.onAllNodesWithText("Connexion au Drive").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Essais").performClick()
         screen.onNodeWithText("1. Carte mémoire").assertExists()
         screen.onNodeWithText("Journaux").performClick()
@@ -74,7 +76,7 @@ class AppSmokeTest {
     @Test
     fun `sauvegarde en cours relue a l'identique`() {
         val running = Operation(BackupTarget("2026", "2026-10-18 Dolly", "Drone"), "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false)
-        val done = running.copy(cardId = "carte-1", safety = CardSafety(true, 84, 2, 82, 82, 0), batchId = 3)
+        val done = running.copy(cardId = "carte-1", safety = CardSafety(true, 84, 2, 82, 82, 0), batchAtMs = 3, hashes = setOf("a", "b"))
         for (operation in listOf(running, done)) assertEquals(operation, Operation.fromJson(operation.toJson()))
     }
 

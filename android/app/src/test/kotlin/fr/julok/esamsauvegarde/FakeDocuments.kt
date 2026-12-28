@@ -58,6 +58,15 @@ class FakeDocuments : DocumentsProvider() {
         .add(Document.COLUMN_LAST_MODIFIED, file.lastModified())
 
     override fun onCreate() = true
+
+    // Android demande les dossiers par la forme à « Bundle ». Le simulateur, lui, utilise encore les anciennes.
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? =
+        query(uri, projection, null, null)
+
+    override fun query(
+        uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?, signal: CancellationSignal?,
+    ): Cursor? = query(uri, projection, null, signal)
+
     override fun queryRoots(projection: Array<out String>?): Cursor = MatrixCursor(arrayOf("root_id"))
     override fun isChildDocument(parentDocumentId: String, documentId: String) = documentId.startsWith(parentDocumentId)
 

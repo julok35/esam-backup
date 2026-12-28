@@ -213,9 +213,10 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
 
     override fun isReachable() = root.isReachable()
 
-    /** Adresses des fichiers réellement présents pour cette entrée : un seul, ou ses morceaux. */
-    fun addresses(entry: IndexEntry): List<Pair<Uri, Long>>? =
-        storedPaths(entry).map { path -> find(path.split('/'))?.let { uri(it.id) to it.size } ?: return null }
+    /** Fichiers réellement présents pour cette entrée : un seul, ou ses morceaux. Null s'il en manque un. */
+    fun stored(entry: IndexEntry): List<LocalEntry>? = storedPaths(entry).map { path ->
+        find(path.split('/'))?.let { LocalEntry(uri(it.id).toString(), it.name, false, it.size, it.lastModified) } ?: return null
+    }
 
     /** Empreintes déjà calculées à la copie de la carte, à retrouver par l'adresse du fichier. */
     fun knownFiles(): (LocalEntry) -> KnownFile? {
