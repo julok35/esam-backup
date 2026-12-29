@@ -219,7 +219,8 @@ class QueueRunner(
                 mapOf("item" to item.id, "bytes" to item.size, "status" to result.status.name, "reason" to result.reason),
             )
             saving { settle(item, result) }
-        } catch (e: RuntimeException) {
+        } catch (e: Exception) {
+            // Même une IOException oubliée : dans ce fil, elle fermerait l'appli.
             journal.log("file_crash", mapOf("item" to item.id, "type" to e.javaClass.simpleName))
             saving { retryLater(item, "Erreur imprévue (${e.javaClass.simpleName}).") }
         } finally {
@@ -239,7 +240,7 @@ class QueueRunner(
         baseUrl = baseUrl,
         arrange = { state -> destination.arrange(item, state) },
         onRefusal = { refusal ->
-            lastAnswer = clock()
+            if (!refusal.noAnswer) lastAnswer = clock()
             if (refusal.httpCode == 403 || refusal.httpCode == 429) limit.onThrottled()
         },
         http = http,
@@ -287,7 +288,9 @@ class QueueRunner(
             UploadStatus.SOURCE_CHANGED -> retryLater(item, "Le fichier du SSD a changé pendant l'envoi.")
             UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
             UploadStatus.MISMATCH -> {
-                destination.forget(item.folderId)
+                // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera.
+                val renamed = queue.item(item.id)?.let(destination::setAside) == true
+                journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
                 queue.modify(item.id) { it.copy(upload = it.upload.restarted()) }
                 retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
             }
@@ -313,8 +316,10 @@ class QueueRunner(
 
     private fun retryLater(item: QueueItem, problem: String) {
         queue.modify(item.id) {
-            val attempts = it.attempts + 1
-            val delay = (config.retryBaseMs shl it.attempts.coerceAtMost(20)).coerceAtMost(config.retryMaxMs)
+            // Drive a gardé de nouveaux octets : le fichier avance, ses essais ratés d'avant ne comptent plus.
+            val before = if (it.upload.confirmedBytes > item.upload.confirmedBytes) 0 else it.attempts
+            val attempts = before + 1
+            val delay = (config.retryBaseMs shl before.coerceAtMost(20)).coerceAtMost(config.retryMaxMs)
             if (attempts >= config.maxAttempts) it.copy(status = ItemStatus.FAILED, attempts = attempts, problem = problem)
             else it.copy(attempts = attempts, retryAtMs = now() + delay, problem = problem)
         }
@@ -344,7 +349,8 @@ class QueueRunner(
 
         override fun save(state: UploadState) {
             // Retiré de la file : son envoi vient d'être arrêté, il n'y a plus rien à garder.
-            queue.modify(id) { it.copy(upload = state) }
+            // La taille suit le fichier, qui a pu changer depuis la mise en file : le total reste exact.
+            queue.modify(id) { it.copy(upload = state, size = state.size ?: it.size) }
         }
 
         /** L'état du fichier dans la file est décidé par [settle]. */

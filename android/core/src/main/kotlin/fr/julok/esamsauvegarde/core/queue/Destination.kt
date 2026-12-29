@@ -6,6 +6,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
+import java.io.IOException
 
 /**
  * Dossiers d'arrivée d'une exécution : les crée au besoin, une seule fois chacun, et reconnaît les
@@ -26,7 +27,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         val files = content.items.filterNot { it.isFolder }
         if (files.any { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }) return null
         // Drive calcule encore l'empreinte de ce fichier : attendre plutôt que d'envoyer un double.
-        if (files.any { it.sha256 == null && it.name == item.name && (it.size == null || it.size == state.size) }) {
+        if (files.any { it.sha256 == null && isNameOf(item.name, it.name) && (it.size == null || it.size == state.size) }) {
             contents.remove(item.folderId)
             throw DriveException(
                 DriveErrorKind.TEMPORARY, "checksumPending", "Drive contrôle encore un fichier du même nom.",
@@ -36,6 +37,34 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         val name = resolveFileNameCollision(item.name, used)
         content.taken[item.id] = name
         return state.copy(parentId = content.folder.id, name = name)
+    }
+
+    /** « A.MP4 », ou un nom décalé par l'appli comme « A_2.MP4 ». */
+    private fun isNameOf(wanted: String, actual: String): Boolean {
+        val dot = wanted.lastIndexOf('.').takeIf { it > 0 } ?: wanted.length
+        val stem = wanted.substring(0, dot)
+        val extension = wanted.substring(dot)
+        if (actual == wanted) return true
+        if (!actual.startsWith(stem) || !actual.endsWith(extension) || actual.length <= wanted.length) return false
+        return actual.substring(stem.length, actual.length - extension.length).matches(SHIFTED)
+    }
+
+    /**
+     * Le fichier que Drive vient de recevoir est faux : lui retirer le nom du vrai, pour que personne ne s'y
+     * trompe. Rien n'est supprimé. En cas de refus, le bon fichier portera un nom décalé.
+     */
+    @Synchronized
+    fun setAside(item: QueueItem): Boolean {
+        contents.remove(item.folderId)
+        val upload = item.upload
+        val id = upload.fileId ?: return false
+        val dot = upload.name.lastIndexOf('.').takeIf { it > 0 } ?: upload.name.length
+        return try {
+            client.rename(id, upload.name.substring(0, dot) + DAMAGED + upload.name.substring(dot))
+            true
+        } catch (_: IOException) {
+            false
+        }
     }
 
     /** Un fichier vient d'arriver : le compter sans redemander la liste. */
@@ -102,5 +131,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
 
     companion object {
         const val TARGET_UNAVAILABLE = "targetUnavailable"
+        private const val DAMAGED = " (abîmé, ne pas utiliser)"
+        private val SHIFTED = Regex("_\\d{1,6}")
     }
 }

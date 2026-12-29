@@ -93,7 +93,7 @@ class DriveUpload(
         } catch (e: StalledException) {
             UploadResult(
                 UploadStatus.STALLED, "Réseau ou Google indisponible trop longtemps. Reprise possible.",
-                (e.cause as? DriveException)?.reason ?: NETWORK,
+                (e.cause as? DriveException)?.takeUnless { it.noAnswer }?.reason ?: NETWORK,
             )
         } catch (e: StateNotSavedException) {
             UploadResult(
@@ -138,7 +138,8 @@ class DriveUpload(
         val source = context.source
         val size = context.reading { source.declaredSize }
         val modified = context.reading { source.lastModified() }
-        val unchanged = state.sha256 != null && state.size == size &&
+        val expected = state.expectedSha256
+        val unchanged = state.sha256 != null && (expected == null || expected == state.sha256) && state.size == size &&
             modified != null && state.lastModified == modified
         if (unchanged) return state
 
@@ -152,6 +153,13 @@ class DriveUpload(
             "source_hashed",
             mapOf("bytes" to size, "duration_ms" to TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)),
         )
+        if (expected != null && expected != sha256) {
+            journal.log("source_differs_from_card")
+            throw DriveException(
+                DriveErrorKind.ACTION_REQUIRED, NOT_THE_CARD_COPY,
+                "Ce fichier du SSD n'est plus identique à celui de la carte. Il n'est pas envoyé : gardez la carte.",
+            )
+        }
         // Contenu prouvé identique, seule la date diffère : les octets déjà envoyés restent bons.
         if (state.sha256 == sha256 && state.size == size) return context.save(state.copy(lastModified = modified))
 
@@ -192,6 +200,7 @@ class DriveUpload(
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.checksumWaitMs)
         while (true) {
             var unreachable: IOException? = null
+            var askedMs = 0L
             context.control.throwIfCancelled()
             context.control.consumeRestart()
             context.progress.onProgress(Phase.WAITING, state.size ?: 0, state.size ?: 0)
@@ -202,7 +211,11 @@ class DriveUpload(
                 if (e.kind == DriveErrorKind.AUTHORIZATION_REQUIRED) throw e
                 if (e.kind == DriveErrorKind.ACTION_REQUIRED && e.httpCode != 404) throw e
                 journal.log("verify_error", mapOf("reason" to e.reason, "code" to e.httpCode))
-                if (e.kind == DriveErrorKind.TEMPORARY) unreachable = e
+                if (e.kind == DriveErrorKind.TEMPORARY) {
+                    unreachable = e
+                    context.onRefusal(e)
+                    askedMs = (e.retryAfterMs ?: 0).coerceAtMost(config.checksumWaitMs)
+                }
                 null
             } catch (e: UploadCancelledException) {
                 throw e
@@ -220,7 +233,7 @@ class DriveUpload(
                     "Fichier envoyé, mais Drive n'a pas donné son empreinte. Envoi non vérifié.",
                 )
             }
-            context.control.pause(config.checksumPollMs)
+            context.control.pause(maxOf(config.checksumPollMs, askedMs))
         }
     }
 
@@ -259,6 +272,9 @@ class DriveUpload(
 
     companion object {
         const val STATE_NOT_SAVED = "stateNotSaved"
+
+        /** Le SSD ne contient plus ce qui a été lu sur la carte. */
+        const val NOT_THE_CARD_COPY = "notTheCardCopy"
 
         /** Aucune réponse de Google, contrairement à un refus de sa part. */
         const val NETWORK = "network"

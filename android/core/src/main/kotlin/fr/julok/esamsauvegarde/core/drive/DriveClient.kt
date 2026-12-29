@@ -43,7 +43,8 @@ data class DriveItem(
 data class DriveAccount(val email: String)
 
 /**
- * Appels simples à l'API Drive v3. Aucune méthode de suppression ni de mise à la corbeille.
+ * Appels simples à l'API Drive v3. Aucune méthode de suppression ni de mise à la corbeille : [rename] ne
+ * change que le nom.
  * [http] est relu à chaque appel, pour suivre un changement de réseau.
  */
 class DriveClient(
@@ -70,6 +71,13 @@ class DriveClient(
                 post(metadata.toString().toRequestBody(JSON))
             },
         )
+    }
+
+    fun rename(id: String, name: String) {
+        callJson {
+            url(files().addPathSegment(id).addQueryParameter("fields", "id").build())
+            patch(buildJsonObject { put("name", name) }.toString().toRequestBody(JSON))
+        }
     }
 
     /**
