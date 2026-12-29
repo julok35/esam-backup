@@ -31,6 +31,7 @@ import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.isoInstant
 import fr.julok.esamsauvegarde.core.card.createCardRecord
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
+import fr.julok.esamsauvegarde.core.drive.DriveUpload
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.index.INDEX_FILE_NAME
 import fr.julok.esamsauvegarde.core.index.IndexEntry
@@ -97,7 +98,11 @@ class EngineSafetyTest {
     private fun bytes(size: Int, seed: Int) = Random(seed).nextBytes(size)
 
     @Before
-    fun plug() = setUp(temporary.newFolder())
+    fun plug() {
+        setUp(temporary.newFolder())
+        // La dernière lecture reste valable une minute : celle du test précédent ne doit pas servir ici.
+        watch()
+    }
 
     private fun setUp(root: File) {
         FakeDocuments.install()
@@ -251,7 +256,7 @@ class EngineSafetyTest {
         override fun log(event: String, data: Map<String, Any?>) = Unit
     }
 
-    private fun startJob(session: Session, send: Boolean = false) {
+    private fun startJob(session: Session, send: Boolean = false, olderSafe: Boolean = false) {
         val (card, ssd) = FakeDocuments.tree(CARD) to FakeDocuments.tree(SSD)
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         context.contentResolver.takePersistableUriPermission(card, read)
@@ -259,7 +264,7 @@ class EngineSafetyTest {
         CopyMemory(context).card = card
         CopyMemory(context).ssd = ssd
         val fingerprint = PreparedBackup.prepare(SdCard(context, card), SsdStore(context, ssd), 0).fingerprint.id
-        BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), fingerprint, send, olderSafe = false)
+        BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), fingerprint, send, olderSafe)
         BackupJob(context, session, CancelSignal()) { false }.run()
     }
 
@@ -370,6 +375,14 @@ class EngineSafetyTest {
         return BackupModel.state.value.plugged
     }
 
+    /** Relecture complète, sans attendre que la précédente ait vieilli. */
+    private fun replug(): PluggedCard {
+        FakeDocuments.unplugged += CARD
+        watch()
+        FakeDocuments.unplugged.clear()
+        return watch()
+    }
+
     private fun hashesOf(cardId: String) = CardBook(SsdStore(context, FakeDocuments.tree(SSD))).load()!!.single { it.id == cardId }.contents!!.toTypedArray()
 
     @Test
@@ -459,6 +472,89 @@ class EngineSafetyTest {
             Thread.sleep(20)
         }
         assertEquals(PluggedCard.Unchecked, BackupModel.state.value.plugged)
+    }
+
+    @Test
+    fun `dossier renvoye a la main avant la fin, la carte recoit quand meme ses deux copies`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        val hashes = hashesOf(cardId)
+        val memory = BackupMemory(context)
+        memory.follow(proof(cardId, 7, *hashes))
+        memory.operation = Operation(
+            target, isoInstant(0), cardId, send = true, olderSafe = false, cardId = cardId,
+            safety = CardSafety(complete = true, saved = 3, toSend = 3), batchAtMs = 7, hashes = hashes.toSet(),
+        )
+        // Un fichier envoyé avec la carte, les deux autres passés dans le lot suivant, comme le fait la file.
+        val batches = listOf(QueueBatch(1, "carte", 7), QueueBatch(2, "à la main", 9))
+        fun queue(last: ItemStatus) = QueueSnapshot(
+            batches,
+            items = listOf(
+                item(1, hashes[0], ItemStatus.SENT, 1), item(2, hashes[1], ItemStatus.SENT, 2), item(3, hashes[2], last, 2),
+                item(4, "autre", ItemStatus.FAILED, 2),
+            ),
+        )
+        memory.conclude(context, queue(ItemStatus.FAILED))
+        assertEquals(1 to 2, memory.operation?.safety?.let { it.sendFailed to it.sent })
+        assertFalse((replug() as PluggedCard.Known).balance.canFormat)
+        memory.conclude(context, queue(ItemStatus.SENT))
+        assertEquals(2, memory.operation?.safety?.copies)
+        assertTrue((replug() as PluggedCard.Known).balance.canFormat)
+        assertEquals(emptyList<Delivery>(), memory.deliveries)
+    }
+
+    @Test
+    fun `reprise sur un autre SSD sans fiche, les fichiers d'une autre intervention ne sont pas dits en securite`() {
+        chooseSupports()
+        recordAsSaved(sd)
+        // Ce SSD connaît les fichiers, mais pas la carte : rien n'y prouve un envoi.
+        for (name in listOf("cartes.json", "cartes.copie.json")) assertTrue(File(disk, "ESAM/_systeme/$name").delete())
+        val session = Session { }
+        startJob(session, olderSafe = true)
+        assertEquals(session.text, RunOutcome.VERIFIED, session.outcome)
+        assertEquals(3, BackupMemory(context).operation?.safety?.older)
+    }
+
+    @Test
+    fun `envoi d'avant la sauvegarde, il ne prouve rien pour elle`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        val hashes = hashesOf(cardId)
+        val memory = BackupMemory(context)
+        memory.follow(proof(cardId, 7, *hashes))
+        memory.settle(context, arrived(5, *hashes))
+        assertEquals(1, (replug() as PluggedCard.Known).balance.copies)
+        assertEquals(1, memory.deliveries.size)
+    }
+
+    @Test
+    fun `copie du SSD differente de la carte, elle ne compte plus comme sauvegardee`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        assertEquals(1, (replug() as PluggedCard.Known).balance.copies)
+        val index = IndexStore(SsdStore(context, FakeDocuments.tree(SSD)))
+        val bad = index.peek().entries.single { it.name == "DJI_0002.SRT" }
+        // Abîmé sur place, à la même taille : seul l'envoi, qui relit tout, s'en aperçoit.
+        val file = File(disk, "ESAM/${bad.path}")
+        file.writeBytes(bytes(40, 99))
+        fun failed(problem: String) = item(1, bad.sha256, ItemStatus.FAILED).let {
+            QueueSnapshot(
+                listOf(QueueBatch(1, "x", 7)),
+                items = listOf(it.copy(name = bad.name, problem = problem, upload = it.upload.copy(startedAtMs = 10, sha256 = null, expectedSha256 = bad.sha256))),
+            )
+        }
+        BackupMemory(context).settle(context, failed("Pas de réseau."))
+        assertEquals("un échec d'envoi ne met pas la copie en cause", 1, (replug() as PluggedCard.Known).balance.copies)
+
+        BackupMemory(context).settle(context, failed(DriveUpload.NOT_THE_CARD_COPY_TEXT))
+        val balance = (replug() as PluggedCard.Known).balance
+        assertEquals("$balance", CardState.INCOMPLETE to 1, balance.state to balance.missing)
+        assertTrue("rien n'est effacé du SSD", file.exists())
+        // Une copie refaite après cet échec compte, elle.
+        index.save(MediaIndex(index.peek().entries + bad.copy(path = bad.path.replace("carte/", "carte 2/"), importedAt = isoInstant(20))))
+        File(disk, "ESAM/${bad.path.replace("carte/", "carte 2/")}").apply { parentFile?.mkdirs() }.writeBytes(contents.getValue("DCIM/101MEDIA/DJI_0002.SRT"))
+        BackupMemory(context).settle(context, failed(DriveUpload.NOT_THE_CARD_COPY_TEXT))
+        assertEquals(1, (replug() as PluggedCard.Known).balance.copies)
     }
 
     @Test
