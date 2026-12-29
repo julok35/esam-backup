@@ -1,0 +1,196 @@
+/* Rangement dans Drive : renommer, déplacer et mettre à la corbeille, pour les seuls fichiers envoyés par l'appli. */
+package fr.julok.esamsauvegarde.core.drive
+
+import fr.julok.esamsauvegarde.core.naming.cleanText
+import fr.julok.esamsauvegarde.core.naming.nameKey
+import java.io.IOException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** Fichier relu dans Drive juste avant d'y toucher. */
+class SentFile internal constructor(
+    val id: String,
+    val name: String,
+    /** En minuscules. Null tant que Drive ne l'a pas calculée. */
+    val sha256: String?,
+    internal val parents: List<String>,
+    internal val refusal: String?,
+    internal val trashed: Boolean,
+    internal val canRename: Boolean,
+    internal val canMove: Boolean,
+    internal val canTrash: Boolean,
+) {
+    // Ni nom ni identifiant de Drive dans un journal.
+    override fun toString() = "SentFile"
+}
+
+/** Résultat d'un rangement portant sur plusieurs fichiers. [problems] : phrases affichées telles quelles. */
+data class OrganizeReport(val done: Int, val problems: List<String>)
+
+/**
+ * Chaque fichier est relu avant d'être modifié. Refusés, quoi que demande l'écran : un dossier, et un
+ * fichier que l'appli n'a pas envoyé elle-même. Aucune suppression définitive, aucun écrasement.
+ */
+class DriveOrganizer(
+    private val client: DriveClient,
+    private val tokens: AccessTokens,
+    private val baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
+    private val http: () -> OkHttpClient,
+) {
+    /** Vrai pour chaque fichier de [ids] envoyé par l'appli, donc rangeable. */
+    fun sentAmong(ids: Collection<String>): Set<String> = ids.filterTo(LinkedHashSet()) { read(it).refusal == null }
+
+    /** Retourne le nom réellement donné. L'extension d'origine est gardée : sans elle, la vidéo ne s'ouvrirait plus. */
+    fun rename(id: String, input: String): String {
+        val file = checked(id)
+        val name = keepExtension(input.trim(), file.name)
+        if (name == file.name) return name
+        if (!file.canRename) throw refused("Votre compte n'a pas le droit de renommer ce fichier.")
+        val others = file.parents.firstOrNull()?.let { client.listChildren(client.getItem(it)) }.orEmpty()
+        if (others.any { it.id != id && nameKey(it.name) == nameKey(name) }) {
+            throw refused("« $name » existe déjà dans ce dossier. Choisissez un autre nom.")
+        }
+        patch(id, buildJsonObject { put("name", name) })
+        return name
+    }
+
+    /** Déplace dans [folder]. Un nom déjà pris n'arrête que le fichier concerné. */
+    fun move(ids: List<String>, folder: DriveItem): OrganizeReport {
+        if (!folder.isFolder) throw refused("Choisissez un dossier d'arrivée.")
+        if (folder.trashed) throw refused("Le dossier d'arrivée est dans la corbeille.")
+        if (folder.canAddChildren == false) throw refused("Votre compte n'a pas le droit d'ajouter des fichiers dans « ${folder.name} ».")
+        val taken = client.listChildren(folder).associateTo(HashMap()) { nameKey(it.name) to it.id }
+        return each(ids) { file ->
+            if (file.parents == listOf(folder.id)) return@each
+            if (!file.canMove) throw refused("votre compte n'a pas le droit de le déplacer. $MANAGER_NEEDED")
+            if (nameKey(file.name) in taken) throw refused("un élément du même nom est déjà dans « ${folder.name} ».")
+            patch(file.id, JsonObject(emptyMap())) {
+                addQueryParameter("addParents", folder.id)
+                if (file.parents.isNotEmpty()) addQueryParameter("removeParents", file.parents.joinToString(","))
+            }
+            taken[nameKey(file.name)] = file.id
+        }
+    }
+
+    /**
+     * Met à la corbeille de Drive, d'où le fichier peut être ressorti. [beforeEach] est appelé, et doit être
+     * enregistré, **avant** la demande : si la réponse se perd, l'appli ne doit déjà plus compter cette copie.
+     */
+    fun trash(ids: List<String>, beforeEach: (SentFile) -> Unit): OrganizeReport = each(ids) { file ->
+        if (!file.canTrash) throw refused("votre compte n'a pas le droit de le mettre à la corbeille. $MANAGER_NEEDED")
+        // Sans empreinte, impossible de savoir quelle carte perd une copie.
+        if (file.sha256 == null) throw refused("Drive contrôle encore ce fichier. Réessayez dans quelques minutes.")
+        beforeEach(file)
+        patch(file.id, buildJsonObject { put("trashed", true) })
+    }
+
+    /** Un refus ne concerne qu'un fichier ; une panne de réseau ou d'autorisation arrête tout. */
+    private fun each(ids: List<String>, action: (SentFile) -> Unit): OrganizeReport {
+        val problems = mutableListOf<String>()
+        var done = 0
+        for (id in ids.distinct()) {
+            var name = "Fichier"
+            try {
+                val file = read(id)
+                name = file.name
+                action(accepted(file))
+                done++
+            } catch (e: DriveException) {
+                if (e.kind != DriveErrorKind.ACTION_REQUIRED) return OrganizeReport(done, problems + stopped(e.userMessage))
+                problems += "$name : ${explain(e)}"
+            } catch (_: IOException) {
+                return OrganizeReport(done, problems + stopped("Pas de réponse de Drive. Vérifiez le réseau."))
+            }
+        }
+        return OrganizeReport(done, problems)
+    }
+
+    private fun stopped(cause: String) = "$cause Rangement arrêté : rouvrez le dossier pour voir où il en est."
+
+    private fun explain(e: DriveException) = when (e.reason) {
+        "insufficientFilePermissions", "insufficientParentPermissions" -> "votre compte n'a pas ce droit. $MANAGER_NEEDED"
+        "notFound" -> "introuvable dans Drive, ou accès retiré."
+        else -> e.userMessage
+    }
+
+    private fun checked(id: String) = accepted(read(id))
+
+    private fun accepted(file: SentFile): SentFile {
+        file.refusal?.let { throw refused(it) }
+        if (file.trashed) throw refused("déjà dans la corbeille de Drive.")
+        return file
+    }
+
+    private fun read(id: String): SentFile {
+        val json = call(id, { addQueryParameter("fields", FIELDS) }) { get() }
+        fun allowed(key: String) = ((json["capabilities"] as? JsonObject)?.get(key) as? JsonPrimitive)?.booleanOrNull
+        val sent = (json["appProperties"] as? JsonObject)?.text(DriveClient.ATTEMPT_KEY) != null
+        val shared = json.text("driveId") != null
+        return SentFile(
+            id = json.text("id") ?: throw unreadable(),
+            name = json.text("name").orEmpty(),
+            sha256 = json.text("sha256Checksum")?.lowercase(),
+            parents = (json["parents"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+            refusal = when {
+                json.text("mimeType") == DriveClient.FOLDER_TYPE -> "c'est un dossier. Ouvrez Google Drive pour le modifier."
+                !sent -> "pas envoyé par l'appli. Ouvrez Google Drive pour le modifier."
+                else -> null
+            },
+            trashed = (json["trashed"] as? JsonPrimitive)?.booleanOrNull == true,
+            // Droit non précisé : essayer. Drive refusera de lui-même si besoin.
+            canRename = allowed("canRename") != false,
+            canMove = !shared || allowed("canMoveItemWithinDrive") != false,
+            canTrash = allowed("canTrash") != false,
+        )
+    }
+
+    private fun patch(id: String, change: JsonObject, query: HttpUrl.Builder.() -> Unit = {}) {
+        call(id, {
+            addQueryParameter("fields", "id")
+            query()
+        }) { patch(change.toString().toRequestBody(DriveClient.JSON)) }
+    }
+
+    private fun call(id: String, query: HttpUrl.Builder.() -> Unit, prepare: Request.Builder.() -> Unit): JsonObject {
+        require(ITEM_ID.matches(id)) { "Identifiant incorrect" }
+        val url = baseUrl.newBuilder().addPathSegments("drive/v3/files").addPathSegment(id)
+            .addQueryParameter("supportsAllDrives", "true").apply(query).build()
+        return withFreshToken(tokens) { token ->
+            http().newCall(Request.Builder().url(url).apply(prepare).authorize(token, baseUrl)).execute().use { response ->
+                val body = response.readText()
+                if (!response.isSuccessful) throw response.toDriveException(body)
+                parseObject(body) ?: throw unreadable()
+            }
+        }
+    }
+
+    private fun refused(message: String) = DriveException(DriveErrorKind.ACTION_REQUIRED, "refusedByApp", message)
+
+    companion object {
+        private const val MANAGER_NEEDED = "Dans un Drive partagé, il faut être « Gestionnaire de contenu »."
+        private val ITEM_ID = Regex("[A-Za-z0-9_-]{1,200}")
+        private val EXTENSION = Regex("\\.[A-Za-z0-9]{1,8}$")
+        private const val FIELDS = "id,name,mimeType,driveId,parents,sha256Checksum,trashed,appProperties," +
+            "capabilities(canRename,canTrash,canMoveItemWithinDrive)"
+
+        internal fun keepExtension(name: String, original: String): String {
+            val extension = EXTENSION.find(original)?.value.orEmpty()
+            val clean = cleanText(if (name.endsWith(extension, ignoreCase = true)) name.dropLast(extension.length) else name)
+            if (clean.isEmpty()) throw DriveException(DriveErrorKind.ACTION_REQUIRED, "refusedByApp", "Donnez un nom au fichier.")
+            return clean + extension
+        }
+
+        /** Adresse à ouvrir dans l'appli Google Drive, pour tout ce que l'appli ne fait pas. */
+        fun webAddress(item: DriveItem): String =
+            if (item.isFolder) "https://drive.google.com/drive/folders/${item.id}" else "https://drive.google.com/file/d/${item.id}/view"
+    }
+}

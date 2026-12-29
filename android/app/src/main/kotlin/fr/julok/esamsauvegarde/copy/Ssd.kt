@@ -83,6 +83,9 @@ internal class SsdFolder(
     var onCreating: (temporaryName: String) -> Unit = {}
     var onSettled: (temporaryName: String) -> Unit = {}
 
+    /** Appelé quand un fichier vérifié a reçu son nom définitif, avec son adresse. */
+    var onFinished: (name: String, file: Uri) -> Unit = { _, _ -> }
+
     /** Noms présents, sous leur forme commune. Lus une fois : la lecture d'un dossier est lente. */
     private var names: MutableSet<String>? = null
 
@@ -197,6 +200,7 @@ internal class SsdFolder(
             present += VolumeRules.foldName(entry.name)
             names = present
             onSettled(createdName)
+            onFinished(entry.name, renamed)
             return entry.name
         }
 

@@ -8,6 +8,9 @@ import androidx.compose.ui.test.performClick
 import fr.julok.esamsauvegarde.backup.Operation
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardSafety
+import fr.julok.esamsauvegarde.core.backup.CopyOrder
+import fr.julok.esamsauvegarde.core.backup.MediaType
+import fr.julok.esamsauvegarde.core.backup.Sensor
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
@@ -18,6 +21,7 @@ import fr.julok.esamsauvegarde.send.openPersistence
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -73,13 +77,34 @@ class AppSmokeTest {
         assertEquals(saved.batches, reopened.batches)
         assertEquals(saved.settings, reopened.settings)
         assertEquals(2, reopened.items.size)
+
+        // Un lot complété fichier par fichier, comme pendant la copie d'une carte.
+        val more = plan.copy(files = listOf(plan.files[1].copy(name = "c.JPG", parts = listOf(SourcePart("content://c", 4)), size = 4)))
+        val completed = onWorker {
+            UploadQueue(openPersistence(app, file)).run {
+                add(more, TargetFolder("dossier", "2026"), 43, into = reopened.batches.single())
+                state.value
+            }
+        }
+        val last = onWorker { UploadQueue(openPersistence(app, file)).state.value }
+        assertEquals(completed.items, last.items)
+        assertEquals(listOf("a.MP4", "b.JPG", "c.JPG"), last.items.map { it.name })
+        assertEquals(saved.batches, last.batches)
     }
 
     @Test
     fun `sauvegarde en cours relue a l'identique`() {
         val running = Operation(BackupTarget("2026", "2026-10-18 Dolly", "Drone"), "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false)
         val done = running.copy(cardId = "carte-1", safety = CardSafety(true, 84, 2, 82, 82, 0), batchAtMs = 3, hashes = setOf("a", "b"))
-        for (operation in listOf(running, done)) assertEquals(operation, Operation.fromJson(operation.toJson()))
+        val early = running.copy(order = CopyOrder(true, setOf(MediaType.VIDEO), setOf(Sensor.THERMAL)), sendWhileCopying = true)
+        for (operation in listOf(running, done, early)) assertEquals(operation, Operation.fromJson(operation.toJson()))
+
+        // Lancée par la version précédente, qui ne connaissait ni l'ordre ni l'envoi pendant la copie.
+        val old = JSONObject(running.toJson()).apply {
+            remove("order")
+            remove("sendWhileCopying")
+        }
+        assertEquals(running, Operation.fromJson(old.toString()))
     }
 
     /** Room refuse de travailler sur le fil de l'écran. */

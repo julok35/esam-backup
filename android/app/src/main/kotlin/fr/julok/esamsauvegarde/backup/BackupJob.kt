@@ -16,22 +16,15 @@ import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.presence.CopyInProgress
-import fr.julok.esamsauvegarde.core.queue.PlannedFile
-import fr.julok.esamsauvegarde.core.queue.SendPlan
-import fr.julok.esamsauvegarde.core.queue.SourcePart
-import fr.julok.esamsauvegarde.core.queue.SplitFiles
-import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
-import fr.julok.esamsauvegarde.core.storage.StorageSide
-import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.run.Lane
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunNotifications
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunSession
 import fr.julok.esamsauvegarde.send.QueueStore
-import fr.julok.esamsauvegarde.send.SendJobService
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,10 +54,22 @@ internal class BackupJob(
         val ssdTree = supports.ssd ?: return fail("Choisissez d'abord le SSD.")
         val card = SdCard(context, cardTree)
         val ssd = SsdStore(context, ssdTree)
+        val feeder = QueueFeeder(context, operation, ssd, session)
+        try {
+            feeder.open()
+            copy(operation, card, ssd, feeder) { requireUsableVolumes(context.contentResolver, cardTree, ssdTree) }
+        } finally {
+            feeder.close()
+        }
+    }
+
+    /** [volumeProblem] : ce qui empêche d'utiliser ces supports, ou null. */
+    private fun copy(operation: Operation, card: SdCard, ssd: SsdStore, feeder: QueueFeeder, volumeProblem: () -> String?) {
+        val listener = Listener(feeder)
         var prepared: PreparedBackup? = BackupModel.takePrepared()
         while (true) {
             val lost: String = try {
-                requireUsableVolumes(context.contentResolver, cardTree, ssdTree)?.let { return fail(it) }
+                volumeProblem()?.let { return fail(it) }
                 session.message("Lecture de la carte")
                 val current = prepared ?: PreparedBackup.prepare(card, ssd, System.currentTimeMillis()) { cancel.isCancelled }
                 prepared = null
@@ -72,9 +77,10 @@ internal class BackupJob(
                     return fail("Ce n'est pas la carte de départ. Remettez-la, puis appuyez sur « Reprendre ».")
                 }
                 session.message("Sauvegarde dans « ${operation.target.intervention} »")
-                val report = BackupRunner(card, ssd, operation.target, operation.startedAt, cancel, listener).run(current)
+                val runner = BackupRunner(card, ssd, operation.target, operation.startedAt, cancel, listener, order = operation.order)
+                val report = runner.run(current)
                 if (report.status != BackupStatus.CARD_LOST && report.status != BackupStatus.SSD_LOST) {
-                    return close(operation, current, report, ssd)
+                    return close(operation, current, report, feeder)
                 }
                 report.message
             } catch (e: StorageException) {
@@ -91,11 +97,14 @@ internal class BackupJob(
         }
     }
 
-    private val listener = object : BackupListener {
+    private inner class Listener(private val feeder: QueueFeeder) : BackupListener {
         override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) = session.onProgress(phase, bytesDone, bytesTotal)
         override fun log(event: String, data: Map<String, Any?>) = session.log(event, data)
 
-        override fun onSaved(entry: IndexEntry) = mutableLive.update { it.copy(saved = it.saved + entry) }
+        override fun onSaved(entries: List<IndexEntry>) {
+            mutableLive.update { it.copy(saved = it.saved + entries) }
+            feeder.onSaved(entries)
+        }
 
         private var lastMs = 0L
 
@@ -106,6 +115,7 @@ internal class BackupJob(
             val now = System.nanoTime() / NANOS_PER_MS
             if (now - lastMs < SCREEN_PERIOD_MS && progress.workDone < progress.work) return
             lastMs = now
+            feeder.onProgress(progress)
             session.overall(Overall(progress.workDone, progress.work, progress.text))
         }
     }
@@ -121,30 +131,28 @@ internal class BackupJob(
             waited += POLL_MS
             if (card.isReachable() && ssd.isReachable()) {
                 session.log("supports_back", mapOf("waited_ms" to waited))
-                RunNotifications.clearFinished(context)
+                RunNotifications.clearFinished(context, Lane.COPY)
                 return true
             }
         }
         return false
     }
 
-    private fun close(operation: Operation, prepared: PreparedBackup, report: BackupReport, ssd: SsdStore) {
+    private fun close(operation: Operation, prepared: PreparedBackup, report: BackupReport, feeder: QueueFeeder) {
         val finished = report.status == BackupStatus.COMPLETE || report.status == BackupStatus.INCOMPLETE
-        val folder = operation.target.path.joinToString("/") + "/"
-        val (here, elsewhere) = report.saved.partition { it.path.startsWith(folder) }
+        val (here, elsewhere) = report.saved.partition(feeder::isHere)
         var safety = CardSafety(
             complete = report.status == BackupStatus.COMPLETE, saved = report.saved.size,
             older = if (operation.olderSafe) 0 else elsewhere.distinctBy { it.sha256 }.size,
         )
         var problem: String? = null
-        var batchAtMs: Long? = null
         var hashes = emptySet<String>()
         if (finished && operation.send && here.isNotEmpty()) {
             try {
-                val plan = plan(operation, here.distinctBy { it.path }, ssd)
-                safety = safety.copy(toSend = plan.files.size)
-                hashes = plan.files.mapNotNullTo(HashSet()) { it.sha256 }
-                batchAtMs = queue(plan)
+                val plan = feeder.finish(here)
+                if (plan == null) problem = "Vous avez vidé la file d'envoi : cette carte ne sera pas envoyée."
+                safety = safety.copy(toSend = plan?.files?.size ?: 0)
+                hashes = plan?.files.orEmpty().mapNotNullTo(HashSet()) { it.sha256 }
             } catch (_: StorageException) {
                 problem = "L'envoi n'a pas pu être préparé. Relancez « Sauvegarder et envoyer » : rien ne sera recopié."
             } catch (_: IOException) {
@@ -152,7 +160,13 @@ internal class BackupJob(
             }
         }
         if (finished) {
-            memory.operation = operation.copy(cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = batchAtMs, hashes = hashes)
+            memory.operation = operation.copy(
+                cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes,
+            )
+            // Tout est peut-être déjà arrivé pendant la copie : aucun envoi ne viendrait alors compléter le bilan.
+            if (feeder.allSent && memory.conclude(context, QueueStore.get(context).state.value) != null) {
+                safety = memory.operation?.safety ?: safety
+            }
         }
         val text = listOfNotNull(
             if (report.status == BackupStatus.CANCELLED) stopText else report.message,
@@ -160,7 +174,12 @@ internal class BackupJob(
             report.failed.firstOrNull()?.let { "${it.name} : ${it.reason}" },
             report.warnings.takeIf { it.isNotEmpty() }?.joinToString(" "),
             if (report.status == BackupStatus.COMPLETE) "Vous pouvez retirer la carte, à l'arrêt." else null,
-            if (batchAtMs != null) "L'envoi vers Drive commence : gardez le SSD branché." else null,
+            when {
+                !feeder.hasWork -> null
+                !operation.sendWhileCopying -> "L'envoi vers Drive commence : gardez le SSD branché."
+                finished -> "L'envoi vers Drive continue : gardez le SSD branché."
+                else -> "Les fichiers déjà copiés continuent d'être envoyés vers Drive."
+            },
             problem,
             safety.advice,
         ).joinToString(" ")
@@ -171,38 +190,6 @@ internal class BackupJob(
             else -> RunOutcome.PARTIAL
         }
         session.finish(outcome, text)
-    }
-
-    /** Les fichiers de cette intervention, avec l'empreinte calculée à la lecture de la carte. */
-    private fun plan(operation: Operation, entries: List<IndexEntry>, ssd: SsdStore): SendPlan {
-        val target = operation.target
-        return SendPlan(
-            target.intervention,
-            entries.map { entry ->
-                val parts = ssd.stored(entry) ?: throw StorageException(
-                    StorageSide.DESTINATION, StorageProblem.DISCONNECTED, "fichier copié introuvable",
-                )
-                PlannedFile(
-                    listOf(target.intervention, target.source), entry.path.substringAfterLast('/'),
-                    parts.map { SourcePart(it.id, it.size) }, entry.size,
-                    // Date du fichier sur le SSD : inchangée, elle évite de le relire avant l'envoi.
-                    parts.mapNotNull { it.lastModified }.maxOrNull(),
-                    SplitFiles.mimeType(entry.name), entry.sha256,
-                )
-            },
-        )
-    }
-
-    /** Date du lot créé, ou null si tout attendait déjà dans la file. */
-    private fun queue(plan: SendPlan): Long? {
-        val year = DriveSettingsStore.get(context).settings.value.folder ?: throw IOException("Drive non connecté")
-        val queue = QueueStore.get(context)
-        val batch = queue.add(plan, TargetFolder(year.id, year.name), System.currentTimeMillis()) ?: return null
-        // Android n'accepte un nouvel envoi que si l'appli est visible : celui posé au départ attend déjà.
-        if (!SendJobService.isPending(context) && !SendJobService.running.value && !SendJobService.schedule(context, queue)) {
-            RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, et appuyez sur « Reprendre » pour lancer l'envoi.")
-        }
-        return batch.createdAtMs
     }
 
     private val stopText: String

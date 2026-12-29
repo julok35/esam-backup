@@ -6,9 +6,9 @@ sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
 
 | Dossier | Contenu |
 |---|---|
-| `core/` | Logique sans Android, testée en JVM : `storage` (contrats), `copy` (copie et relecture), `drive` (client et envoi avec reprise), `metrics` (vitesse), `journal`, `naming`, `index` et `card` (règles de l'appli web, mêmes cas de test), `queue` (file d'envoi), `backup` (carte entière, bilan), `presence` (voyants SD, SSD et Cloud de chaque fichier) |
-| `app/backup` | Sauvegarde : carte et SSD vus à travers Android, déroulement, écran |
-| `app/send` | Envoi : file en base (Room), transfert lancé par l'utilisateur, écrans |
+| `core/` | Logique sans Android, testée en JVM : `storage` (contrats), `copy` (copie et relecture), `drive` (client et envoi avec reprise), `metrics` (vitesse), `journal`, `naming`, `index` et `card` (règles de l'appli web, mêmes cas de test), `queue` (file d'envoi), `backup` (carte entière, ordre de copie, bilan), `presence` (voyants SD, SSD et Cloud de chaque fichier) |
+| `app/backup` | Sauvegarde : carte et SSD vus à travers Android, déroulement (`BackupJob`), mise en file des fichiers vérifiés (`QueueFeeder`), écran, choix de l'ordre (`OrderSection`) |
+| `app/send` | Envoi : file en base (Room), transfert lancé par l'utilisateur, lien avec la copie en cours (`QueueFeed`), écrans |
 | `app/files` | Onglet Fichiers : noms des trois supports, contenu, voyants. Lecture seule |
 | `app/copy` | Essai B, et service `dataSync` de toutes les copies : accès à la carte (lecture seule) et au SSD (ajout seulement) |
 | `app/drive` | Essai A : autorisation Google, transfert lancé par l'utilisateur |
@@ -33,9 +33,14 @@ dépôt, qui est public.**
 
 - La file d'envoi est dans une base Room, hors de toute sauvegarde d'Android : elle contient les adresses
   d'envoi données par Google. Room et KSP ne servent qu'à elle.
-- Un seul travail à la fois (`RunHub`) : la copie passe avant l'envoi, qui s'arrête puis reprend.
+- Un seul travail à la fois (`RunHub`) : la copie passe avant l'envoi, qui s'arrête puis reprend. Seule
+  exception, au choix de Julok : l'envoi des fichiers d'une carte pendant sa propre copie.
+- L'ordre de copie (`core/backup/CopyOrder.kt`) est une priorité, jamais un filtre : toute la carte est copiée,
+  sinon « carte complète » et « deux copies » ne voudraient plus rien dire. L'envoi suit le même ordre.
+- Pendant la copie, un fichier n'entre dans la file qu'une fois relu sur le SSD. Tous rejoignent le même lot,
+  noté dès le premier : une reprise le complète. « Vider la file » pendant la copie annule l'envoi de la carte.
 - L'envoi enchaîné est confié à Android dès l'appui sur « Démarrer », seul moment où l'appli est visible à coup
-  sûr. Il attend la fin de la copie dans son propre service.
+  sûr. Il attend dans son propre service la fin de la copie, ou son premier fichier vérifié.
 - Avant chaque copie, son nom provisoire est noté sur le téléphone (`BackupMemory`) : après une coupure, seuls
   ces fichiers-là peuvent être effacés du SSD.
 - Le format des fiches de cartes (`ESAM/_systeme/cartes.json`) est propre à l'appli Android.

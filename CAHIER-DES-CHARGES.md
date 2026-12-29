@@ -88,7 +88,7 @@ Dans le dépôt `esam-backup`, dossier `android/`. L'appli web reste en place, s
 2. L'appli analyse la carte : nombre de fichiers, volume, fichiers déjà sauvegardés.
 3. Je saisis l'intervention **une seule fois** : date préremplie, animal, commune. Ou je choisis une intervention existante.
 4. Je choisis ce que je veux faire :
-   - **Sauvegarder et envoyer** (proposé d'office) ;
+   - **Sauvegarder et envoyer** (proposé d'office), avec en option l'envoi de chaque fichier dès qu'il est copié et vérifié, sans attendre la fin de la carte ;
    - **Sauvegarder seulement**, par exemple sans réseau ;
    - **Envoyer seulement**, pour des fichiers déjà sur le SSD, y compris copiés à la main.
 5. J'appuie sur **Démarrer** et je verrouille le téléphone.
@@ -115,6 +115,7 @@ Dans le dépôt `esam-backup`, dossier `android/`. L'appli web reste en place, s
 - Même nom mais contenu différent : suffixe `_2`, `_3`. Aucun écrasement possible.
 - Carte ou SSD débranché : message clair, puis reprise sans recopier les fichiers terminés.
 - Refuser une carte choisie à la place du SSD, et l'inverse.
+- Choix des fichiers par lesquels commencer : les plus récents ou les plus anciens, vidéos ou photos, et caméra du drone (écran, thermique, zoom, grand angle). C'est une priorité : le reste de la carte est toujours copié ensuite.
 
 ### 5.3 Envoi vers Drive
 
@@ -170,7 +171,7 @@ L'appli ne voit pas tout le Drive : seulement ce qu'elle a créé ou envoyé, et
 - Navigation et recherche parmi les dossiers et fichiers accessibles à l'appli, favoris et récents.
 - Renommage, sélection multiple et déplacement des fichiers envoyés par l'appli.
 - Bouton « Ouvrir dans Google Drive » pour tout le reste, dont le rangement d'anciens fichiers.
-- Suppression : corbeille Drive uniquement, avec confirmation, et seulement pour les fichiers envoyés par l'appli.
+- Suppression : corbeille Drive uniquement, avec confirmation, et seulement pour les fichiers envoyés par l'appli. Un fichier mis à la corbeille ne compte plus comme copie : la carte repasse à « Ne pas formater ».
 
 ### 5.6 Vitesse de transfert
 
@@ -188,7 +189,7 @@ Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive
 ### 5.7 Réseau et batterie
 
 - Choix par envoi : Wi-Fi uniquement, ou Wi-Fi et données mobiles.
-- Plafond de données mobiles réglable, avec pause quand il est atteint.
+- Pas de plafond de données mobiles dans l'appli : le téléphone s'en charge déjà. Décision de Julok.
 - Alerte si la batterie est faible et que le hub n'est pas alimenté.
 
 ### 5.8 Usage en voiture
@@ -359,8 +360,10 @@ Si l'essai A échoue, l'envoi est à revoir, mais la sauvegarde peut avancer. Si
 
 ## 12. À confirmer par Julok
 
-1. Le rangement limité aux fichiers envoyés par l'appli suffit-il (voir sections 5.5 et 8) ? À confirmer avant le lot 5.
-2. Quel volume de données mobiles peut être consommé par mois ?
+Répondu par Julok le 29/12/2026 :
+
+1. Le rangement limité aux fichiers envoyés par l'appli suffit (voir sections 5.5 et 8).
+2. Pas de plafond de données mobiles : le téléphone s'en charge déjà.
 
 ## 13. Message de lancement pour Claude Code
 

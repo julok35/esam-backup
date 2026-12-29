@@ -51,6 +51,9 @@ data class BackupProgress(
     /** Octets copiés et octets relus, additionnés : chaque fichier compte deux fois. */
     val workDone: Long,
     val work: Long,
+    /** Fichiers pas encore traités, celui en cours compris. */
+    val filesLeft: Int = 0,
+    val bytesLeft: Long = 0,
 ) {
     val text: String
         get() = "${percentDone(workDone, work) ?: 100} % - $filesDone ${if (files > 1) "fichiers" else "fichier"} sur $files - " +
@@ -60,8 +63,11 @@ data class BackupProgress(
 interface BackupListener : ProgressListener, Journal {
     fun onBackup(progress: BackupProgress) = Unit
 
-    /** Copie terminée et vérifiée, avant même que l'index du SSD soit réécrit. */
-    fun onSaved(entry: IndexEntry) = Unit
+    /**
+     * Fichiers désormais sur le SSD et vérifiés : d'abord en une fois ceux qui y étaient déjà, puis chacun
+     * dès sa vérification. Appelé dans le fil de la copie, qui attend le retour.
+     */
+    fun onSaved(entries: List<IndexEntry>) = Unit
 }
 
 enum class BackupStatus {
@@ -130,6 +136,7 @@ class BackupReport(
  * déjà sauvegardé, à contrôler, en échec, ou non traité. Bloque le fil appelant.
  *
  * [operationStart] : début de l'opération, gardé d'une reprise à l'autre pour un bilan juste.
+ * [order] : par quels fichiers commencer. Tous sont copiés dans tous les cas.
  */
 class BackupRunner(
     private val card: CardSource,
@@ -140,6 +147,7 @@ class BackupRunner(
     private val listener: BackupListener,
     private val now: () -> Long = System::currentTimeMillis,
     settings: CopySettings = CopySettings(),
+    private val order: CopyOrder = CopyOrder(),
 ) {
     private val engine = CopyEngine(settings)
     private val indexes = IndexStore(ssd)
@@ -159,6 +167,8 @@ class BackupRunner(
     private var bytesTotal = 0L
     private var bytesCopied = 0L
     private var bytesVerified = 0L
+    private var filesLeft = 0
+    private var bytesLeft = 0L
     private var lastSave = 0L
 
     private class Stop(val status: BackupStatus) : Exception()
@@ -170,16 +180,21 @@ class BackupRunner(
         cardId = prepared.known?.id ?: prepared.fingerprint.id
         fileCount = prepared.scan.files.size
         lastSave = startMs
-        val todo = ArrayDeque<ScannedFile>()
+        val unsorted = mutableListOf<ScannedFile>()
         prepared.plan.files.zip(prepared.scan.files).forEach { (planned, file) ->
             val match = planned.match
-            if (planned.decision != PlanDecision.SKIP_QUICK || match == null) todo += file
+            if (planned.decision != PlanDecision.SKIP_QUICK || match == null) unsorted += file
             else if (match.importedAt >= operationStart && match.path.startsWith("$folderPath/")) copied += match
             else alreadySaved += match
         }
+        val todo = inOrder(unsorted)
+        filesLeft = todo.size
+        bytesLeft = todo.sumOf { it.candidate.size }
+        val present = copied + alreadySaved
+        if (present.isNotEmpty()) listener.onSaved(order.sort(present, { it.name }, { it.mtime }))
         // Tout le volume de l'opération, pour un pourcentage qui ne repart pas de zéro à la reprise.
         val before = copied.sumOf { it.size }
-        bytesTotal = before + todo.sumOf { it.candidate.size }
+        bytesTotal = before + bytesLeft
         bytesCopied = before
         bytesVerified = before
         listener.log("backup_plan", mapOf("files" to fileCount, "todo" to todo.size, "bytes" to bytesTotal, "unreadable" to prepared.scan.unreadable.size))
@@ -190,9 +205,14 @@ class BackupRunner(
                 ssd.cleanLeftovers()
                 val folder = ssd.folder(target.path)
                 ssd.list(target.path).forEach { reserve(it.name, it) }
-                process(todo) { save(it, folder) }
+                process(todo) {
+                    save(it, folder)
+                    filesLeft--
+                    bytesLeft -= it.candidate.size
+                    publish(it.candidate, CopyStage.DONE)
+                }
                 // Second passage : un contact qui bouge ou une relecture ratée passent souvent mieux ensuite.
-                val again = ArrayDeque(prepared.scan.files.filter { it.candidate.relativePath in failed })
+                val again = inOrder(prepared.scan.files.filter { it.candidate.relativePath in failed })
                 if (again.isNotEmpty()) listener.log("backup_last_pass", mapOf("files" to again.size))
                 process(again) { file ->
                     val before = failed.remove(file.candidate.relativePath)
@@ -211,6 +231,8 @@ class BackupRunner(
         }
         return close(prepared, todo.map { it.candidate.name }, stopped, startMs)
     }
+
+    private fun inOrder(files: List<ScannedFile>) = ArrayDeque(order.sort(files, { it.candidate.name }, { it.candidate.mtime }))
 
     /** Un fichier n'est retiré de [files] qu'une fois traité : le reste est « non traité ». */
     private fun process(files: ArrayDeque<ScannedFile>, action: (ScannedFile) -> Unit) {
@@ -237,6 +259,7 @@ class BackupRunner(
                 val decision = decideAfterHash(index, candidate.name, sha256, emptyList())
                 if (decision is HashDecision.Duplicate) {
                     alreadySaved += decision.existing
+                    listener.onSaved(listOf(decision.existing))
                     return
                 }
                 // Copie terminée juste avant une coupure, que l'index ne connaît pas encore.
@@ -251,7 +274,7 @@ class BackupRunner(
                     val entry = entry(candidate.name, candidate.size, candidate.mtime, twin.name, sha256)
                     index = addEntry(index, entry)
                     alreadySaved += entry
-                    listener.onSaved(entry)
+                    listener.onSaved(listOf(entry))
                     return
                 }
             }
@@ -293,8 +316,8 @@ class BackupRunner(
                 val entry = entry(candidate.name, candidate.size, candidate.mtime, result.finalName, result.sha256)
                 index = addEntry(index, entry)
                 copied += entry
-                listener.onSaved(entry)
                 reserve(result.finalName, StoredEntry(result.finalName, false, candidate.size))
+                listener.onSaved(listOf(entry))
             }
             is CopyResult.MatchUnproven -> {
                 // Pas dans l'index : la prochaine sauvegarde relira cette copie au lieu de l'écarter.
@@ -427,7 +450,7 @@ class BackupRunner(
     }
 
     private fun publish(file: ImportCandidate, stage: CopyStage) = listener.onBackup(
-        BackupProgress(file.relativePath, stage, copied.size + alreadySaved.size, fileCount, bytesCopied + bytesVerified, bytesTotal * 2),
+        BackupProgress(file.relativePath, stage, copied.size + alreadySaved.size, fileCount, bytesCopied + bytesVerified, bytesTotal * 2, filesLeft, bytesLeft),
     )
 
     private fun logCopy(report: CopyReport, result: String) = listener.log(

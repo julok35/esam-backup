@@ -61,13 +61,13 @@ private const val WATCH_MS = 5_000L
 internal fun FilesScreen() {
     val context = LocalContext.current
     val ui by FilesModel.state.collectAsStateWithLifecycle()
-    val run by RunHub.state.collectAsStateWithLifecycle()
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
     val names = supportNames()
-    val finished = run?.takeIf { it.outcome != null }?.runId
+    val finished = runs.all.filter { it.outcome != null }.joinToString(" ") { it.runId }
     var seen by rememberSaveable { mutableStateOf(finished) }
     LaunchedEffect(finished) {
         // Une copie ou un envoi vient de finir : relire ce qui est vraiment arrivé.
-        if (finished != null && finished != seen) FilesModel.refresh(context)
+        if (finished.split(' ').any { it !in seen }) FilesModel.refresh(context)
         seen = finished
     }
     val owner = LocalLifecycleOwner.current

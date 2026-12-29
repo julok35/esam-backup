@@ -19,6 +19,7 @@ import fr.julok.esamsauvegarde.core.queue.QueueTotals
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
 import fr.julok.esamsauvegarde.drive.GoogleAuth
 import fr.julok.esamsauvegarde.drive.JobNetwork
+import fr.julok.esamsauvegarde.run.Lane
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
@@ -105,8 +106,8 @@ class SendJobService : JobService() {
             queue.updateSettings { it.copy(runId = session.runId, blockedBy = null) }
             // Un nouveau départ : inutile d'attendre la fin des délais d'avant.
             queue.retryNow()
-            RunNotifications.clearFinished(this)
-            session.log("queue_job_started", mapOf("network" to JobNetwork.name(this, execution.network)))
+            RunNotifications.clearFinished(this, Lane.SEND.takeIf { QueueFeed.state.value != null })
+            session.log("queue_job_started", mapOf("network" to JobNetwork.name(this, execution.network), "while_copying" to (QueueFeed.state.value != null)))
             run(execution, queue, session)
         } catch (e: IOException) {
             unexpected(session, e)
@@ -120,22 +121,26 @@ class SendJobService : JobService() {
     }
 
     /**
-     * Attend la fin de la sauvegarde qui doit remplir la file, ou de tout autre travail : la carte
-     * et le SSD partagent le hub. Null s'il n'y a rien à envoyer.
+     * Attend la fin de la sauvegarde qui doit remplir la file, ou de tout autre travail : la carte et le SSD
+     * partagent le hub. Si Julok a demandé l'envoi pendant la copie, le premier fichier vérifié suffit.
+     * Null s'il n'y a rien à envoyer.
      */
     private suspend fun waitForTurn(execution: Execution, queue: UploadQueue): RunSession? {
         var idleMs = 0L
         while (!execution.mustEnd) {
+            // Dans cet ordre : une sauvegarde qui se termine a déjà mis tous ses fichiers dans la file.
+            val feeding = QueueFeed.state.value != null
+            val copying = CopyService.isBusy
             val state = queue.state.value
             if (state.settings.paused) return null
-            if (!CopyService.isBusy) {
+            if (feeding || !copying) {
                 // La sauvegarde vient d'être demandée : lui laisser le temps de démarrer d'abord.
-                val expected = BackupMemory(this).operation?.awaitsBackup == true && idleMs < BACKUP_START_MS
+                val expected = !feeding && BackupMemory(this).operation?.awaitsBackup == true && idleMs < BACKUP_START_MS
                 when {
                     expected -> idleMs += FOLLOW_MS
                     state.hasWork ->
-                        RunHub.start(this, RunKind.QUEUE, "File d'envoi", state.settings.runId)?.let { return it }
-                    else -> return null
+                        RunHub.start(this, RunKind.QUEUE, "File d'envoi", state.settings.runId, alongside = feeding)?.let { return it }
+                    !feeding -> return null
                 }
             }
             if (!execution.stopped) showOngoing(execution.params)
@@ -148,7 +153,7 @@ class SendJobService : JobService() {
     private suspend fun run(execution: Execution, queue: UploadQueue, session: RunSession): QueueOutcome {
         val support = SsdSupport(this)
         while (true) {
-            val runner = QueueRunner(queue, support, GoogleAuth(this), session, session) { execution.http }
+            val runner = QueueRunner(queue, support, GoogleAuth(this), session, session, coming = { QueueFeed.state.value }) { execution.http }
             execution.runner = runner
             if (execution.mustEnd) runner.stop()
             session.message("Envoi en cours")
@@ -164,7 +169,7 @@ class SendJobService : JobService() {
                 waited += SSD_POLL_MS
             }
             session.log("ssd_back", mapOf("waited_ms" to waited))
-            RunNotifications.clearFinished(this)
+            RunNotifications.clearFinished(this, Lane.SEND)
         }
     }
 
@@ -196,7 +201,7 @@ class SendJobService : JobService() {
             // La file reste telle qu'enregistrée ; l'écran montre déjà la cause.
         }
         if (outcome.status == QueueStatus.FINISHED || needsUser) {
-            RunHub.state.value?.takeIf { it.runId == session.runId }?.let { RunNotifications.finished(this, it) }
+            RunHub.runs.value.send?.takeIf { it.runId == session.runId }?.let { RunNotifications.finished(this, it) }
         }
         // Un fichier a pu être ajouté juste après la fin.
         val late = outcome.status == QueueStatus.FINISHED && queue.state.value.hasWork
@@ -220,16 +225,17 @@ class SendJobService : JobService() {
 
     private fun publish(execution: Execution, queue: UploadQueue, session: RunSession) {
         val live = execution.runner?.live().orEmpty()
-        val totals = QueueTotals.of(queue.state.value.items, live)
+        val totals = QueueTotals.of(queue.state.value.items, live, QueueFeed.state.value)
         mutableLive.value = live
         session.overall(Overall(totals.bytesArrived, totals.bytes, totals.text))
     }
 
     private fun showOngoing(params: JobParameters) {
-        val state = RunHub.state.value?.takeIf { it.kind == RunKind.QUEUE && it.outcome == null }
+        val state = RunHub.runs.value.active(RunKind.QUEUE)
+        val waiting = CopyService.isBusy && QueueFeed.state.value == null
         setNotification(
             params, RunNotifications.QUEUE_ID,
-            RunNotifications.ongoing(this, if (CopyService.isBusy) "Envoi après la sauvegarde" else "Envoi vers Drive", state),
+            RunNotifications.ongoing(this, if (waiting) "Envoi après la sauvegarde" else "Envoi vers Drive", state),
             JOB_END_NOTIFICATION_POLICY_REMOVE,
         )
     }

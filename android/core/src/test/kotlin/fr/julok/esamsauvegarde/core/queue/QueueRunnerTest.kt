@@ -12,7 +12,9 @@ import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
 import org.junit.After
@@ -34,8 +36,12 @@ class QueueRunnerTest {
     @Volatile private var ssdPresent = true
     private val target = TargetFolder(ROOT, "2026")
 
+    /** Fichiers dans l'ordre où leur envoi a commencé. */
+    private val started: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
     private val support = object : QueueSupport {
         override fun source(item: QueueItem): UploadSource {
+            started += item.name
             val parts = item.parts.map {
                 sources[it.uri] ?: throw StorageException(StorageSide.SOURCE, StorageProblem.DISCONNECTED, "absent")
             }
@@ -75,8 +81,8 @@ class QueueRunnerTest {
 
     private fun add(vararg files: PlannedFile) = queue.add(SendPlan("Dolly", files.toList()), target, 1)
 
-    private fun runner() = QueueRunner(
-        queue, support, tokens, { _, _, _ -> }, journal, config, drive.url,
+    private fun runner(coming: () -> Coming? = { null }) = QueueRunner(
+        queue, support, tokens, { _, _, _ -> }, journal, config, drive.url, coming = coming,
     ) { http }
 
     private fun statuses() = queue.state.value.items.map { it.status }
@@ -314,6 +320,84 @@ class QueueRunnerTest {
         add(file("A.MP4", 100))
         assertEquals(null, add(file("A.MP4", 100)))
         assertEquals(1, queue.state.value.items.size)
+    }
+
+    @Test
+    fun `file completee pendant la copie, l'envoi attend la suite sans se terminer`() {
+        val batch = add(file("A.MP4", 5_000))
+        var coming: Coming? = Coming(1, 6_000)
+        val running = runner { coming }
+        val outcome = AtomicReference<QueueOutcome>()
+        val sending = thread { outcome.set(running.run()) }
+        waitUntil { statuses() == listOf(ItemStatus.SENT) }
+        Thread.sleep(100)
+        assertTrue("La file vide attend le fichier suivant", sending.isAlive)
+
+        assertEquals(batch, queue.add(SendPlan("Dolly", listOf(file("A.MP4", 5_000), file("B.MP4", 6_000))), target, 2, batch))
+        coming = null
+        sending.join(10_000)
+        assertEquals(QueueStatus.FINISHED, outcome.get().status)
+        assertEquals(setOf("A.MP4", "B.MP4"), remote())
+        assertEquals(1, queue.state.value.batches.size)
+        assertEquals(queue.state.value, persistence.saved)
+    }
+
+    @Test
+    fun `file en attente de la copie, arretee sur demande`() {
+        val running = runner { Coming(1, 1) }
+        val outcome = AtomicReference<QueueOutcome>()
+        val waiting = thread { outcome.set(running.run()) }
+        running.stop()
+        waiting.join(10_000)
+        assertEquals(QueueStatus.STOPPED, outcome.get().status)
+    }
+
+    @Test
+    fun `lot vide entre-temps, la suite va dans un nouveau lot`() {
+        val batch = add(file("A.MP4", 10))
+        queue.clear()
+        val next = queue.add(SendPlan("Dolly", listOf(file("B.MP4", 10))), target, 2, batch)
+        assertEquals(2L, next?.createdAtMs)
+        assertEquals(listOf(next), queue.state.value.batches)
+    }
+
+    @Test
+    fun `numero d'un fichier retire jamais redonne au suivant`() {
+        add(file("A.MP4", 10))
+        val removed = queue.state.value.items.single().id
+        queue.remove(setOf(removed))
+        add(file("B.MP4", 10))
+        assertTrue(queue.state.value.items.single().id > removed)
+    }
+
+    @Test
+    fun `l'ordre de la file est suivi, un petit passe a cote d'un gros`() {
+        // Deux envois au départ.
+        add(file("1.JPG", 100), file("2.JPG", 100), file("3.MP4", 90_000))
+        runner().run()
+        assertEquals("La vidéo ne passe pas devant les photos", "3.MP4", started.last())
+        started.clear()
+        add(file("4.MP4", 90_000), file("5.MP4", 90_000), file("6.SRT", 100))
+        runner().run()
+        assertEquals("5.MP4", started.last())
+    }
+
+    @Test
+    fun `le total compte les fichiers encore a copier`() {
+        add(file("A.MP4", 1_000))
+        val totals = QueueTotals.of(queue.state.value.items, coming = Coming(3, 9_000))
+        assertEquals(4, totals.files)
+        assertEquals(10_000, totals.bytes)
+        assertEquals(10_000, totals.bytesToSend)
+        assertEquals(0, totals.bytesArrived)
+    }
+
+    private fun waitUntil(condition: () -> Boolean) {
+        val limit = System.nanoTime() + 10_000_000_000
+        while (!condition()) {
+            assertTrue("Trop long", System.nanoTime() < limit)
+            Thread.sleep(5)
+        }
     }
 
     @Test

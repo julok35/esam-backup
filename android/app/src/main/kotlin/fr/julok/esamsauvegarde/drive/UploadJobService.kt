@@ -180,7 +180,7 @@ class UploadJobService : JobService() {
         session.finish(outcome, text)
         // Pas de son pour un arrêt que Julok vient de demander ou qui se règle tout seul.
         if (result.status != UploadStatus.CANCELLED && !stalled) {
-            RunHub.state.value?.takeIf { it.runId == session.runId }?.let { RunNotifications.finished(this, it) }
+            RunHub.runs.value.send?.takeIf { it.runId == session.runId }?.let { RunNotifications.finished(this, it) }
         }
         end(execution, reschedule = stalled)
     }
@@ -198,7 +198,7 @@ class UploadJobService : JobService() {
     }
 
     private fun showOngoing(params: JobParameters, title: String) {
-        val state = RunHub.state.value?.takeIf { it.kind == RunKind.UPLOAD && it.outcome == null }
+        val state = RunHub.runs.value.active(RunKind.UPLOAD)
         setNotification(
             params, RunNotifications.UPLOAD_ID, RunNotifications.ongoing(this, title, state),
             JOB_END_NOTIFICATION_POLICY_REMOVE,

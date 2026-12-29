@@ -61,8 +61,8 @@ private const val VIDEOS_PER_PAGE = 10
 fun CopyScreen() {
     val context = LocalContext.current
     val state by CopyModel.state.collectAsStateWithLifecycle()
-    val run by RunHub.state.collectAsStateWithLifecycle()
-    val running = run.let { it != null && it.outcome == null }
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
+    val running = runs.active.isNotEmpty()
 
     LaunchedEffect(Unit) { UnplugWatcher.start(context) }
     // Les nouvelles d'Android peuvent manquer : tant que l'écran est ouvert, regarder aussi soi-même.

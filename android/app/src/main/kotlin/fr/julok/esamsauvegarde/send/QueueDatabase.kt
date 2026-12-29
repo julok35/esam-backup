@@ -84,8 +84,8 @@ abstract class QueueDao {
     @Query("DELETE FROM settings") abstract fun deleteSettings()
 
     @Transaction
-    open fun add(batch: BatchRow, folders: List<FolderRow>, items: List<ItemRow>) {
-        insertBatch(batch)
+    open fun add(batch: BatchRow?, folders: List<FolderRow>, items: List<ItemRow>) {
+        if (batch != null) insertBatch(batch)
         insertFolders(folders)
         insertItems(items)
     }
@@ -118,8 +118,8 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
         return QueueSnapshot(batches, folders, dao.items().mapNotNull { it.toItem() }, settings ?: QueueSettings())
     }
 
-    override fun add(batch: QueueBatch, folders: List<QueueFolder>, items: List<QueueItem>) = saving {
-        dao.add(BatchRow(batch.id, batch.title, batch.createdAtMs), folders.map { it.toRow() }, items.map { it.toRow() })
+    override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>) = saving {
+        dao.add(batch?.let { BatchRow(it.id, it.title, it.createdAtMs) }, folders.map { it.toRow() }, items.map { it.toRow() })
     }
 
     override fun save(items: List<QueueItem>) = saving { dao.updateItems(items.map { it.toRow() }) }

@@ -97,6 +97,9 @@ data class FileProgress(val stage: Stage, val bytesDone: Long) {
     enum class Stage { PREPARING, SENDING, CHECKING }
 }
 
+/** Fichiers qu'une sauvegarde en cours doit encore ajouter à la file. */
+data class Coming(val files: Int, val bytes: Long)
+
 /** Avancement de toute la file, calculé sur le volume. */
 data class QueueTotals(
     val files: Int,
@@ -118,7 +121,8 @@ data class QueueTotals(
         ).joinToString(" - ")
 
     companion object {
-        fun of(items: List<QueueItem>, live: Map<Long, FileProgress> = emptyMap()): QueueTotals {
+        /** [coming] compte dans le total : sinon le pourcentage reculerait à chaque fichier ajouté. */
+        fun of(items: List<QueueItem>, live: Map<Long, FileProgress> = emptyMap(), coming: Coming? = null): QueueTotals {
             var arrived = 0L
             var skipped = 0L
             for (item in items) {
@@ -127,9 +131,9 @@ data class QueueTotals(
                 else sending.bytesDone.coerceIn(0, item.size)
                 if (item.status == ItemStatus.ALREADY_THERE) skipped += item.size
             }
-            val bytes = items.sumOf { it.size }
+            val bytes = items.sumOf { it.size } + (coming?.bytes ?: 0)
             return QueueTotals(
-                files = items.size,
+                files = items.size + (coming?.files ?: 0),
                 filesArrived = items.count { it.status.isArrived },
                 filesFailed = items.count { it.status == ItemStatus.FAILED },
                 bytes = bytes,
