@@ -10,7 +10,7 @@ import android.os.storage.StorageManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,6 +52,7 @@ class FilesTest {
     @get:Rule(order = 0)
     val temporary = TemporaryFolder()
 
+    // Règle « v2 » : l'état de l'onglet est publié depuis un autre fil, et l'ancienne redessinait sur ce fil-là.
     @get:Rule(order = 1)
     val screen = createAndroidComposeRule<MainActivity>()
 
@@ -176,6 +177,8 @@ class FilesTest {
         screen.onNodeWithText("Fichiers").performClick()
         for (text in listOf("Source originelle", "« Carte SD Julien »", "Stockage temporaire", "« SSD Julien »", "Stockage définitif", "Pas encore connecté")) waitFor(text)
         waitFor("DCIM")
+        // Fin de la lecture des supports : avant, la liste peut encore être refaite sous le doigt.
+        waitFor("Actualiser")
         shot("$prefix-1-racine")
         screen.onNodeWithText("DCIM").performScrollTo().performClick()
         waitFor("DJI_001")
