@@ -198,6 +198,8 @@ class ScreensTest {
             screen.onNodeWithText("Carte").performClick()
             run.message("La carte n'est plus branchée. Rebranchez-la : la copie reprendra toute seule.", needsAction = true)
             waitFor("Rebranchez-la")
+            // Rien n'avance : pas de temps restant trompeur.
+            waitFor("En pause")
             shot("carte-5-debranchee")
         } finally {
             memory.operation = memory.operation?.copy(

@@ -50,7 +50,7 @@ private val RunState.percent: Int?
 
 private val RunState.remaining: Long?
     get() {
-        if (phase == Phase.WAITING) return null
+        if (phase == Phase.WAITING || needsAction) return null
         val total = overall ?: return remainingMs(bytesDone, bytesTotal, currentSpeed)
         val counted = if (kind.mainPhase == Phase.COPY) setOf(Phase.COPY, Phase.VERIFY) else setOf(Phase.UPLOAD)
         return remainingMs(total.bytesDone, total.bytesTotal, overallSpeed(phases, counted))
