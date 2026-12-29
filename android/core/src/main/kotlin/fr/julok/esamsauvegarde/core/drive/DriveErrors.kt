@@ -33,9 +33,11 @@ class DriveException(
     val httpCode: Int? = null,
     val retryAfterMs: Long? = null,
     cause: Throwable? = null,
+    /** Google n'a rien répondu, par exemple faute de réseau pour obtenir un jeton : ce n'est pas un refus. */
+    val noAnswer: Boolean = false,
 ) : IOException("Drive : $reason", cause) {
     /** Vrai si l'erreur n'a pas été reconnue : la cause affichée est alors générale. */
-    val isUnknown: Boolean get() = reason == UNKNOWN || reason == "badRequest"
+    val isUnknown: Boolean get() = !DriveErrors.isKnown(reason)
 
     companion object {
         const val UNKNOWN = "unknown"
@@ -80,6 +82,8 @@ internal object DriveErrors {
             "Google Drive API n'est pas activée dans le projet Google Cloud. Activez-la, puis réessayez.",
         "dailyLimitExceeded" to "Limite quotidienne de Google atteinte. Réessayez demain.",
     )
+
+    fun isKnown(reason: String) = reason in actionMessages || reason in temporaryReasons
 
     fun fromResponse(httpCode: Int, body: String, retryAfter: String?): DriveException {
         val reasons = readReasons(body)

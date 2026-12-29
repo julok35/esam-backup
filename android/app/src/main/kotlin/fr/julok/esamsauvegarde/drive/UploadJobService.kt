@@ -63,7 +63,7 @@ class UploadJobService : JobService() {
         showOngoing(params, title)
         if (state == null) return false
 
-        val execution = Execution(params, JobNetwork.httpFor(params.network))
+        val execution = Execution(params, JobNetwork.httpFor(this, params.network, state.allowMobileData))
         current = execution
         mutableRunning.value = true
         scope.launch {
@@ -84,7 +84,7 @@ class UploadJobService : JobService() {
             return
         }
         execution.network = network
-        val next = JobNetwork.httpFor(network)
+        val next = JobNetwork.httpFor(this, network, allowMobileData = false)
         execution.session?.log("network_changed", mapOf("network" to JobNetwork.name(this, network)))
         execution.control.restartConnection { execution.http = next }
     }

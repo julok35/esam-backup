@@ -483,4 +483,58 @@ class DriveUploadTest {
         assertEquals(UploadStatus.ACTION_REQUIRED, result.status)
         assertTrue(dataRequests().isEmpty())
     }
+
+    @Test
+    fun `coupure a chaque octet cle, contenu final identique et un seul fichier`() {
+        val total = content.size
+        for (kept in listOf(0, 1, 256 * 1024 - 1, 256 * 1024, 256 * 1024 + 1, total - 1, total)) {
+            store.text = null
+            val before = drive.files.size
+            drive.onData += { session, body ->
+                session.received.write(body, 0, kept)
+                if (kept == total) drive.finish(session)
+                lostAnswer()
+            }
+            assertComplete(upload())
+            assertEquals("Coupure à $kept", before + 1, drive.files.size)
+        }
+    }
+
+    @Test
+    fun `longue requete coupee, le temps passe a envoyer n'est pas du temps perdu`() {
+        config = config.copy(maxStallMs = 100)
+        drive.onData += { session, body ->
+            Thread.sleep(200)
+            session.received.write(body, 0, 2_000_000)
+            error(503, "backendError")
+        }
+        assertComplete(upload())
+        assertEquals(1, drive.sessions.size)
+    }
+
+    @Test
+    fun `refus 4xx d'une session, quel que soit son code, ouvre une nouvelle session`() {
+        drive.onData += { _, _ -> error(400, "invalidContentRange") }
+        assertComplete(upload())
+        assertEquals(2, drive.sessions.size)
+    }
+
+    @Test
+    fun `en-tete Range sans unite compris`() {
+        drive.onData += { session, body ->
+            session.received.write(body, 0, 500_000)
+            MockResponse.Builder().code(308).setHeader("Range", "0-499999").build()
+        }
+        assertComplete(upload())
+        assertEquals(2, dataRequests().size)
+    }
+
+    @Test
+    fun `fichier different de sa copie de la carte, rien ne part`() {
+        val state = first.copy(sha256 = "a".repeat(64), expectedSha256 = "a".repeat(64), size = 12, lastModified = 1_000)
+        val result = upload(state)
+        assertEquals(UploadStatus.ACTION_REQUIRED, result.status)
+        assertTrue(result.message, result.message.contains("carte"))
+        assertTrue(drive.requests.isEmpty())
+    }
 }

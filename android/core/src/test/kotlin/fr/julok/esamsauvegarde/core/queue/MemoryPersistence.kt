@@ -6,14 +6,24 @@ import java.io.IOException
 class MemoryPersistence(@Volatile var saved: QueueSnapshot = QueueSnapshot()) : QueuePersistence {
     @Volatile var broken = false
 
+    /** Écritures encore possibles avant que l'appli soit « tuée ». Null : sans limite. */
+    var writesLeft: Int? = null
+
+    @Synchronized
     private fun write(change: (QueueSnapshot) -> QueueSnapshot) {
         if (broken) throw IOException("disque plein")
+        writesLeft?.let { if (it == 0) throw IOException("appli tuée") else writesLeft = it - 1 }
         saved = change(saved)
     }
 
     override fun load() = saved
-    override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>) =
-        write { it.copy(batches = it.batches + listOfNotNull(batch), folders = it.folders + folders, items = it.items + items) }
+    override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>) =
+        write { old ->
+            old.copy(
+                batches = old.batches + listOfNotNull(batch), folders = old.folders + folders,
+                items = old.items.map { item -> changed.firstOrNull { it.id == item.id } ?: item } + items,
+            )
+        }
 
     override fun save(items: List<QueueItem>) = write { old ->
         old.copy(items = old.items.map { item -> items.firstOrNull { it.id == item.id } ?: item })

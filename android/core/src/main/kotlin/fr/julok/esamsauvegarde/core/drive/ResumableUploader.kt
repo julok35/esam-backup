@@ -96,17 +96,22 @@ internal class UploadContext(
 /** Délais croissants avec aléa, remis à zéro dès que des octets avancent. */
 internal class Backoff(private val context: UploadContext) {
     private var attempts = 0
-    private var lastProgress = System.nanoTime()
+
+    /**
+     * Premier refus depuis le dernier progrès. Le temps passé à envoyer ne compte pas : une requête d'une
+     * demi-heure coupée à la fin a droit aux mêmes essais qu'une autre.
+     */
+    private var firstFailure = 0L
 
     fun reset() {
         attempts = 0
-        lastProgress = System.nanoTime()
     }
 
     fun pause(cause: IOException) {
         val config = context.config
         if (cause is DriveException) context.onRefusal(cause)
-        if (elapsedMs() >= config.maxStallMs) throw StalledException(cause)
+        if (attempts == 0) firstFailure = System.nanoTime()
+        else if (elapsedMs() >= config.maxStallMs) throw StalledException(cause)
         val ceiling = (config.backoffBaseMs shl attempts.coerceAtMost(20)).coerceAtMost(config.backoffMaxMs)
         attempts++
         val delay = (ceiling * Random.nextDouble(0.5, 1.0)).toLong()
@@ -114,7 +119,7 @@ internal class Backoff(private val context: UploadContext) {
         context.control.pause(maxOf(delay, asked))
     }
 
-    private fun elapsedMs() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastProgress)
+    private fun elapsedMs() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - firstFailure)
 
     private companion object {
         const val MAX_RETRY_AFTER_MS = 10 * 60_000L
@@ -276,7 +281,7 @@ internal class ResumableUploader(private val context: UploadContext) {
 
     /** Google : un 4xx sans autre explication pendant l'envoi demande d'ouvrir une nouvelle session. */
     private fun retryInNewSession(error: DriveException) {
-        val worthTrying = error.isUnknown && error.httpCode != 403 && state.sessionUri != null
+        val worthTrying = error.isUnknown && error.httpCode != null && error.httpCode != 403 && state.sessionUri != null
         if (!worthTrying || lostSessions >= config.maxLostSessions) throw error
         try {
             replaceSession()
@@ -447,7 +452,7 @@ internal class ResumableUploader(private val context: UploadContext) {
     }
 
     private companion object {
-        val RANGE = Regex("bytes=0-(\\d{1,18})")
+        val RANGE = Regex("(?:bytes=)?0-(\\d{1,18})")
         const val MAX_REFUSED_TOKENS = 3
         const val MAX_STUCK_AT_END = 30
         const val MIN_SLOW_CHUNK = 16L * 1024

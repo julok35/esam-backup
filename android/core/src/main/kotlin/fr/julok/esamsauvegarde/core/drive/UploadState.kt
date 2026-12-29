@@ -28,6 +28,11 @@ data class UploadState(
     val size: Long? = null,
     val lastModified: Long? = null,
     val sha256: String? = null,
+    /**
+     * Empreinte calculée à la copie de la carte, ou null si le fichier ne vient pas d'une sauvegarde. Un autre
+     * contenu n'est jamais envoyé à sa place : il passerait pour la deuxième copie du fichier de la carte.
+     */
+    val expectedSha256: String? = null,
     /** Marque posée sur le fichier dans Drive, pour retrouver un envoi dont la réponse s'est perdue. */
     val attemptId: String = newAttemptId(),
     val sessionUri: String? = null,
@@ -56,6 +61,7 @@ data class UploadState(
         put("size", size)
         put("lastModified", lastModified)
         put("sha256", sha256)
+        put("expectedSha256", expectedSha256)
         put("attemptId", attemptId)
         put("sessionUri", sessionUri)
         put("confirmedBytes", confirmedBytes)
@@ -84,6 +90,7 @@ data class UploadState(
                 size = number("size"),
                 lastModified = number("lastModified"),
                 sha256 = json.text("sha256"),
+                expectedSha256 = json.text("expectedSha256"),
                 attemptId = json.text("attemptId") ?: return null,
                 sessionUri = json.text("sessionUri"),
                 confirmedBytes = number("confirmedBytes") ?: 0,

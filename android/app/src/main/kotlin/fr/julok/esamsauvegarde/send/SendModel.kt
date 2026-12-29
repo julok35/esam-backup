@@ -7,6 +7,7 @@ import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
 import fr.julok.esamsauvegarde.core.naming.ParsedInterventionName
 import fr.julok.esamsauvegarde.core.naming.cleanText
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
@@ -14,6 +15,7 @@ import fr.julok.esamsauvegarde.core.naming.mostFrequentCaptureDate
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.core.naming.parseInterventionName
 import fr.julok.esamsauvegarde.core.queue.FolderMode
+import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.SendPlan
@@ -94,7 +96,16 @@ internal object SendModel {
     val queue: Flow<QueueSnapshot> = openedQueue.filterNotNull().flatMapLatest { it.state }
 
     fun open(context: Context) {
-        if (openedQueue.value == null) scope.launch { openedQueue.value = QueueStore.get(context) }
+        scope.launch {
+            val queue = QueueStore.get(context)
+            openedQueue.value = queue
+            // Appli visible, donc Android accepte : sans attendre l'essai suivant, qui peut être lointain.
+            val item = queue.state.value.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return@launch
+            val settings = queue.state.value.settings
+            if (settings.blockedBy == SendJobService.SSD_AWAY && !settings.paused && SsdSupport(context).isReachable(item)) {
+                SendJobService.schedule(context, queue)
+            }
+        }
     }
 
     /** Recommence le choix, directement dans les interventions de l'année si le SSD est rangé par l'appli. */
@@ -159,14 +170,17 @@ internal object SendModel {
     }
 
     fun chooseDestination(context: Context) = act("Lecture du Drive...") {
-        val year = DriveSettingsStore.get(context).settings.value.folder
+        val ui = mutable.value
+        val interventionYear = (ui.interventionGuess?.date ?: ui.date).year
+        val year = DriveSettingsStore.get(context).settings.value.folderFor(interventionYear)
             ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
         val client = client(context)
         val root = client.getItem(year.id)
         if (root.trashed) return@act "Le dossier « ${root.name} » est dans la corbeille de Drive. Choisissez-en un autre."
         val folders = client.listChildren(root).filter { it.isFolder }
         mutable.update { it.copy(step = SendStep.DESTINATION, drivePath = listOf(root), driveFolders = folders) }
-        null
+        // Affiché au-dessus des dossiers, sans empêcher d'envoyer.
+        yearFolderMismatch(root.name, interventionYear)
     }
 
     fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }

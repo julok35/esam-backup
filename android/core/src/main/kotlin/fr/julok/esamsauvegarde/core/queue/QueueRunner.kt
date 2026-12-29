@@ -1,5 +1,6 @@
 package fr.julok.esamsauvegarde.core.queue
 
+import fr.julok.esamsauvegarde.core.backup.Flights
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveUpload
@@ -199,12 +200,13 @@ class QueueRunner(
     }
 
     private fun finished(): QueueOutcome {
-        val totals = QueueTotals.of(queue.state.value.items)
+        val items = queue.state.value.items
+        val totals = QueueTotals.of(items)
         val text = when (totals.filesFailed) {
             0 -> "Envoi terminé : ${totals.filesArrived} fichier(s) dans Drive, tous vérifiés."
             else -> "${totals.filesArrived} fichier(s) dans Drive, vérifiés. ${totals.filesFailed} en échec, à relancer."
         }
-        return QueueOutcome(QueueStatus.FINISHED, text)
+        return QueueOutcome(QueueStatus.FINISHED, listOfNotNull(text, incompleteFlights(items)).joinToString(" "))
     }
 
     private fun work(item: QueueItem, flight: Flight) {
@@ -219,7 +221,8 @@ class QueueRunner(
                 mapOf("item" to item.id, "bytes" to item.size, "status" to result.status.name, "reason" to result.reason),
             )
             saving { settle(item, result) }
-        } catch (e: RuntimeException) {
+        } catch (e: Exception) {
+            // Même une IOException oubliée : dans ce fil, elle fermerait l'appli.
             journal.log("file_crash", mapOf("item" to item.id, "type" to e.javaClass.simpleName))
             saving { retryLater(item, "Erreur imprévue (${e.javaClass.simpleName}).") }
         } finally {
@@ -239,7 +242,7 @@ class QueueRunner(
         baseUrl = baseUrl,
         arrange = { state -> destination.arrange(item, state) },
         onRefusal = { refusal ->
-            lastAnswer = clock()
+            if (!refusal.noAnswer) lastAnswer = clock()
             if (refusal.httpCode == 403 || refusal.httpCode == 429) limit.onThrottled()
         },
         http = http,
@@ -287,7 +290,9 @@ class QueueRunner(
             UploadStatus.SOURCE_CHANGED -> retryLater(item, "Le fichier du SSD a changé pendant l'envoi.")
             UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
             UploadStatus.MISMATCH -> {
-                destination.forget(item.folderId)
+                // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera.
+                val renamed = queue.item(item.id)?.let(destination::setAside) == true
+                journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
                 queue.modify(item.id) { it.copy(upload = it.upload.restarted()) }
                 retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
             }
@@ -313,8 +318,10 @@ class QueueRunner(
 
     private fun retryLater(item: QueueItem, problem: String) {
         queue.modify(item.id) {
-            val attempts = it.attempts + 1
-            val delay = (config.retryBaseMs shl it.attempts.coerceAtMost(20)).coerceAtMost(config.retryMaxMs)
+            // Drive a gardé de nouveaux octets : le fichier avance, ses essais ratés d'avant ne comptent plus.
+            val before = if (it.upload.confirmedBytes > item.upload.confirmedBytes) 0 else it.attempts
+            val attempts = before + 1
+            val delay = (config.retryBaseMs shl before.coerceAtMost(20)).coerceAtMost(config.retryMaxMs)
             if (attempts >= config.maxAttempts) it.copy(status = ItemStatus.FAILED, attempts = attempts, problem = problem)
             else it.copy(attempts = attempts, retryAtMs = now() + delay, problem = problem)
         }
@@ -344,7 +351,8 @@ class QueueRunner(
 
         override fun save(state: UploadState) {
             // Retiré de la file : son envoi vient d'être arrêté, il n'y a plus rien à garder.
-            queue.modify(id) { it.copy(upload = state) }
+            // La taille suit le fichier, qui a pu changer depuis la mise en file : le total reste exact.
+            queue.modify(id) { it.copy(upload = state, size = state.size ?: it.size) }
         }
 
         /** L'état du fichier dans la file est décidé par [settle]. */
@@ -352,6 +360,18 @@ class QueueRunner(
     }
 
     companion object {
+        /** Vols DJI dont une partie n'est pas arrivée dans Drive, en une phrase, ou null. */
+        fun incompleteFlights(items: List<QueueItem>): String? {
+            val flights = Flights.incomplete(items.filter { it.status == ItemStatus.FAILED }.map { it.name })
+            if (flights.isEmpty()) return null
+            val more = flights.size - MAX_FLIGHTS
+            return "Dans Drive : " + flights.take(MAX_FLIGHTS).joinToString(". ") +
+                if (more > 0) ". Et $more autre(s) vol(s) incomplet(s)." else "."
+        }
+
+        /** Au-delà, la notification devient illisible : la liste complète est dans la file. */
+        private const val MAX_FLIGHTS = 3
+
         const val SSD_LOST = "SSD débranché. Rebranchez-le : l'envoi reprendra où il en était."
         private const val SLOW_DRIVE = "Google ne répond pas correctement pour ce fichier."
 

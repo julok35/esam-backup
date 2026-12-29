@@ -22,6 +22,9 @@ internal class DeviceProbe(context: Context) {
         charging = runCatching { battery.isCharging }.getOrNull(),
     )
 
+    /** Négatif si le téléphone ne le donne pas. */
+    fun batteryPercent(): Int? = runCatching { battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }.getOrNull()
+
     /**
      * Marge avant la chauffe forte (1 = atteinte), prévue à 10 s. Android demande de ne pas
      * l'interroger plus souvent : null entre deux lectures, ou si le téléphone ne la donne pas.

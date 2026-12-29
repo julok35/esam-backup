@@ -13,8 +13,11 @@ import kotlinx.coroutines.flow.asStateFlow
 interface QueuePersistence {
     fun load(): QueueSnapshot
 
-    /** [batch] : lot à créer, ou null si [items] complète un lot déjà enregistré. */
-    fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>)
+    /**
+     * [batch] : lot à créer, ou null si [items] complète un lot déjà enregistré. [changed] : fichiers déjà dans
+     * la file, à modifier en même temps.
+     */
+    fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>)
     fun save(items: List<QueueItem>)
     fun save(folder: QueueFolder)
     fun save(settings: QueueSettings)
@@ -40,7 +43,8 @@ class UploadQueue(private val persistence: QueuePersistence) {
 
     /**
      * Ajoute un envoi à la suite. [target] : dossier de Drive désigné ou créé par l'appli. Un fichier déjà
-     * en attente vers le même dossier n'est pas ajouté deux fois. Null si rien n'est à ajouter.
+     * en attente ou en échec vers le même dossier n'est pas ajouté deux fois : il rejoint cet envoi, et un
+     * échec est relancé. Null si rien n'est à ajouter.
      *
      * [into] : lot à compléter au lieu d'en créer un. Un fichier qu'il contient déjà, même envoyé, n'est
      * pas ajouté de nouveau.
@@ -72,11 +76,26 @@ class UploadQueue(private val persistence: QueuePersistence) {
         fun folderFor(path: List<String>): QueueFolder = folderOf.getOrPut(path) {
             reuseOrAdd(folderFor(path.dropLast(1)).id, path.last(), null)
         }
-        val waiting = before.items.filter { it.status == ItemStatus.PENDING || it.batchId == existing?.id }
-            .mapTo(HashSet()) { it.folderId to it.parts }
+        fun key(folderId: Long, parts: List<SourcePart>) = folderId to parts.map { it.uri }
+        val waiting = before.items.filter { !it.status.isArrived || it.batchId == existing?.id }
+            .associateByTo(HashMap()) { key(it.folderId, it.parts) }
+        val seen = HashSet<Any>()
+        val joined = mutableListOf<QueueItem>()
         val items = plan.files.mapNotNull { file ->
             val folderId = folderFor(file.path).id
-            if (!waiting.add(folderId to file.parts)) return@mapNotNull null
+            val key = key(folderId, file.parts)
+            if (!seen.add(key)) return@mapNotNull null
+            waiting[key]?.let { old ->
+                when {
+                    old.status.isArrived -> Unit
+                    old.status == ItemStatus.FAILED -> joined += old.relaunched().copy(
+                        batchId = batch.id, parts = file.parts, size = file.size,
+                        upload = old.relaunched().upload.copy(expectedSha256 = file.sha256 ?: old.upload.expectedSha256),
+                    )
+                    old.batchId != batch.id -> joined += old.copy(batchId = batch.id)
+                }
+                return@mapNotNull null
+            }
             QueueItem(
                 id = nextItem++,
                 batchId = batch.id,
@@ -88,17 +107,19 @@ class UploadQueue(private val persistence: QueuePersistence) {
                 upload = UploadState(
                     runId = "", sourceUri = file.parts.first().uri, name = file.name, mimeType = file.mimeType,
                     parentId = "", startedAtMs = nowMs, size = file.size, lastModified = file.lastModified,
-                    sha256 = file.sha256,
+                    sha256 = file.sha256, expectedSha256 = file.sha256,
                 ),
             )
         }
-        if (items.isEmpty()) return null
-        persistence.add(batch.takeIf { existing == null }, created, items)
+        if (items.isEmpty() && joined.isEmpty()) return null
+        persistence.add(batch.takeIf { existing == null }, created, items, joined)
+        val moved = joined.associateBy { it.id }
         lastBatch = maxOf(lastBatch, batch.id)
         lastFolder = nextFolder - 1
         lastItem = nextItem - 1
         mutable.value = before.copy(
-            batches = if (existing == null) before.batches + batch else before.batches, folders = before.folders + created, items = before.items + items,
+            batches = if (existing == null) before.batches + batch else before.batches, folders = before.folders + created,
+            items = before.items.map { moved[it.id] ?: it } + items,
         )
         return batch
     }
@@ -140,13 +161,13 @@ class UploadQueue(private val persistence: QueuePersistence) {
     fun retry(id: Long? = null) = replace(
         mutable.value.items
             .filter { it.status == ItemStatus.FAILED && (id == null || it.id == id) }
-            .map {
-                it.copy(
-                    status = ItemStatus.PENDING, attempts = 0, retryAtMs = 0, lastPassDone = false,
-                    // Envoyé mais jamais confirmé par Drive : revérifier ne suffit plus, on recommence.
-                    upload = if (it.upload.fileId != null) it.upload.restarted() else it.upload,
-                )
-            },
+            .map { it.relaunched() },
+    )
+
+    private fun QueueItem.relaunched() = copy(
+        status = ItemStatus.PENDING, attempts = 0, retryAtMs = 0, lastPassDone = false,
+        // Envoyé mais jamais confirmé par Drive : revérifier ne suffit plus, on recommence.
+        upload = if (upload.fileId != null) upload.restarted() else upload,
     )
 
     /** Ne plus attendre avant de réessayer : le réseau ou le SSD vient de revenir. */

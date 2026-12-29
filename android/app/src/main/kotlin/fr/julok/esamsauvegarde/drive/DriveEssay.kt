@@ -114,10 +114,9 @@ object DriveEssay {
         store.update {
             val base = if (it.email == email) it else DriveSettings(file = it.file)
             val sameFolder = base.folder?.id == item.id
-            base.copy(
+            base.choosing(item.toFolder()).copy(
                 email = email,
                 consentAtMs = now,
-                folder = item.toFolder(),
                 testFolder = base.testFolder.takeIf { sameFolder },
                 foldersAccepted = if (sameFolder) base.foldersAccepted else Check(),
                 inSharedDrive = if (sameFolder) base.inSharedDrive else Check(),
