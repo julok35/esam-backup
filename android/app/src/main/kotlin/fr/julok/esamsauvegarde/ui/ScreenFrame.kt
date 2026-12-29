@@ -60,7 +60,7 @@ internal val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null 
 private val LocalScreenTitle = compositionLocalOf<String?> { null }
 
 /** Au-delà, les lignes deviennent trop longues à lire, téléphone couché. */
-private val CONTENT_WIDTH = 640.dp
+internal val CONTENT_WIDTH = 640.dp
 
 /** En dessous, un bouton en bas mangerait la moitié de l'écran : il passe à droite, sous le pouce. */
 private val LOW_HEIGHT = 440.dp
@@ -83,19 +83,25 @@ internal fun ScreenFrame(
     title: String,
     onBack: (() -> Unit)? = null,
     name: Boolean = false,
+    /** Reste en haut quand le contenu défile, à la place du titre. */
+    pinned: (@Composable () -> Unit)? = null,
     action: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val side = maxHeight < LOW_HEIGHT && maxWidth > SIDE_WIDTH * 2
     Column {
         Band(title, onBack, name)
-        CompositionLocalProvider(LocalScreenTitle provides title.takeIf { onBack == null }) {
+        CompositionLocalProvider(LocalScreenTitle provides title.takeIf { onBack == null && pinned == null }) {
             if (side) {
                 Row(Modifier.weight(1f)) {
-                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) { content() }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        pinned?.invoke()
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) { content() }
+                    }
                     if (action != null) SideActions(action)
                 }
             } else {
+                pinned?.invoke()
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) { content() }
                 if (action != null) BottomActions(action)
             }

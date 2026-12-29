@@ -122,7 +122,7 @@ private fun ComposeTestRule.checkTargets(name: String) {
 }
 
 /** Contrôle l'écran, puis en garde l'image si un dossier de captures est demandé. */
-private fun ComposeTestRule.shot(name: String) {
+internal fun ComposeTestRule.shot(name: String) {
     waitForIdle()
     checkTargets(name)
     val folder = File(System.getProperty("esam.captures") ?: return).apply { mkdirs() }

@@ -7,7 +7,6 @@ import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
-import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
 import fr.julok.esamsauvegarde.core.naming.ParsedInterventionName
 import fr.julok.esamsauvegarde.core.naming.cleanText
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
@@ -71,6 +70,9 @@ internal data class SendUi(
     val interventionGuess: ParsedInterventionName?
         get() = (entries.filter { it.id in chosen } + path.reversed()).firstNotNullOfOrNull { parseInterventionName(it.name) }
 
+    /** Sert à choisir le dossier de l'année, qui n'est pas toujours l'année en cours. */
+    val interventionYear: Int get() = (interventionGuess?.date ?: date).year
+
     /** Interventions de la même date ou des trois jours précédents d'abord, puis les plus récentes. */
     val sortedDriveFolders: List<DriveItem>
         get() {
@@ -128,6 +130,7 @@ internal object SendModel {
             SendStep.REVIEW -> mutable.update { it.copy(step = SendStep.BROWSE, plan = null, error = null) }
             SendStep.DESTINATION ->
                 if (ui.drivePath.size > 1) openDrive(context) { it.dropLast(1) }
+                else if (ui.plan == null) close()
                 else mutable.update { it.copy(step = SendStep.REVIEW, error = null) }
         }
     }
@@ -171,16 +174,26 @@ internal object SendModel {
 
     fun chooseDestination(context: Context) = act("Lecture du Drive...") {
         val ui = mutable.value
-        val interventionYear = (ui.interventionGuess?.date ?: ui.date).year
-        val year = DriveSettingsStore.get(context).settings.value.folderFor(interventionYear)
+        val year = DriveSettingsStore.get(context).settings.value.folderFor(ui.interventionYear)
             ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
         val client = client(context)
         val root = client.getItem(year.id)
         if (root.trashed) return@act "Le dossier « ${root.name} » est dans la corbeille de Drive. Choisissez-en un autre."
         val folders = client.listChildren(root).filter { it.isFolder }
         mutable.update { it.copy(step = SendStep.DESTINATION, drivePath = listOf(root), driveFolders = folders) }
-        // Affiché au-dessus des dossiers, sans empêcher d'envoyer.
-        yearFolderMismatch(root.name, interventionYear)
+        null
+    }
+
+    /** Range le Drive sans rien envoyer : mêmes dossiers, même création, sans fichier. */
+    fun organize(context: Context) = act("Lecture du Drive...") {
+        val year = DriveSettingsStore.get(context).settings.value.folderFor(LocalDate.now().year)
+            ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
+        val client = client(context)
+        val root = client.getItem(year.id)
+        if (root.trashed) return@act "Le dossier « ${root.name} » est dans la corbeille de Drive. Choisissez-en un autre."
+        val folders = client.listChildren(root).filter { it.isFolder }
+        mutable.update { SendUi(SendStep.DESTINATION, it.busy, drivePath = listOf(root), driveFolders = folders) }
+        null
     }
 
     fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }
@@ -250,10 +263,12 @@ internal object SendModel {
         null
     }
 
-    /** Relance un échec, ou tous. */
+    /** Relance un échec, ou tous ceux qu'une relance peut réparer. */
     fun retry(context: Context, id: Long? = null) = act("Relance...") {
         val queue = QueueStore.get(context)
+        val useless = if (id == null) failureGroups(queue.state.value.items).filterNot { it.canRetry }.flatMap { it.items } else emptyList()
         queue.retry(id)
+        useless.forEach { before -> queue.modify(before.id) { before } }
         queue.updateSettings { it.copy(paused = false, blockedBy = null) }
         schedule(context, queue)
     }
@@ -275,7 +290,7 @@ internal object SendModel {
     private fun schedule(context: Context, queue: UploadQueue): String? = when {
         !queue.state.value.hasWork && QueueFeed.state.value == null -> null
         SendJobService.schedule(context, queue) -> null
-        else -> "Android a refusé de lancer l'envoi. Gardez l'appli ouverte à l'écran, puis appuyez sur « Reprendre »."
+        else -> "Android a refusé de lancer l'envoi. Gardez l'appli ouverte à l'écran, puis appuyez sur « Reprendre l'envoi »."
     }
 
     private fun ssd(context: Context) = CopyMemory(context).ssd?.let { SsdTree(context.contentResolver, it) }

@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.core.queue.FolderMode
@@ -28,6 +29,7 @@ import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.Field
+import fr.julok.esamsauvegarde.ui.FoldLine
 import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.InterventionFields
 import fr.julok.esamsauvegarde.ui.ListBody
@@ -36,7 +38,12 @@ import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.SwitchLine
+import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
+import java.time.LocalDate
+
+/** Dossiers montrés d'office. */
+private const val FIRST_FOLDERS = 5
 
 private enum class Creation { INTERVENTION, FOLDER }
 
@@ -56,17 +63,32 @@ internal fun DestinationScreen(ui: SendUi, mobileByDefault: Boolean) {
 @Composable
 private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, onCreate: (Creation) -> Unit) {
     val context = LocalContext.current
-    val plan = ui.finalPlan ?: return
+    // Sans fichiers : rangement du Drive, hors de tout envoi.
+    val plan = ui.finalPlan
     val here = ui.drivePath.lastOrNull()?.name.orEmpty()
     val free = ui.busy == null
-    val recreated = plan.files.firstOrNull()?.path?.firstOrNull()?.takeIf { ui.mode == FolderMode.KEEP_FOLDER && ui.hasFolders }
+    val recreated = plan?.files?.firstOrNull()?.path?.firstOrNull()?.takeIf { ui.mode == FolderMode.KEEP_FOLDER && ui.hasFolders }
+    val root = ui.drivePath.firstOrNull()?.name.orEmpty()
+    val year = yearFolderMismatch(root, ui.interventionYear)?.let { it to Tone.WARNING }
+        ?: otherYearNote(root, ui.interventionYear, LocalDate.now().year)?.let { it to Tone.INFO }
+    var showAll by rememberSaveable(here) { mutableStateOf(false) }
+    val all = ui.sortedDriveFolders
+    // Les plus probables sont en tête : la suite ne doit pas enterrer le réglage du réseau.
+    val shown = if (showAll || all.size <= FIRST_FOLDERS + 1) all else all.take(FIRST_FOLDERS)
     ScreenFrame(
-        "Où l'envoyer ?",
+        if (plan != null) "Où l'envoyer ?" else "Dossiers du Drive",
         onBack = { SendModel.back(context) },
         action = {
+            if (plan == null) {
+                Detail("Vous êtes dans « $here ».", EsamColors.text)
+                MainAction("Terminer", free, ui.busy, SendModel::close)
+                return@ScreenFrame
+            }
             Detail(
-                if (recreated != null) "« $recreated » sera créé dans « $here », ou complété s'il existe déjà."
-                else "${files(plan.files.size)} directement dans « $here ».",
+                (if (recreated != null) "« $recreated » sera créé dans « $here », ou complété s'il existe déjà."
+                else "${files(plan.files.size)} directement dans « $here ».") +
+                    // Le réglage est sous la liste des dossiers : le choix en cours se lit ici.
+                    if (mobile) " Wi-Fi et données mobiles." else " Wi-Fi seulement.",
                 EsamColors.text,
             )
             MainAction("Envoyer ici, ${formatBytes(plan.bytes)}", free, ui.busy) { SendModel.launch(context, mobile) }
@@ -74,22 +96,28 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
     ) {
         ListBody {
             ui.error?.let { item { Notice(it) } }
-            item {
-                SwitchLine(
-                    "Utiliser aussi les données mobiles",
-                    if (mobile) "Jusqu'à ${formatBytes(plan.bytes)} sur votre forfait, un peu plus en cas de coupure." else "Sinon, l'envoi attend le Wi-Fi.",
-                    mobile, onChange = onMobile,
-                )
-            }
+            if (plan != null) year?.let { (text, tone) -> item(key = "annee") { Notice(text, tone) } }
             item { Text((listOf("Google Drive") + ui.drivePath.map { it.name }).joinToString(" / "), style = MaterialTheme.typography.titleLarge) }
             if (ui.drivePath.size == 1) {
                 item { FolderLine(R.drawable.ic_create_folder, "Nouvelle intervention", free) { onCreate(Creation.INTERVENTION) } }
             }
             item { FolderLine(R.drawable.ic_create_folder, "Nouveau dossier", free) { onCreate(Creation.FOLDER) } }
-            items(ui.sortedDriveFolders, key = { it.id }) { folder: DriveItem ->
+            items(shown, key = { it.id }) { folder: DriveItem ->
                 FolderLine(R.drawable.ic_folder, folder.name, free) { SendModel.openDriveFolder(context, folder) }
             }
+            if (shown.size < all.size) {
+                item(key = "suite") { FoldLine("Voir les ${all.size - shown.size} autres dossiers", false) { showAll = true } }
+            }
             item { Detail("Seuls les dossiers créés par l'appli apparaissent ici.") }
+            if (plan != null) {
+                item(key = "reseau") {
+                    SwitchLine(
+                        "Utiliser aussi les données mobiles",
+                        if (mobile) "Jusqu'à ${formatBytes(plan.bytes)} sur votre forfait, un peu plus en cas de coupure." else "Sinon, l'envoi attend le Wi-Fi.",
+                        mobile, onChange = onMobile,
+                    )
+                }
+            }
         }
     }
 }
