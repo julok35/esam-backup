@@ -97,7 +97,7 @@ class AppSmokeTest {
 
     @Test
     fun `sauvegarde en cours relue a l'identique`() {
-        val running = Operation(BackupTarget("2026", "2026-10-18 Dolly", "Drone"), "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false)
+        val running = Operation(BackupTarget("2026", "2026-10-18 Dolly", "Drone"), "2026-10-18T10:00:00.000Z", "carte-1", send = true)
         val done = running.copy(cardId = "carte-1", safety = CardSafety(true, 84, 2, 82, 82, 0), batchAtMs = 3, hashes = setOf("a", "b"))
         val early = running.copy(order = CopyOrder(true, setOf(MediaType.VIDEO), setOf(Sensor.THERMAL)), sendWhileCopying = true)
         for (operation in listOf(running, done, early)) assertEquals(operation, Operation.fromJson(operation.toJson()))

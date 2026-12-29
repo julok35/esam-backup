@@ -9,14 +9,11 @@ import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.requireUsableVolumes
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBalance
-import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.ExistingIntervention
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.TargetFinder
 import fr.julok.esamsauvegarde.core.backup.isoInstant
-import fr.julok.esamsauvegarde.core.card.CardStatus
-import fr.julok.esamsauvegarde.core.card.matchCard
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.PlanDecision
@@ -122,6 +119,20 @@ internal sealed interface PluggedCard {
         }
 }
 
+/** Ce qui était branché, et où en étaient sauvegarde et envoi, à la dernière lecture de la carte. */
+internal data class Watched(val card: Any?, val ssd: Any?, val operation: Any?, val arrived: Int, val atMs: Long) {
+    fun sameSupports(now: Watched) = card == now.card && ssd == now.ssd
+
+    /** Rien à relire. Un envoi confirme parfois plusieurs fichiers par seconde : il ne fait pas relire la carte à chaque fois. */
+    fun covers(now: Watched): Boolean =
+        sameSupports(now) && operation == now.operation && now.atMs - atMs in 0..(if (arrived == now.arrived) READ_AGAIN_MS else ARRIVED_AGAIN_MS)
+
+    companion object {
+        const val READ_AGAIN_MS = 60_000L
+        const val ARRIVED_AGAIN_MS = 30_000L
+    }
+}
+
 /** Fichiers pas encore sauvegardés, ou à contrôler. */
 internal val PreparedBackup.toCopy: List<ImportCandidate>
     get() = plan.files.filter { it.decision != PlanDecision.SKIP_QUICK }.map { it.candidate }
@@ -135,7 +146,6 @@ internal object BackupModel {
     private val watching = Mutex()
     private val mutable = MutableStateFlow(BackupUi())
     private const val PAUSE_WAIT_MS = 15_000L
-    private const val WATCH_AGAIN_MS = 60_000L
     private val ready = AtomicReference<PreparedBackup?>(null)
 
     /** Carte et SSD de l'analyse affichée. */
@@ -143,9 +153,11 @@ internal object BackupModel {
 
     val state: StateFlow<BackupUi> = mutable.asStateFlow()
 
-    /** Ce que [watchCard] a lu la dernière fois : supports, puis moment. */
-    private var watched: List<Any?>? = null
-    private var watchedAtMs = 0L
+    /** L'écran a été caché depuis l'analyse : la carte a pu resservir sans que personne ne la voie partir. */
+    @Volatile private var hiddenSinceAnalysis = false
+
+    /** Ce que [watchCard] a lu la dernière fois. */
+    private var watched: Watched? = null
 
     /**
      * Reconnaît la carte branchée et calcule son bilan. À appeler toutes les quelques secondes tant que l'écran est
@@ -169,7 +181,10 @@ internal object BackupModel {
     }
 
     /** Écran caché : ce qui a été lu ne doit pas réapparaître tel quel au retour. */
-    fun stopWatching() = mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
+    fun stopWatching() {
+        hiddenSinceAnalysis = true
+        mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
+    }
 
     private fun hasPriorityWork() = CopyService.isBusy || mutable.value.busy != null
 
@@ -185,9 +200,17 @@ internal object BackupModel {
         val queue = QueueStore.get(context).state.value
         val mine = BackupMemory(context)
         val now = System.currentTimeMillis()
-        val seen = listOf(card, memory.ssd.takeIf { ssd != null }, mine.operation, queue.items.count { it.status.isArrived })
-        if (seen == watched && now - watchedAtMs in 0..WATCH_AGAIN_MS) return
-        if (seen.take(2) != watched?.take(2)) mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
+        val analysis = mutable.value.prepared
+        // Retirée, elle peut resservir et revenir : ce qui a été lu avant ne vaut plus rien.
+        if (card == null) dropAnalysis(analysis)
+        val seen = Watched(
+            card, memory.ssd.takeIf { ssd != null },
+            // Le nombre de copies : le passage à deux se voit aussitôt, chaque fichier envoyé non.
+            mine.operation?.let { listOf(it.startedAt, it.safety?.copies) },
+            queue.items.count { it.status.isArrived }, now,
+        )
+        if (watched?.covers(seen) == true) return
+        if (watched?.sameSupports(seen) != true) mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
         val plugged = try {
             if (ssd != null) mine.settle(context, queue)
             when {
@@ -197,6 +220,7 @@ internal object BackupModel {
                     val read = PreparedBackup.inspect(SdCard(context, card), ssd, now, ::hasPriorityWork)
                     // Une action vient de démarrer : cette lecture ne dit pas tout.
                     if (read.scan.isPartial) return notWatched()
+                    if (analysis != null && analysed?.first == card && !analysis.hasSameFiles(read)) dropAnalysis(analysis)
                     PluggedCard.Known(read.balance, isLast = mine.operation.isAbout(read))
                 }
             }
@@ -209,9 +233,15 @@ internal object BackupModel {
             emptyList()
         }
         watched = seen.takeIf { plugged !is PluggedCard.Unreadable }
-        watchedAtMs = now
         mutable.update { it.copy(plugged = plugged, cards = cards, operation = mine.operation) }
     }
+
+    /** Sauf si un appui l'utilise déjà : la sauvegarde relira la carte elle-même. */
+    private fun dropAnalysis(analysis: PreparedBackup?) {
+        if (analysis != null) mutable.update { if (it.prepared === analysis && it.busy == null) it.copy(prepared = null, error = SUPPORTS_CHANGED) else it }
+    }
+
+    private fun PreparedBackup.hasSameFiles(other: PreparedBackup) = scan.files.map { it.candidate } == other.scan.files.map { it.candidate }
 
     private fun Operation?.isAbout(card: PreparedBackup): Boolean =
         this != null && (fingerprint == card.fingerprint.id || cardId != null && cardId == card.known?.id)
@@ -250,6 +280,7 @@ internal object BackupModel {
         val queue = QueueStore.get(context).state.value
         // D'abord ce que Drive a confirmé : rien de déjà arrivé ne doit être proposé à l'envoi.
         BackupMemory(context).settle(context, queue)
+        hiddenSinceAnalysis = false
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
         if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act EMPTY_CARD
         analysed = cardTree to ssdTree
@@ -327,14 +358,12 @@ internal object BackupModel {
         }
         BackupMemory(context).operation = Operation(
             target(ui, ssd), isoInstant(System.currentTimeMillis()), prepared.fingerprint.id, send,
-            // Relu maintenant : une autre sauvegarde a pu changer la fiche depuis l'analyse.
-            olderSafe = matchCard(CardBook(ssd).load().orEmpty(), prepared.fingerprint)?.card?.status == CardStatus.ARCHIVED,
             // Un choix gardé d'une autre carte, et que l'écran n'a pas montré, ne compte pas.
             order = ui.order.limitedTo(prepared.toCopy.map { it.name }),
             sendWhileCopying = send && ui.sendWhileCopying,
         )
         if (source != null) BackupMemory(context).rememberSource(source)
-        ready.set(prepared)
+        ready.set(prepared.takeUnless { hiddenSinceAnalysis })
         launch(context, prepared, allowMobileData)
     }
 

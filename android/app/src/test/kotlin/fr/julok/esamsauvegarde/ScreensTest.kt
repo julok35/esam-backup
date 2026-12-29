@@ -259,7 +259,7 @@ abstract class PluggedScreens {
         // Sur la carte simulée comme dans le bilan : tout, ou un fichier manquant.
         val cardId = if (safety == null) null else recordCard(if (safety.complete) Int.MAX_VALUE else 2, onDrive = safety.copies == 2)
         BackupMemory(context).operation = Operation(
-            target, "2026-10-18T10:00:00.000Z", inspect("1234-ABCD").fingerprint.id, send = true, olderSafe = false,
+            target, "2026-10-18T10:00:00.000Z", inspect("1234-ABCD").fingerprint.id, send = true,
             cardId = cardId, safety = safety, batchAtMs = 1,
         )
         if (outcome != null) checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte")).finish(outcome, message)
@@ -383,7 +383,7 @@ class ScreensTest : PluggedScreens() {
         connectDrive()
         val target = BackupTarget("2026", "2026-10-18 Dolly et Max - Mont Granier", "Drone M30T")
         BackupMemory(context).operation =
-            Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false, sendWhileCopying = true)
+            Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, sendWhileCopying = true)
         refresh()
         val copy = checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte"))
         val send = checkNotNull(RunHub.start(context, RunKind.QUEUE, "File d'envoi", alongside = true))
@@ -598,7 +598,7 @@ class HardScreensTest : PluggedScreens() {
 
     @Test
     fun `courbe de vitesse et arret confirme`() {
-        BackupMemory(context).operation = Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false)
+        BackupMemory(context).operation = Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true)
         refresh()
         val run = checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte"))
         try {
