@@ -109,6 +109,10 @@ class BackupReport(
     /** Fichier en cours quand un support s'est débranché : chemin sur la carte. */
     val interruptedOn: String? = null,
 ) {
+    /** Empreintes de cette carte déjà confirmées par Drive. Null : pas de fiche, ou fiche d'une version plus ancienne. */
+    var onDrive: Set<String>? = null
+        internal set
+
     /** Tout ce qui est en sécurité sur le SSD. */
     val saved: List<IndexEntry> get() = copied + alreadySaved
     val incompleteFlights: List<String> get() = Flights.incomplete(
@@ -219,6 +223,10 @@ class BackupRunner(
         val present = (copied + alreadySaved).map { it.entry }
         if (present.isNotEmpty()) listener.onSaved(order.sort(present, { it.name }, { it.mtime }))
         // Tout le volume de l'opération, pour un pourcentage qui ne repart pas de zéro à la reprise.
+        record = record?.let { card ->
+            // Fiche d'une version plus ancienne : « archivée » voulait dire que tous ses fichiers étaient aussi dans Drive.
+            if (card.onDrive == null && card.status == CardStatus.ARCHIVED) card.copy(onDrive = present.mapTo(LinkedHashSet()) { it.sha256 }) else card
+        }
         val before = copied.sumOf { it.entry.size }
         bytesTotal = before + bytesLeft
         bytesCopied = before
@@ -296,10 +304,11 @@ class BackupRunner(
 
     /**
      * De nouveaux fichiers rejoignent le SSD : la carte n'a plus deux copies de tout. Noté dès maintenant, car
-     * une sauvegarde interrompue ne mettrait plus sa fiche à jour. Un échec est retenté au fichier suivant.
+     * une sauvegarde interrompue ne mettrait plus sa fiche à jour, et la fin d'un envoi précédent l'archiverait à
+     * tort. Un échec est retenté au fichier suivant.
      */
     private fun noteNewContent() {
-        val card = record?.takeIf { it.status != CardStatus.SAVED } ?: return
+        val card = record?.takeIf { it.status != CardStatus.SAVED || !it.pendingNewContent } ?: return
         try {
             val noted = transitionCard(card, CardAction.NewContentSeen(isoInstant(now())))
             CardBook(ssd).save(noted)
@@ -475,6 +484,7 @@ class BackupRunner(
             interruptedOn = current?.takeIf { status == BackupStatus.CARD_LOST || status == BackupStatus.SSD_LOST },
         )
         if (report.status == BackupStatus.COMPLETE) rememberCard(prepared, startMs)
+        report.onDrive = record?.onDrive
         listener.log(
             "backup_end",
             mapOf(
@@ -529,7 +539,7 @@ class BackupRunner(
         val card = record?.copy(fingerprint = prepared.fingerprint) ?: createCardRecord(prepared.fingerprint, at)
         val done = transitionCard(card.copy(label = target.source), CardAction.ImportDone(at, copied.size))
         val stats = ImportStats(at, copied.size, copied.sumOf { it.entry.size }, now() - startMs, prepared.scan.unreadable.size)
-        CardBook(ssd).save(recordImportStats(done, stats))
+        CardBook(ssd).save(recordImportStats(done, stats).copy(contents = (copied + alreadySaved).mapTo(LinkedHashSet()) { it.entry.sha256 }))
     } catch (e: StorageException) {
         listener.log("backup_card_failed", mapOf("problem" to e.problem.name))
     }

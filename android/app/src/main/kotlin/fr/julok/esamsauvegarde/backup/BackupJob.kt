@@ -154,7 +154,11 @@ internal class BackupJob(
         val (here, elsewhere) = report.saved.partition(feeder::isHere)
         var safety = CardSafety(
             complete = report.status == BackupStatus.COMPLETE, saved = report.saved.size,
-            older = if (operation.olderSafe) 0 else elsewhere.distinctBy { it.sha256 }.size,
+            // La fiche dit fichier par fichier ce que Drive a confirmé.
+            older = report.onDrive.let { sure ->
+                val hashes = elsewhere.mapTo(HashSet()) { it.sha256 }
+                if (sure != null) hashes.count { it !in sure } else if (operation.olderSafe) 0 else hashes.size
+            },
         )
         var problem: String? = null
         var hashes = emptySet<String>()
@@ -175,6 +179,10 @@ internal class BackupJob(
             memory.operation = operation.copy(
                 cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes,
             )
+            memory.operation?.let { done ->
+                val batchAtMs = done.batchAtMs
+                if (batchAtMs != null && done.cardId != null && hashes.isNotEmpty()) memory.follow(Delivery(done.cardId, batchAtMs, hashes))
+            }
             // Tout est peut-être déjà arrivé pendant la copie : aucun envoi ne viendrait alors compléter le bilan.
             if (feeder.allSent && memory.conclude(context, QueueStore.get(context).state.value) != null) {
                 safety = memory.operation?.safety ?: safety

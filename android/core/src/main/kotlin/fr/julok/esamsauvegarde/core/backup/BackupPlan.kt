@@ -105,15 +105,26 @@ class PreparedBackup(
     /** Même carte, avec le SSD tel qu'il est maintenant : il a pu changer depuis l'analyse. N'écrit rien. */
     fun against(ssd: BackupStore): PreparedBackup = build(scan, fingerprint, IndexStore(ssd).peek(), ssd, warning, readAtMs)
 
+    /** Bilan de cette carte, telle qu'elle vient d'être lue. */
+    val balance: CardBalance by lazy { CardBalance.of(this) }
+
     companion object {
         private const val FRESH_MS = 120_000L
+
+        /** Pour reconnaître la carte branchée et donner son bilan : n'écrit rien, même si l'index est abîmé. */
+        fun inspect(card: CardSource, ssd: BackupStore, nowMs: Long, stop: () -> Boolean = { false }): PreparedBackup {
+            val scan = CardScan.of(card, stop)
+            return build(scan, fingerprint(card, scan), IndexStore(ssd).peek(), ssd, null, nowMs)
+        }
 
         fun prepare(card: CardSource, ssd: BackupStore, nowMs: Long, stop: () -> Boolean = { false }): PreparedBackup {
             val scan = CardScan.of(card, stop)
             val loaded = IndexStore(ssd).load(nowMs)
-            val fingerprint = cardFingerprint(card.label, scan.files.map { CardFile(it.candidate.name, it.candidate.size, it.candidate.mtime) })
-            return build(scan, fingerprint, loaded.index, ssd, loaded.warning, nowMs)
+            return build(scan, fingerprint(card, scan), loaded.index, ssd, loaded.warning, nowMs)
         }
+
+        private fun fingerprint(card: CardSource, scan: CardScan) =
+            cardFingerprint(card.label, scan.files.map { CardFile(it.candidate.name, it.candidate.size, it.candidate.mtime) })
 
         private fun build(
             scan: CardScan, fingerprint: CardFingerprint, stored: MediaIndex, ssd: BackupStore, warning: String?, readAtMs: Long,

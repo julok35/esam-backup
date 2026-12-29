@@ -3,11 +3,16 @@ package fr.julok.esamsauvegarde
 
 import android.content.Context
 import android.content.Intent
+import android.os.Environment
+import android.os.Process
+import android.os.storage.StorageManager
 import fr.julok.esamsauvegarde.backup.BackupJob
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.BackupModel
+import fr.julok.esamsauvegarde.backup.Delivery
 import fr.julok.esamsauvegarde.backup.Leftover
 import fr.julok.esamsauvegarde.backup.Operation
+import fr.julok.esamsauvegarde.backup.PluggedCard
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
@@ -17,29 +22,37 @@ import fr.julok.esamsauvegarde.core.backup.BackupReport
 import fr.julok.esamsauvegarde.core.backup.BackupRunner
 import fr.julok.esamsauvegarde.core.backup.BackupStatus
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.backup.CardSource
+import fr.julok.esamsauvegarde.core.backup.CardState
+import fr.julok.esamsauvegarde.core.backup.IndexStore
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.isoInstant
+import fr.julok.esamsauvegarde.core.card.createCardRecord
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
+import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.index.INDEX_FILE_NAME
+import fr.julok.esamsauvegarde.core.index.IndexEntry
+import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueBatch
 import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.SourcePart
-import fr.julok.esamsauvegarde.core.drive.UploadState
-import fr.julok.esamsauvegarde.core.storage.ReadableFile
 import fr.julok.esamsauvegarde.core.storage.ReadChannel
+import fr.julok.esamsauvegarde.core.storage.ReadableFile
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.VerificationChannel
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunSession
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,8 +64,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.StorageVolumeBuilder
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [ShadowFileCalls::class])
@@ -310,20 +325,169 @@ class EngineSafetyTest {
         assertFalse(CopyService.isBusy)
     }
 
+    private fun proof(cardId: String, batchAtMs: Long, vararg hashes: String) = Delivery(cardId, batchAtMs, hashes.toSet())
+
+    private fun arrived(batchAtMs: Long, vararg hashes: String) = QueueSnapshot(
+        batches = listOf(QueueBatch(batchAtMs, "x", batchAtMs)),
+        items = hashes.mapIndexed { i, sha -> item(i.toLong(), sha, ItemStatus.SENT, batchAtMs) },
+    )
+
+    private fun item(id: Long, sha: String, status: ItemStatus, batchId: Long = 1) = QueueItem(
+        id = id, batchId = batchId, folderId = 1, name = "$id.MP4", location = "", parts = listOf(SourcePart("content://$id", 1)), size = 1,
+        upload = UploadState(
+            runId = "", sourceUri = "content://$id", name = "$id.MP4", mimeType = "video/mp4", parentId = "", startedAtMs = 0, size = 1,
+            lastModified = null, sha256 = sha,
+        ),
+        status = status,
+    )
+
+    /** Ce que fait la fin d'une sauvegarde dont la relecture est prouvée, impossible sur Android simulé. */
+    private fun recordAsSaved(root: File): String {
+        val ssd = SsdStore(context, FakeDocuments.tree(SSD))
+        val entries = root.walk().filter { it.isFile }.map { file ->
+            val sha = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+            val path = "01 - Secours/2026/essai/${root.name}/${file.name}"
+            File(disk, "ESAM/$path").apply { parentFile?.mkdirs() }.writeBytes(file.readBytes())
+            IndexEntry(sha, file.length(), file.name, file.lastModified(), path, "x", "essai", isoInstant(0), "x")
+        }.toList()
+        IndexStore(ssd).save(MediaIndex(IndexStore(ssd).peek().entries + entries))
+        val tree = FakeDocuments.volumes.entries.single { it.value == root }.key
+        val print = PreparedBackup.inspect(SdCard(context, FakeDocuments.tree(tree)), ssd, 0).fingerprint
+        CardBook(ssd).save(createCardRecord(print, isoInstant(1), root.name).copy(contents = entries.mapTo(HashSet()) { it.sha256 }))
+        return print.id
+    }
+
+    private fun chooseSupports(card: String = CARD) {
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        context.contentResolver.takePersistableUriPermission(FakeDocuments.tree(card), read)
+        context.contentResolver.takePersistableUriPermission(FakeDocuments.tree(SSD), read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        CopyMemory(context).card = FakeDocuments.tree(card)
+        CopyMemory(context).ssd = FakeDocuments.tree(SSD)
+    }
+
+    private fun watch(): PluggedCard {
+        runBlocking { BackupModel.watchCard(context) }
+        return BackupModel.state.value.plugged
+    }
+
+    private fun hashesOf(cardId: String) = CardBook(SsdStore(context, FakeDocuments.tree(SSD))).load()!!.single { it.id == cardId }.contents!!.toTypedArray()
+
+    @Test
+    fun `carte branchee reconnue, le bilan d'une autre carte ne vaut pas pour elle`() {
+        val other = File(temporary.newFolder(), "autre").apply { mkdirs() }
+        File(other, "GOPR0001.MP4").writeBytes(bytes(700, 8))
+        FakeDocuments.volumes[OTHER] = other
+        chooseSupports(OTHER)
+        chooseSupports()
+        assertEquals(CardState.NEVER_SAVED, (watch() as PluggedCard.Known).balance.state)
+        assertEquals("Ne pas formater : carte jamais sauvegardée.", BackupModel.state.value.plugged.advice)
+
+        val cardId = recordAsSaved(sd)
+        val hashes = hashesOf(cardId)
+        BackupMemory(context).follow(proof(cardId, 7, *hashes))
+        BackupMemory(context).operation = Operation(
+            target, isoInstant(0), cardId, send = true, olderSafe = false, cardId = cardId,
+            safety = CardSafety(complete = true, saved = 3, toSend = 3), batchAtMs = 7, hashes = hashes.toSet(),
+        )
+        assertEquals(1, (watch() as PluggedCard.Known).balance.copies)
+        BackupMemory(context).conclude(context, arrived(7, *hashes))
+        val mine = watch() as PluggedCard.Known
+        assertTrue(mine.toString(), mine.isLast && mine.balance.canFormat)
+        assertEquals(2, BackupMemory(context).operation?.safety?.copies)
+
+        // Le bilan dit « deux copies », mais c'est l'autre carte qui est branchée.
+        CopyMemory(context).card = FakeDocuments.tree(OTHER)
+        val unknown = watch() as PluggedCard.Known
+        assertFalse(unknown.toString(), unknown.isLast || unknown.balance.canFormat)
+        assertEquals(CardState.NEVER_SAVED, unknown.balance.state)
+
+        recordAsSaved(other)
+        CopyMemory(context).card = FakeDocuments.tree(CARD)
+        watch()
+        CopyMemory(context).card = FakeDocuments.tree(OTHER)
+        val known = watch() as PluggedCard.Known
+        assertFalse(known.toString(), known.isLast || known.balance.canFormat)
+        assertEquals(1, known.balance.copies)
+        assertEquals(setOf("carte" to 2, "autre" to 1), BackupModel.state.value.cards.map { it.label to it.copies }.toSet())
+        assertTrue(BackupModel.state.value.cards.none { it.canFormat })
+
+        FakeDocuments.unplugged += SSD
+        assertEquals(PluggedCard.SsdAbsent, watch())
+        FakeDocuments.unplugged.clear()
+        FakeDocuments.unplugged += OTHER
+        FakeDocuments.unplugged += CARD
+        assertEquals(PluggedCard.Absent, watch())
+        FakeDocuments.unplugged.clear()
+
+        // Un fichier disparaît du SSD : la carte n'a plus ses deux copies.
+        CopyMemory(context).card = FakeDocuments.tree(CARD)
+        assertTrue((watch() as PluggedCard.Known).balance.canFormat)
+        assertTrue(File(disk, "ESAM/01 - Secours/2026/essai/carte/DJI_0002.SRT").delete())
+        FakeDocuments.unplugged += CARD
+        // L'appli passe à l'autre carte autorisée, seule branchée.
+        assertFalse((watch() as PluggedCard.Known).isLast)
+        FakeDocuments.unplugged.clear()
+        CopyMemory(context).card = FakeDocuments.tree(CARD)
+        val lost = (watch() as PluggedCard.Known).balance
+        assertEquals("$lost", 1 to 0, lost.missing to lost.copies)
+        assertEquals(CardState.INCOMPLETE, BackupModel.state.value.cards.single { it.label == "carte" }.state)
+    }
+
+    @Test
+    fun `carte suivante lancee avant la fin de l'envoi, le bilan de la premiere se complete quand meme`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        val hashes = hashesOf(cardId)
+        val memory = BackupMemory(context)
+        memory.follow(proof(cardId, 7, *hashes))
+        // Une autre sauvegarde a commencé : l'opération n'est plus celle de cette carte.
+        memory.operation = Operation(target, isoInstant(0), "carte-autre", send = true, olderSafe = false)
+
+        // SSD débranché à la fin de l'envoi, puis file vidée : la preuve est gardée.
+        FakeDocuments.unplugged += SSD
+        assertEquals(null, memory.conclude(context, arrived(7, *hashes)))
+        FakeDocuments.unplugged.clear()
+        assertEquals(1, memory.deliveries.size)
+        memory.settle(context, QueueSnapshot())
+        assertEquals(emptyList<Delivery>(), memory.deliveries)
+        assertTrue((watch() as PluggedCard.Known).balance.canFormat)
+        // Une copie démarre : ce qui a été lu avant elle ne vaut plus.
+        BackupModel.resume(context)
+        val end = System.currentTimeMillis() + 20_000
+        while (BackupModel.state.value.busy != null && System.currentTimeMillis() < end) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(20)
+        }
+        assertEquals(PluggedCard.Unchecked, BackupModel.state.value.plugged)
+    }
+
+    @Test
+    fun `carte vide branchee, rien a sauvegarder et non pas debranchee`() {
+        sd.deleteRecursively()
+        sd.mkdirs()
+        val volumes = shadowOf(context.getSystemService(StorageManager::class.java))
+        fun mount(state: String) {
+            volumes.resetStorageVolumeList()
+            volumes.addStorageVolume(StorageVolumeBuilder(CARD, sd, "Carte", Process.myUserHandle(), state).setIsRemovable(true).setFsUuid(CARD).build())
+        }
+        chooseSupports()
+        assertEquals(PluggedCard.Absent, watch())
+        for (state in listOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)) {
+            mount(state)
+            val card = watch()
+            assertEquals("$state : $card", CardState.EMPTY, (card as PluggedCard.Known).balance.state)
+            assertEquals("Rien à sauvegarder : cette carte est vide.", card.advice)
+            mount(Environment.MEDIA_UNMOUNTED)
+            assertEquals(PluggedCard.Absent, watch())
+        }
+    }
+
     @Test
     fun `meme contenu envoye deux fois, ne vaut pas deux copies de tout`() {
         val (a, b) = "a".repeat(64) to "b".repeat(64)
         BackupMemory(context).operation = Operation(
             target, isoInstant(0), "carte-1", send = true, olderSafe = false,
             safety = CardSafety(complete = true, saved = 2, toSend = 2), batchAtMs = 5, hashes = setOf(a, b),
-        )
-        fun item(id: Long, sha: String, status: ItemStatus) = QueueItem(
-            id = id, batchId = 1, folderId = 1, name = "$id.MP4", location = "", parts = listOf(SourcePart("content://$id", 1)), size = 1,
-            upload = UploadState(
-                runId = "", sourceUri = "content://$id", name = "$id.MP4", mimeType = "video/mp4", parentId = "", startedAtMs = 0, size = 1,
-                lastModified = null, sha256 = sha,
-            ),
-            status = status,
         )
         val queue = QueueSnapshot(
             batches = listOf(QueueBatch(1, "x", 5)),
@@ -360,5 +524,6 @@ class EngineSafetyTest {
     private companion object {
         const val CARD = "1234-ABCD"
         const val SSD = "SSD1-0001"
+        const val OTHER = "5678-EF00"
     }
 }

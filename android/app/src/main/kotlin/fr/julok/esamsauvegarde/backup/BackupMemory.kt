@@ -7,10 +7,8 @@ import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
+import fr.julok.esamsauvegarde.core.backup.Flights
 import fr.julok.esamsauvegarde.core.backup.isoInstant
-import fr.julok.esamsauvegarde.core.card.CardAction
-import fr.julok.esamsauvegarde.core.card.CardTransitionException
-import fr.julok.esamsauvegarde.core.card.transitionCard
 import fr.julok.esamsauvegarde.core.naming.withRecent
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
@@ -85,6 +83,21 @@ internal data class Operation(
 /** Copie commencée sur un SSD et pas encore terminée : seule celle-là peut être effacée après une coupure. */
 internal data class Leftover(val volume: String, val path: List<String>, val name: String)
 
+/**
+ * Envoi d'une carte, suivi jusqu'à ce que sa fiche dise que tout est dans Drive. Gardé à part de l'[Operation] :
+ * la carte suivante est souvent lancée avant la fin de l'envoi de la précédente.
+ */
+internal data class Delivery(
+    val cardId: String,
+    val batchAtMs: Long,
+    /** Empreintes à envoyer, calculées à la lecture de la carte. */
+    val hashes: Set<String>,
+    /** Celles que Drive a confirmées. */
+    val arrived: Set<String> = emptySet(),
+    /** Celles déjà notées sur la fiche de la carte. */
+    val noted: Int = 0,
+)
+
 /** Stockage privé, écrit tout de suite : l'appli peut être tuée à tout moment. */
 internal class BackupMemory(context: Context) {
     private val store = context.applicationContext.getSharedPreferences("sauvegarde", Context.MODE_PRIVATE)
@@ -125,40 +138,86 @@ internal class BackupMemory(context: Context) {
         store.edit(commit = true) { putStringSet("incompletes", next) }
     }
 
+    /** Envois dont la fiche de carte n'est pas encore à jour. */
+    var deliveries: List<Delivery>
+        get() = try {
+            val list = JSONArray(store.getString("envois_cartes", null) ?: "[]")
+            List(list.length()) { i ->
+                val json = list.getJSONObject(i)
+                fun hashes(key: String) = json.getJSONArray(key).let { h -> List(h.length(), h::getString).toSet() }
+                Delivery(json.getString("cardId"), json.getLong("batchAtMs"), hashes("hashes"), hashes("arrived"), json.getInt("noted"))
+            }
+        } catch (_: JSONException) {
+            emptyList()
+        }
+        private set(value) = store.edit(commit = true) {
+            val list = JSONArray()
+            for (it in value.takeLast(MAX_DELIVERIES)) {
+                list.put(
+                    JSONObject().put("cardId", it.cardId).put("batchAtMs", it.batchAtMs).put("noted", it.noted)
+                        .put("hashes", JSONArray(it.hashes)).put("arrived", JSONArray(it.arrived)),
+                )
+            }
+            putString("envois_cartes", list.toString())
+        }
+
+    /** À suivre jusqu'au bout, même si une autre carte est sauvegardée entre-temps. */
+    fun follow(delivery: Delivery) = synchronized(LOCK) {
+        deliveries = deliveries.filterNot { it.cardId == delivery.cardId && it.batchAtMs == delivery.batchAtMs } + delivery
+    }
+
     /**
-     * Fin de l'envoi : complète le bilan de la carte et retourne la phrase finale, ou null si l'envoi
-     * ne vient pas d'une sauvegarde.
+     * Note sur la fiche de chaque carte ce que Drive a confirmé. Sans le bon SSD, la fiche reste « une copie »
+     * et la preuve est gardée ici, pour la prochaine fois.
+     */
+    fun settle(context: Context, queue: QueueSnapshot) = synchronized(LOCK) {
+        val before = deliveries
+        if (before.isEmpty()) return@synchronized
+        val seen = before.map { delivery ->
+            val batch = queue.batches.firstOrNull { it.createdAtMs == delivery.batchAtMs } ?: return@map delivery
+            delivery.copy(arrived = delivery.arrived + arrivedHashes(queue, batch.id).filter { it in delivery.hashes })
+        }
+        // Avant l'écriture sur le SSD : la file peut être vidée, l'appli tuée ou le SSD retiré.
+        if (seen != before) deliveries = seen
+        val ssd = CopyMemory(context).ssd ?: return@synchronized
+        val at = isoInstant(System.currentTimeMillis())
+        val after = seen.map { delivery ->
+            if (delivery.arrived.size == delivery.noted) return@map delivery
+            val noted = try {
+                CardBook(SsdStore(context, ssd)).confirmOnDrive(delivery.cardId, delivery.arrived, at)
+            } catch (_: StorageException) {
+                false
+            }
+            if (noted) delivery.copy(noted = delivery.arrived.size) else delivery
+        }.filterNot { it.noted == it.hashes.size }
+        if (after != seen) deliveries = after
+    }
+
+    private fun arrivedHashes(queue: QueueSnapshot, batchId: Long): Set<String> =
+        queue.items.filter { it.batchId == batchId && it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+
+    /**
+     * Fin de l'envoi : complète la fiche de chaque carte envoyée, puis le bilan de la dernière, et retourne la
+     * phrase finale, ou null si l'envoi ne vient pas de cette sauvegarde.
      */
     fun conclude(context: Context, queue: QueueSnapshot): String? {
+        settle(context, queue)
         val current = operation ?: return null
         // Bilan déjà donné : la file a servi à autre chose depuis.
         val safety = current.safety?.takeIf { it.toSend > 0 && it.sent < it.toSend } ?: return null
         val batch = queue.batches.firstOrNull { it.createdAtMs == current.batchAtMs } ?: return null
         val items = queue.items.filter { it.batchId == batch.id }
         // Par contenu, et non par envoi : un même fichier envoyé deux fois ne remplace pas celui qui manque.
-        val sent = items.filter { it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }.count { it in current.hashes }
-        val result = safety.copy(sent = sent, sendFailed = items.count { it.status == ItemStatus.FAILED })
+        val sent = arrivedHashes(queue, batch.id).count { it in current.hashes }
+        val failed = items.filter { it.status == ItemStatus.FAILED }
+        val result = safety.copy(sent = sent, sendFailed = failed.size)
         operation = current.copy(safety = result)
-        if (result.copies == 2) markArchived(context, current.cardId)
         BackupModel.refresh(context)
-        return result.message
-    }
-
-    /** Sans SSD branché, la fiche reste « une copie » : le doute profite à la carte. */
-    private fun markArchived(context: Context, cardId: String?) {
-        val ssd = CopyMemory(context).ssd ?: return
-        try {
-            val book = CardBook(SsdStore(context, ssd))
-            val card = book.load()?.firstOrNull { it.id == cardId } ?: return
-            book.save(transitionCard(card, CardAction.MarkArchived(isoInstant(System.currentTimeMillis()), confirmed = true)))
-        } catch (_: StorageException) {
-            return
-        } catch (_: CardTransitionException) {
-            return
-        }
+        return (listOf(result.message) + Flights.incomplete(failed.map { it.name }).map { "$it dans Drive." }).joinToString("\n")
     }
 
     private companion object {
         val LOCK = Any()
+        const val MAX_DELIVERIES = 30
     }
 }

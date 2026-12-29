@@ -39,6 +39,9 @@ import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.core.storage.VerificationChannel
 import java.io.FileOutputStream
 
+/** Une carte au loquet verrouillé est montée en lecture seule : elle est bien là. */
+private val MOUNTED = setOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)
+
 private fun gone(side: StorageSide) = StorageException(side, StorageProblem.DISCONNECTED, "support absent")
 
 private fun openToRead(resolver: ContentResolver, uri: Uri, side: StorageSide): ParcelFileDescriptor =
@@ -68,7 +71,7 @@ private class Root(context: Context, private val tree: Uri, private val side: St
     }
 
     private fun isMounted() = volumes.storageVolumes.any {
-        it.uuid.equals(tree.volumeId(), ignoreCase = true) && it.state == Environment.MEDIA_MOUNTED
+        it.uuid.equals(tree.volumeId(), ignoreCase = true) && it.state in MOUNTED
     }
 }
 
