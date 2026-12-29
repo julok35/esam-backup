@@ -65,6 +65,8 @@ class FakeDrive : AutoCloseable {
     var incompleteSearch = false
     var getFailure: (() -> MockResponse)? = null
 
+    /** Fichiers bien enregistrés, mais que la liste ne montre pas encore. */
+    val notListedYet: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     var renameFailure: (() -> MockResponse)? = null
 
     val url: HttpUrl get() = server.url("/")
@@ -162,7 +164,7 @@ class FakeDrive : AutoCloseable {
 
     private fun children(parent: String, start: Int): MockResponse = page(
         synchronized(folders) { folders.values.filter { it.parent == parent && !it.trashed }.map(::describe) } +
-            synchronized(files) { files.values.filter { it.parent == parent }.map { describe(it) } },
+            synchronized(files) { files.values.filter { it.parent == parent && it.id !in notListedYet }.map { describe(it) } },
         start,
     )
 

@@ -49,6 +49,16 @@ class ParallelLimitTest {
     }
 
     @Test
+    fun `reaccelere une fois le delai demande par Google passe`() {
+        limit.onThrottled()
+        assertEquals(1, limit.value)
+        send(120, 20)
+        assertEquals(2, limit.value)
+        send(10, 40)
+        assertEquals(3, limit.value)
+    }
+
+    @Test
     fun `ne conclut rien quand il reste des places libres`() {
         send(60, 20, saturated = false)
         assertEquals(2, limit.value)

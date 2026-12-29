@@ -558,6 +558,23 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `dossier relance alors que la liste de Drive est en retard, pas de doublon`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        drive.notListedYet += drive.files.keys
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals(1, drive.files.size)
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.ALREADY_THERE), statuses())
+        // Supprimé de Drive depuis : là, il faut bien le renvoyer.
+        drive.files.clear()
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals(1, drive.files.size)
+        assertEquals(ItemStatus.SENT, statuses().last())
+    }
+
+    @Test
     fun `Google demande de ralentir pendant la verification`() {
         drive.getFailure = {
             drive.getFailure = null

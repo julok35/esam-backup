@@ -87,7 +87,21 @@ internal class Destination(private val queue: UploadQueue, private val client: D
 
     private fun contentOf(folderId: Long): Content = contents[folderId] ?: run {
         val folder = find(checkNotNull(queue.folder(folderId)) { "Dossier inconnu" })
-        Content(folder, client.listChildren(folder).toMutableList(), mutableMapOf()).also { contents[folderId] = it }
+        val listed = client.listChildren(folder)
+        Content(folder, (listed + justSent(folderId, folder, listed)).toMutableList(), mutableMapOf()).also { contents[folderId] = it }
+    }
+
+    /**
+     * La liste de Drive a parfois du retard sur un envoi qui vient de finir. Ce que la file dit envoyé et que la
+     * liste ne montre pas est donc demandé un par un ; un fichier supprimé ou déplacé depuis ne compte pas.
+     */
+    private fun justSent(folderId: Long, folder: DriveItem, listed: List<DriveItem>): List<DriveItem> {
+        val known = listed.mapTo(HashSet()) { it.id }
+        return queue.state.value.items
+            .filter { it.folderId == folderId && it.status == ItemStatus.SENT }
+            .mapNotNull { it.upload.fileId }.distinct().filter { it !in known }
+            .mapNotNull { existing(it) }
+            .filter { it.parents.isEmpty() || folder.id in it.parents }
     }
 
     private fun find(folder: QueueFolder): DriveItem {
@@ -107,7 +121,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         return found
     }
 
-    /** Null si le dossier a été supprimé ou mis à la corbeille depuis : il sera recréé. */
+    /** Null si l'élément a été supprimé ou mis à la corbeille depuis. Un dossier sera alors recréé. */
     private fun existing(id: String): DriveItem? = try {
         client.getItem(id).takeUnless { it.trashed }
     } catch (e: DriveException) {
