@@ -38,10 +38,8 @@ import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.formatDuration
 import fr.julok.esamsauvegarde.core.metrics.formatRate
 import fr.julok.esamsauvegarde.core.metrics.formatRemaining
-import fr.julok.esamsauvegarde.core.metrics.overallSpeed
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
-import fr.julok.esamsauvegarde.core.metrics.remainingMs
 import fr.julok.esamsauvegarde.core.metrics.thermalLabel
 import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.run.RunState
@@ -49,18 +47,12 @@ import fr.julok.esamsauvegarde.run.label
 import fr.julok.esamsauvegarde.run.mainPhase
 import fr.julok.esamsauvegarde.run.outcomeGap
 import fr.julok.esamsauvegarde.run.outcomeLabel
+import fr.julok.esamsauvegarde.run.remaining
+import fr.julok.esamsauvegarde.run.withoutFormatPermission
 
 /** Pourcentage de toute l'opération, ou de l'étape quand il n'y a qu'un fichier. */
 private val RunState.percent: Int?
     get() = overall?.let { percentDone(it.bytesDone, it.bytesTotal) } ?: percentDone(bytesDone, bytesTotal)
-
-private val RunState.remaining: Long?
-    get() {
-        if (phase == Phase.WAITING || needsAction) return null
-        val total = overall ?: return remainingMs(bytesDone, bytesTotal, currentSpeed)
-        val counted = if (kind.mainPhase == Phase.COPY) setOf(Phase.COPY, Phase.VERIFY) else setOf(Phase.UPLOAD)
-        return remainingMs(total.bytesDone, total.bytesTotal, overallSpeed(phases, counted))
-    }
 
 /** Ce qui compte pendant un travail : où il en est, combien de temps encore, et s'il faut agir. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -140,7 +132,7 @@ internal fun RunVerdict(state: RunState) {
     Panel {
         Verdict(outcomeLabel(outcome), outcome.tone)
         outcomeGap(outcome)?.let { Body(it) }
-        MessageLines(state.message.lines())
+        MessageLines(withoutFormatPermission(state.message).lines())
     }
 }
 

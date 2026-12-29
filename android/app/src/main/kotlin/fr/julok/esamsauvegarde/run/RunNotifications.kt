@@ -9,6 +9,7 @@ import android.content.Intent
 import fr.julok.esamsauvegarde.core.journal.Redactor
 import fr.julok.esamsauvegarde.MainActivity
 import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.core.metrics.formatRemaining
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
 
@@ -58,7 +59,7 @@ object RunNotifications {
             ?: percentDone(state.bytesDone, state.bytesTotal)
         return builder
             .setContentText(progressText(state))
-            .setSubText(phaseLabel(state.phase))
+            .setSubText(listOfNotNull(phaseLabel(state.phase), state.remaining?.let { "reste ${formatRemaining(it)}" }).joinToString(", "))
             .setProgress(100, percent ?: 0, percent == null)
             .build()
     }
@@ -67,7 +68,7 @@ object RunNotifications {
     fun finished(context: Context, state: RunState) {
         val outcome = state.outcome
         val text = listOfNotNull(state.message.takeIf(String::isNotBlank), outcome?.let(::outcomeGap)).distinct().joinToString("\n")
-            .let(Redactor::text)
+            .let(::withoutFormatPermission).let(Redactor::text)
         val notification = builder(context, FINISHED_CHANNEL)
             .setContentTitle(if (outcome == null) "Action nécessaire" else outcomeLabel(outcome))
             .setContentText(text)

@@ -64,3 +64,13 @@ fun progressText(state: RunState): String = state.overall?.let {
     if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else null,
     formatRate(state.currentSpeed),
 ).joinToString(", ")
+
+/**
+ * Phrase écrite à la fin d'un travail, relue plus tard ou sur l'écran verrouillé. Elle ne dit rien de la carte branchée
+ * à ce moment-là : seul le bilan de l'onglet Carte, carte relue, peut autoriser à formater.
+ */
+fun withoutFormatPermission(text: String): String = text.replace(
+    FORMAT_PERMISSION, "Deux copies vérifiées ce jour-là, SSD et Drive. Rebranchez la carte avant de la formater : elle a pu resservir.",
+)
+
+private val FORMAT_PERMISSION = Regex("Deux copies vérifiées, SSD et Drive : la carte peut être formatée[^.\\n]*\\.?")

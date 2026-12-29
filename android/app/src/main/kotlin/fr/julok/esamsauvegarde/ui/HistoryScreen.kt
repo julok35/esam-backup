@@ -42,6 +42,7 @@ import fr.julok.esamsauvegarde.run.label
 import fr.julok.esamsauvegarde.run.mainPhase
 import fr.julok.esamsauvegarde.run.outcomeGap
 import fr.julok.esamsauvegarde.run.outcomeLabel
+import fr.julok.esamsauvegarde.run.withoutFormatPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,6 +104,8 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
     val outcome = RunOutcome.entries.find { it.name == summary.outcome } ?: RunOutcome.INTERRUPTED
     val tone = if (running) Tone.INFO else outcome.tone
     val stats = kind?.let { summary.phases.find { stats -> stats.phase == it.mainPhase } }
+    // Intervention et appareil, absents des sauvegardes faites par une version plus ancienne.
+    val subject = summary.title.takeIf { kind == RunKind.BACKUP && " / " in it }
     Column(
         Modifier.fillMaxWidth().clip(PanelShape).panel()
             .clickable(role = Role.Button, onClickLabel = if (open) "Cacher le détail" else "Voir le détail", onClick = onToggle).padding(16.dp),
@@ -111,17 +114,18 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Ico(tone.icon, tint = EsamColors.of(tone))
             Column(Modifier.weight(1f)) {
-                Text(kind?.label ?: "Travail", style = MaterialTheme.typography.titleMedium)
+                Text(subject?.substringBefore(" / ") ?: kind?.label ?: "Travail", style = MaterialTheme.typography.titleMedium)
+                if (subject != null) Detail("${kind?.label}, ${subject.substringAfter(" / ")}")
                 Text(if (running) "En cours" else outcomeLabel(outcome), color = EsamColors.of(tone), style = MaterialTheme.typography.bodyLarge)
                 Detail(listOfNotNull(displayDate(summary.startedAt), stats?.let { formatBytes(it.bytes) }).joinToString(", "))
             }
             Ico(R.drawable.ic_expand_more, tint = EsamColors.textSecondary, modifier = Modifier.rotate(if (open) 180f else 0f))
         }
         if (open) {
-            if (summary.title.isNotBlank()) Detail(summary.title)
+            if (subject == null && summary.title.isNotBlank() && summary.title != kind?.label) Detail(summary.title)
             if (!running) {
                 outcomeGap(outcome)?.let { Body(it) }
-                MessageLines(summary.message.lines())
+                MessageLines(withoutFormatPermission(summary.message).lines())
             }
             if (stats != null) Detail("Vitesse moyenne : ${formatRate(stats.averageSpeed)}, maximum : ${formatRate(stats.maxSpeed)}")
             SecondaryAction("Partager le journal", onClick = onShare)
