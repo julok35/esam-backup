@@ -8,6 +8,7 @@ import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.requireUsableVolumes
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CardBalance
 import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.ExistingIntervention
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class BackupUi(
@@ -54,7 +56,37 @@ internal data class BackupUi(
     val order: CopyOrder = CopyOrder(),
     /** Envoyer chaque fichier dès qu'il est vérifié sur le SSD. Gardé d'une carte à l'autre. */
     val sendWhileCopying: Boolean = false,
+    /** Carte branchée en ce moment, reconnue à son contenu. Tenue à jour par [BackupModel.watchCard]. */
+    val plugged: PluggedCard = PluggedCard.Unchecked,
+    /** Toutes les cartes connues du SSD branché, la plus récente d'abord. */
+    val cards: List<CardBalance> = emptyList(),
 )
+
+/** La carte branchée, par rapport aux bilans connus. Seul [Known] peut autoriser à la formater. */
+internal sealed interface PluggedCard {
+    /** Pas encore regardé, ou lecture en cours. */
+    data object Unchecked : PluggedCard
+
+    data object Absent : PluggedCard
+
+    /** Sans le SSD, rien ne dit ce qui est sauvegardé. */
+    data object SsdAbsent : PluggedCard
+
+    /** La carte ou le SSD ne se lit pas. [reason] : phrase à afficher. */
+    data class Unreadable(val reason: String) : PluggedCard
+
+    /** [isLast] : c'est la carte du bilan affiché ([BackupUi.operation]). Sinon, ce bilan ne la concerne pas. */
+    data class Known(val balance: CardBalance, val isLast: Boolean) : PluggedCard
+
+    val advice: String
+        get() = when (this) {
+            Unchecked -> "Ne pas formater : carte pas encore lue."
+            Absent -> "Aucune carte branchée."
+            SsdAbsent -> "Ne pas formater : branchez le SSD pour contrôler cette carte."
+            is Unreadable -> "Ne pas formater : $reason"
+            is Known -> balance.advice
+        }
+}
 
 /** Fichiers pas encore sauvegardés, ou à contrôler. */
 internal val PreparedBackup.toCopy: List<ImportCandidate>
@@ -64,14 +96,81 @@ internal val PreparedBackup.toCopy: List<ImportCandidate>
 internal object BackupModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val turn = Mutex()
+
+    /** À part de [turn] : regarder la carte ne doit jamais faire ignorer un appui. */
+    private val watching = Mutex()
     private val mutable = MutableStateFlow(BackupUi())
     private const val PAUSE_WAIT_MS = 15_000L
+    private const val WATCH_AGAIN_MS = 60_000L
     private val ready = AtomicReference<PreparedBackup?>(null)
 
     /** Carte et SSD de l'analyse affichée. */
     @Volatile private var analysed: Pair<Uri?, Uri?>? = null
 
     val state: StateFlow<BackupUi> = mutable.asStateFlow()
+
+    /** Ce que [watchCard] a lu la dernière fois : supports, puis moment. */
+    private var watched: List<Any?>? = null
+    private var watchedAtMs = 0L
+
+    /**
+     * Reconnaît la carte branchée et calcule son bilan. À appeler toutes les quelques secondes tant que l'écran est
+     * visible : la carte n'est parcourue que si quelque chose a changé, ou si la dernière lecture a vieilli.
+     */
+    suspend fun watchCard(context: Context) = withContext(Dispatchers.IO) {
+        if (!watching.tryLock()) return@withContext
+        try {
+            // Pendant une copie, toute la vitesse du lecteur est pour elle.
+            if (hasPriorityWork()) notWatched() else look(context.applicationContext)
+        } finally {
+            watching.unlock()
+        }
+    }
+
+    private fun hasPriorityWork() = CopyService.isBusy || mutable.value.busy != null
+
+    private fun notWatched() {
+        watched = null
+        mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
+    }
+
+    private fun look(context: Context) {
+        val memory = CopyMemory(context)
+        val card = presentCard(context, memory)
+        val ssd = memory.ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() }
+        val queue = QueueStore.get(context).state.value
+        val mine = BackupMemory(context)
+        val now = System.currentTimeMillis()
+        val seen = listOf(card, memory.ssd.takeIf { ssd != null }, mine.operation, queue.items.count { it.status.isArrived })
+        if (seen == watched && now - watchedAtMs in 0..WATCH_AGAIN_MS) return
+        if (seen.take(2) != watched?.take(2)) mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
+        val plugged = try {
+            if (ssd != null) mine.settle(context, queue)
+            when {
+                card == null -> PluggedCard.Absent
+                ssd == null -> PluggedCard.SsdAbsent
+                else -> {
+                    val read = PreparedBackup.inspect(SdCard(context, card), ssd, now, ::hasPriorityWork)
+                    // Une action vient de démarrer : cette lecture ne dit pas tout.
+                    if (read.scan.isPartial) return notWatched()
+                    PluggedCard.Known(read.balance, isLast = mine.operation.isAbout(read))
+                }
+            }
+        } catch (e: StorageException) {
+            PluggedCard.Unreadable(CopyMessages.problem(e.side, e.problem))
+        }
+        val cards = try {
+            ssd?.let(CardBalance::all).orEmpty()
+        } catch (_: StorageException) {
+            emptyList()
+        }
+        watched = seen.takeIf { plugged !is PluggedCard.Unreadable }
+        watchedAtMs = now
+        mutable.update { it.copy(plugged = plugged, cards = cards, operation = mine.operation) }
+    }
+
+    private fun Operation?.isAbout(card: PreparedBackup): Boolean =
+        this != null && (fingerprint == card.fingerprint.id || cardId != null && cardId == card.known?.id)
 
     fun refresh(context: Context) {
         val memory = BackupMemory(context)
@@ -104,7 +203,7 @@ internal object BackupModel {
         requireUsableVolumes(context.contentResolver, cardTree, ssdTree)?.let { return@act it }
         val ssd = SsdStore(context, ssdTree)
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
-        if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act "Cette carte ne contient aucun fichier."
+        if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act "Rien à sauvegarder : cette carte est vide."
         analysed = cardTree to ssdTree
         val new = prepared.toCopy.ifEmpty { prepared.plan.files.map { it.candidate } }
         val date = mostFrequentCaptureDate(new.map { it.mtime }, System.currentTimeMillis(), ZoneId.systemDefault())
@@ -181,6 +280,8 @@ internal object BackupModel {
                 ?: return "L'envoi en cours tarde à s'arrêter. Réessayez dans un instant."
         }
         val send = BackupMemory(context).operation?.send == true
+        // Lu avant la copie : ne vaut plus rien après elle.
+        mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
         CopyService.startBackup(context)
         mutable.update { it.copy(prepared = null) }
         refresh(context)

@@ -1,16 +1,19 @@
 package fr.julok.esamsauvegarde.core.backup
 
+import fr.julok.esamsauvegarde.core.card.CardAction
 import fr.julok.esamsauvegarde.core.card.CardFile
 import fr.julok.esamsauvegarde.core.card.CardFingerprint
 import fr.julok.esamsauvegarde.core.card.CardRecord
 import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.ImportStats
+import fr.julok.esamsauvegarde.core.card.transitionCard
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -26,28 +29,67 @@ import kotlinx.serialization.json.putJsonObject
 /** Fiches des cartes déjà vues, dans « _systeme » sur le SSD. Rien n'est jamais écrit sur les cartes. */
 class CardBook(private val ssd: BackupStore) {
 
-    /** Null si le fichier existe mais ne se lit pas : il n'est alors pas remplacé. */
+    /**
+     * Null si les fiches existent mais ne se lisent pas : elles ne sont alors pas remplacées. Le second
+     * exemplaire sert si une coupure a abîmé le premier.
+     */
     fun load(): List<CardRecord>? {
-        val text = ssd.readSystem(FILE_NAME) ?: return emptyList()
-        return try {
-            val root = Json.parseToJsonElement(text).jsonObject
-            if (root["version"]?.jsonPrimitive?.int != VERSION) null
-            else root.getValue("cards").jsonArray.map(::read)
-        } catch (_: IllegalArgumentException) {
-            null
-        } catch (_: NoSuchElementException) {
-            null
-        }
+        val texts = listOf(FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem)
+        return if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
     }
 
-    /** Ajoute la fiche, ou remplace celle du même identifiant. */
-    fun save(card: CardRecord) {
-        val cards = load() ?: return
-        val root = buildJsonObject {
+    /** Fiches entières, écrites par une version plus récente : à ne pas remplacer par un ancien exemplaire. */
+    private fun isOtherVersion(text: String) = try {
+        (Json.parseToJsonElement(text) as? JsonObject)?.get("version")?.jsonPrimitive?.int.let { it != null && it != VERSION }
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
+    private fun parse(text: String): List<CardRecord>? = try {
+        val root = Json.parseToJsonElement(text).jsonObject
+        if (root["version"]?.jsonPrimitive?.int != VERSION) null
+        else root.getValue("cards").jsonArray.map(::read)
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: NoSuchElementException) {
+        null
+    }
+
+    /**
+     * Ajoute la fiche, ou remplace celle du même identifiant. Une copie confirmée par Drive entre-temps, par un
+     * envoi qui avance en même temps, est gardée.
+     */
+    fun save(card: CardRecord) = synchronized(LOCK) {
+        val cards = load() ?: return@synchronized
+        val confirmed = cards.firstOrNull { it.id == card.id }?.onDrive
+        write(cards, if (confirmed == null) card else card.copy(onDrive = confirmed + card.onDrive.orEmpty()))
+    }
+
+    /**
+     * Ajoute à la fiche [cardId] des empreintes confirmées par Drive, et l'archive si tout y est. Faux si ce SSD
+     * n'a pas cette fiche.
+     */
+    fun confirmOnDrive(cardId: String, hashes: Set<String>, at: String): Boolean = synchronized(LOCK) {
+        val cards = load() ?: return false
+        val before = cards.firstOrNull { it.id == cardId } ?: return false
+        val card = before.copy(onDrive = before.onDrive.orEmpty() + hashes)
+        val contents = card.contents.orEmpty()
+        val archive = card.status == CardStatus.SAVED && !card.pendingNewContent && contents.isNotEmpty() && card.onDrive.orEmpty().containsAll(contents)
+        val after = if (archive) transitionCard(card, CardAction.MarkArchived(at, confirmed = true)) else card
+        if (after != before) write(cards, after)
+        true
+    }
+
+    private fun write(cards: List<CardRecord>, card: CardRecord) {
+        val text = buildJsonObject {
             put("version", VERSION)
             put("cards", buildJsonArray { (cards.filter { it.id != card.id } + card).forEach { add(write(it)) } })
-        }
-        ssd.writeSystem(FILE_NAME, root.toString())
+        }.toString()
+        // L'exemplaire abîmé d'abord : à tout instant, l'un des deux au moins est entier.
+        val firstIsGood = ssd.readSystem(FILE_NAME)?.let(::parse) != null
+        val copyIsGood = ssd.readSystem(COPY_NAME)?.let(::parse) != null
+        val order = if (firstIsGood && !copyIsGood) listOf(COPY_NAME, FILE_NAME) else listOf(FILE_NAME, COPY_NAME)
+        for (name in order) ssd.writeSystem(name, text)
     }
 
     private fun write(card: CardRecord) = buildJsonObject {
@@ -80,6 +122,12 @@ class CardBook(private val ssd: BackupStore) {
                 )
             }
         }
+        card.contents?.let { putHashes("contents", it) }
+        card.onDrive?.let { putHashes("onDrive", it) }
+    }
+
+    private fun JsonObjectBuilder.putHashes(key: String, hashes: Set<String>) {
+        putJsonArray(key) { hashes.forEach { add(JsonPrimitive(it)) } }
     }
 
     private fun JsonObjectBuilder.putIfKnown(key: String, value: String?) {
@@ -104,17 +152,24 @@ class CardBook(private val ssd: BackupStore) {
             history = card.list("history").map {
                 ImportStats(it.text("at"), it.number("files").toInt(), it.number("bytes"), it.number("durationMs"), it.number("readErrors").toInt())
             },
+            contents = card.hashes("contents"),
+            onDrive = card.hashes("onDrive"),
         )
     }
 
     private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
     private fun JsonObject.number(key: String) = getValue(key).jsonPrimitive.long
     private fun JsonObject.optional(key: String) = get(key)?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+    private fun JsonObject.hashes(key: String) = (get(key) as? JsonArray)?.mapTo(LinkedHashSet()) { it.jsonPrimitive.content }
     private fun JsonObject.list(key: String) = (getValue(key) as? JsonArray).orEmpty().map { it.jsonObject }
 
     private companion object {
         const val FILE_NAME = "cartes.json"
+        const val COPY_NAME = "cartes.copie.json"
         const val VERSION = 1
+
+        /** La fin d'un envoi et la fin d'une copie peuvent écrire une fiche au même moment. */
+        val LOCK = Any()
 
         /** Mêmes mots que l'appli web. */
         val STATUS = mapOf(CardStatus.SAVED to "sauvegardee", CardStatus.ARCHIVED to "archivee", CardStatus.FREE to "libre")

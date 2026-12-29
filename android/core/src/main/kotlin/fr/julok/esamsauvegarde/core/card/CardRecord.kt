@@ -30,6 +30,10 @@ data class CardRecord(
     val archivedConfirmedAt: String? = null,
     /** Sauvegardes de cette carte, de la plus ancienne à la plus récente. */
     val history: List<ImportStats> = emptyList(),
+    /** Empreintes SHA-256 de tous ses fichiers à la dernière sauvegarde complète. Null : fiche d'une version plus ancienne. */
+    val contents: Set<String>? = null,
+    /** Empreintes confirmées par Drive pour les fichiers de cette carte. Null : fiche d'une version plus ancienne. */
+    val onDrive: Set<String>? = null,
 ) : KnownCard
 
 /** Nombre de sauvegardes gardées dans l'historique. */
