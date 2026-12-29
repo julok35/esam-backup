@@ -1,0 +1,89 @@
+# Appli Android, lots 2, 3 et 4 : essais sur le Galaxy S24 Ultra
+
+- **Lot 2, envoyer** : dossiers complets du SSD vers Drive, avec file d'attente.
+- **Lot 3, sauvegarder** : carte entière vers le SSD.
+- **Lot 4, enchaîner** : « Sauvegarder et envoyer » en un seul lancement.
+
+**Rien de ce qui suit n'est encore validé sur le téléphone.** Les tests automatiques couvrent la logique
+(débranchements, reprises, doublons, SSD ou Drive plein, index abîmé) avec de faux supports et un faux Drive,
+et l'ouverture des écrans sur un Android simulé. Ils ne disent rien du vrai hub, du vrai SSD, de l'écran
+éteint pendant des heures, ni de Google.
+
+Restent aussi à finir au [lot 1](android-lot-1-essais.md) : B4, B6, B7, A2 (point 2) et A3 à A9.
+
+## Avant de commencer
+
+- [ ] Installer la version `0.4.0-lot4`, signée avec la même clé, par-dessus la précédente.
+- [ ] Utiliser une carte **dont les fichiers sont déjà copiés ailleurs**.
+- [ ] **Ne pas formater la carte sur la foi de l'appli tant que tous ces essais ne sont pas réussis**, même si
+      elle annonce deux copies vérifiées.
+
+Quatre onglets : **Carte** (sauvegarde), **Envoi** (Drive), **Essais** (ceux du lot 1), **Journaux**.
+
+## Lot 3 : onglet Carte
+
+1. Choisir la carte, puis le SSD, comme au lot 1.
+2. **Analyser la carte** : nombre de fichiers, volume, fichiers déjà sauvegardés.
+3. Choisir une intervention proposée, ou en saisir une nouvelle, et le nom de l'appareil.
+4. **Sauvegarder seulement**, puis **Démarrer**, et éteindre l'écran.
+
+| N° | Essai | Réussite si | Résultat et date |
+|---|---|---|---|
+| S1 | Carte entière avec une vidéo de plus de 1 Go, écran éteint | « Réussi et vérifié », tous les fichiers dans `ESAM/01 - Secours/<année>/<intervention>/<appareil>/`, vidéos en un seul fichier | |
+| S2 | Même carte relancée | « Rien de nouveau », en quelques secondes, et carte reconnue par son nom | |
+| S3 | Ajouter une vidéo sur la carte, relancer | Seule la nouvelle vidéo est copiée | |
+| S4 | Débrancher la carte pendant la copie, attendre le son, rebrancher | Reprise **toute seule**, rien de recopié, bilan complet, aucun fichier vide | |
+| S5 (SSD sans données uniques) | Même chose avec le SSD | Idem. Aucun fichier `.esam-partiel` ne reste à la fin | |
+| S6 | **Arrêter**, puis **Reprendre** | La suite est copiée, sans recommencer | |
+| S7 | SSD déjà rempli par l'appli web | Les fichiers déjà présents sont reconnus | |
+| S8 | Choisir la carte à la place du SSD, et l'inverse | Refus, ou question à laquelle répondre **Non** | |
+| S9 | Comparer la carte avant et après, sur un ordinateur | Aucun fichier modifié | |
+| S10 | Comparer les fichiers déjà présents sur le SSD | Aucun changement en dehors du nouveau dossier et de `ESAM/_systeme/` | |
+
+Noter la vitesse moyenne de copie : l'objectif est 80 % de la vitesse de lecture de la carte.
+
+## Lot 2 : onglet Envoi
+
+Commencer dans un dossier de test du Drive. L'appli ne voit que les dossiers qu'elle a créés : une
+intervention créée à la main dans Google Drive n'apparaît pas dans la liste.
+
+1. Se connecter si besoin, puis **Envoyer un dossier ou des fichiers**.
+2. Cocher un dossier complet, **Continuer**, vérifier le nombre et le volume.
+3. **Créer une intervention** ou **Nouveau dossier** (par exemple `Jour3`), puis **Envoyer ici**.
+
+| N° | Essai | Réussite si | Résultat et date |
+|---|---|---|---|
+| E1 | Dossier avec des sous-dossiers | Même arborescence dans Drive, tout « Envoyé et vérifié » | |
+| E2 | Créer une intervention, puis un sous-dossier `Jour3` | Visibles dans Google Drive au bon endroit | |
+| E3 | Envoi d'au moins 40 Go, écran éteint | Terminé sans intervention | |
+| E4 | Mode avion 5 minutes | Reprise seule, sans repartir de zéro | |
+| E5 | Débrancher le SSD en plein fichier, puis le rebrancher | Son et message, puis reprise seule | |
+| E6 | Redémarrer le téléphone pendant l'envoi, le déverrouiller | File intacte. L'envoi repart seul, ou avec **Reprendre** | |
+| E7 | Même dossier relancé dans la même intervention | « Déjà dans Drive », aucun doublon | |
+| E8 | **Mettre en pause**, puis **Reprendre** | Reprise au bon endroit | |
+| E9 | Pourcentage total pendant E1 et E4 | Toujours croissant et cohérent | |
+| E10 | Comparer avec l'appli Google Drive, même lieu, même réseau | Au moins aussi rapide | |
+
+## Lot 4 : tout en un
+
+Onglet **Carte**, **Sauvegarder et envoyer**, puis **Démarrer** et verrouiller le téléphone.
+
+| N° | Essai | Réussite si | Résultat et date |
+|---|---|---|---|
+| T1 | Une carte complète, sans rien toucher ensuite | Son à la fin de la copie (carte retirable, à l'arrêt), puis bilan « N sauvegardés et vérifiés, N envoyés et vérifiés, 0 échec » | |
+| T2 | Lancer sans réseau, puis retrouver le Wi-Fi | La copie se termine, puis l'envoi part seul | |
+| T3 | Fermer l'appli depuis les applis récentes pendant la copie | Copie et envoi continuent, ou **Reprendre** suffit | |
+| T4 | Pendant un gros envoi, sauvegarder une deuxième carte | L'envoi s'arrête, la copie passe d'abord, l'envoi reprend ensuite | |
+| T5 | Retirer un fichier de la file avant la fin | « Ne pas formater » reste affiché | |
+
+Après chaque essai raté : onglet **Journaux**, **Partager**.
+
+## Limites connues
+
+- L'envoi commence une fois **toute** la carte copiée, pas en même temps que la copie : la carte et le SSD
+  partagent le hub. Faire les deux à la fois se décidera d'après les mesures.
+- Un support absent plus de 30 minutes met le travail en attente : il faut alors appuyer sur **Reprendre**.
+- Android limite la copie à 6 heures par jour en arrière-plan.
+- « Deux copies vérifiées » ne compte que les envois lancés par **Sauvegarder et envoyer**. Pour une carte
+  sauvegardée puis envoyée par l'onglet Envoi, relancer **Sauvegarder et envoyer** sur la même intervention :
+  rien n'est recopié ni renvoyé, et le bilan se complète.

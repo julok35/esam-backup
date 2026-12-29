@@ -1,0 +1,182 @@
+package fr.julok.esamsauvegarde.send
+
+import android.content.Context
+import android.database.SQLException
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Update
+import fr.julok.esamsauvegarde.core.drive.UploadState
+import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.QueueBatch
+import fr.julok.esamsauvegarde.core.queue.QueueFolder
+import fr.julok.esamsauvegarde.core.queue.QueueItem
+import fr.julok.esamsauvegarde.core.queue.QueuePersistence
+import fr.julok.esamsauvegarde.core.queue.QueueSettings
+import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
+import fr.julok.esamsauvegarde.core.queue.SourcePart
+import fr.julok.esamsauvegarde.core.queue.UploadQueue
+import java.io.File
+import java.io.IOException
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+@Entity(tableName = "batches")
+data class BatchRow(@PrimaryKey val id: Long, val title: String, val createdAtMs: Long)
+
+@Entity(tableName = "folders")
+data class FolderRow(@PrimaryKey val id: Long, val parentId: Long?, val name: String, val driveId: String?)
+
+@Entity(tableName = "items")
+data class ItemRow(
+    @PrimaryKey val id: Long,
+    val batchId: Long,
+    val folderId: Long,
+    val name: String,
+    val location: String,
+    /** Morceaux du fichier, en JSON. */
+    val parts: String,
+    val size: Long,
+    /** Avancement complet de l'envoi, en JSON. Donne accès à Drive : jamais dans un journal. */
+    val upload: String,
+    val status: String,
+    val attempts: Int,
+    val retryAtMs: Long,
+    val problem: String?,
+    val lastPassDone: Boolean,
+)
+
+@Entity(tableName = "settings")
+data class SettingsRow(
+    @PrimaryKey val id: Int,
+    val allowMobileData: Boolean,
+    val paused: Boolean,
+    val runId: String?,
+    val blockedBy: String?,
+)
+
+@Dao
+abstract class QueueDao {
+    @Query("SELECT * FROM batches ORDER BY id") abstract fun batches(): List<BatchRow>
+    @Query("SELECT * FROM folders ORDER BY id") abstract fun folders(): List<FolderRow>
+    @Query("SELECT * FROM items ORDER BY id") abstract fun items(): List<ItemRow>
+    @Query("SELECT * FROM settings LIMIT 1") abstract fun settings(): SettingsRow?
+
+    @Insert abstract fun insertBatch(row: BatchRow)
+    @Insert abstract fun insertFolders(rows: List<FolderRow>)
+    @Insert abstract fun insertItems(rows: List<ItemRow>)
+    @Update abstract fun updateItems(rows: List<ItemRow>)
+    @Update abstract fun updateFolder(row: FolderRow)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract fun saveSettings(row: SettingsRow)
+
+    @Query("DELETE FROM items WHERE id = :id") abstract fun deleteItem(id: Long)
+    @Query("DELETE FROM items") abstract fun deleteItems()
+    @Query("DELETE FROM folders") abstract fun deleteFolders()
+    @Query("DELETE FROM batches") abstract fun deleteBatches()
+    @Query("DELETE FROM settings") abstract fun deleteSettings()
+
+    @Transaction
+    open fun add(batch: BatchRow, folders: List<FolderRow>, items: List<ItemRow>) {
+        insertBatch(batch)
+        insertFolders(folders)
+        insertItems(items)
+    }
+
+    @Transaction
+    open fun remove(ids: Set<Long>) = ids.forEach(::deleteItem)
+
+    @Transaction
+    open fun clear() {
+        deleteItems()
+        deleteFolders()
+        deleteBatches()
+        deleteSettings()
+    }
+}
+
+@Database(
+    entities = [BatchRow::class, FolderRow::class, ItemRow::class, SettingsRow::class], version = 1, exportSchema = false,
+)
+abstract class QueueDatabase : RoomDatabase() {
+    abstract fun queue(): QueueDao
+}
+
+/** File d'envoi en base, dans le stockage privé et hors de toute sauvegarde d'Android. */
+private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
+    override fun load(): QueueSnapshot {
+        val batches = dao.batches().map { QueueBatch(it.id, it.title, it.createdAtMs) }
+        val folders = dao.folders().map { QueueFolder(it.id, it.parentId, it.name, it.driveId) }
+        val settings = dao.settings()?.let { QueueSettings(it.allowMobileData, it.paused, it.runId, it.blockedBy) }
+        return QueueSnapshot(batches, folders, dao.items().mapNotNull { it.toItem() }, settings ?: QueueSettings())
+    }
+
+    override fun add(batch: QueueBatch, folders: List<QueueFolder>, items: List<QueueItem>) = saving {
+        dao.add(BatchRow(batch.id, batch.title, batch.createdAtMs), folders.map { it.toRow() }, items.map { it.toRow() })
+    }
+
+    override fun save(items: List<QueueItem>) = saving { dao.updateItems(items.map { it.toRow() }) }
+    override fun save(folder: QueueFolder) = saving { dao.updateFolder(folder.toRow()) }
+    override fun save(settings: QueueSettings) = saving {
+        dao.saveSettings(SettingsRow(0, settings.allowMobileData, settings.paused, settings.runId, settings.blockedBy))
+    }
+
+    override fun remove(itemIds: Set<Long>) = saving { dao.remove(itemIds) }
+    override fun clear() = saving { dao.clear() }
+
+    private fun saving(action: () -> Unit) = try {
+        action()
+    } catch (e: SQLException) {
+        throw IOException("File non enregistrée", e)
+    }
+
+    private fun QueueFolder.toRow() = FolderRow(id, parentId, name, driveId)
+
+    private fun QueueItem.toRow() = ItemRow(
+        id, batchId, folderId, name, location,
+        JSONArray().apply { parts.forEach { put(JSONObject().put("uri", it.uri).put("size", it.size)) } }.toString(),
+        size, upload.toJson(), status.name, attempts, retryAtMs, problem, lastPassDone,
+    )
+
+    /** Null si la ligne est illisible : les autres restent utilisables. */
+    private fun ItemRow.toItem(): QueueItem? {
+        val parts = try {
+            val list = JSONArray(parts)
+            List(list.length()) { list.getJSONObject(it).let { part -> SourcePart(part.getString("uri"), part.getLong("size")) } }
+        } catch (_: JSONException) {
+            return null
+        }
+        return QueueItem(
+            id, batchId, folderId, name, location, parts.ifEmpty { return null }, size,
+            UploadState.fromJson(upload) ?: return null,
+            ItemStatus.entries.firstOrNull { it.name == status } ?: return null,
+            attempts, retryAtMs, problem, lastPassDone,
+        )
+    }
+}
+
+internal fun openPersistence(context: Context, file: File): QueuePersistence =
+    RoomPersistence(Room.databaseBuilder(context, QueueDatabase::class.java, file.absolutePath).build().queue())
+
+/** La file, une seule pour toute l'appli. */
+internal object QueueStore {
+    @Volatile private var instance: UploadQueue? = null
+
+    /** File déjà ouverte, sans attendre. */
+    val opened: UploadQueue? get() = instance
+
+    /** Ouvre la base : hors du fil de l'écran. */
+    fun get(context: Context): UploadQueue = instance ?: synchronized(this) {
+        instance ?: run {
+            val app = context.applicationContext
+            UploadQueue(openPersistence(app, File(app.noBackupFilesDir, "envoi.db"))).also { instance = it }
+        }
+    }
+}

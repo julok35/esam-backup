@@ -1,0 +1,51 @@
+package fr.julok.esamsauvegarde.run
+
+import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.metrics.formatRate
+import fr.julok.esamsauvegarde.core.metrics.percentDone
+
+/*
+ * Textes communs à l'écran, aux notifications et à la liste des journaux.
+ * Le mot « réussi » n'existe que pour RunOutcome.VERIFIED.
+ */
+
+/** Phase qui compte pour comparer deux essais. */
+val RunKind.mainPhase: Phase get() = if (this == RunKind.COPY || this == RunKind.BACKUP) Phase.COPY else Phase.UPLOAD
+
+val RunKind.label: String
+    get() = when (this) {
+        RunKind.COPY -> "Essai B : SSD"
+        RunKind.UPLOAD -> "Essai A : Drive"
+        RunKind.QUEUE -> "Envoi vers Drive"
+        RunKind.BACKUP -> "Sauvegarde de la carte"
+    }
+
+/** Essai du lot 1, par opposition à l'usage normal de l'appli. */
+val RunKind.isEssay: Boolean get() = this == RunKind.COPY || this == RunKind.UPLOAD
+
+fun outcomeLabel(outcome: RunOutcome): String = when (outcome) {
+    RunOutcome.VERIFIED -> "Réussi et vérifié"
+    RunOutcome.MATCH_UNPROVEN -> "Copie identique, preuve incomplète"
+    RunOutcome.SENT_UNVERIFIED -> "Transfert terminé, non vérifié"
+    RunOutcome.PARTIAL -> "Terminé avec des échecs"
+    RunOutcome.INTERRUPTED -> "Interrompu"
+    RunOutcome.CANCELLED -> "Arrêté"
+    RunOutcome.FAILED -> "Échec"
+}
+
+/** Ce qui manque pour parler de réussite, ou null si l'issue se suffit à elle-même. */
+fun outcomeGap(outcome: RunOutcome): String? = when (outcome) {
+    RunOutcome.MATCH_UNPROVEN ->
+        "Il manque la preuve que la relecture vient bien du SSD, et non de la mémoire du téléphone."
+    RunOutcome.SENT_UNVERIFIED ->
+        "Il manque la vérification : l'empreinte du fichier arrivé n'a pas été comparée à celle de l'original."
+    else -> null
+}
+
+/** « 42 %, 2,1 Go sur 5 Go, 85,3 Mo/s ». */
+fun progressText(state: RunState): String = state.overall?.let { "${it.text}, ${formatRate(state.currentSpeed)}" } ?: listOfNotNull(
+    percentDone(state.bytesDone, state.bytesTotal)?.let { "$it %" },
+    if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else null,
+    formatRate(state.currentSpeed),
+).joinToString(", ")

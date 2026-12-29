@@ -1,0 +1,48 @@
+# ESAM Sauvegarde, appli Android
+
+Lots 1 à 4 du [cahier des charges](../CAHIER-DES-CHARGES.md) : essais de faisabilité, envoi vers Drive,
+sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
+[lot 1](../docs/android-lot-1-essais.md), [lots 2 à 4](../docs/android-lots-2-3-4-essais.md).
+
+| Dossier | Contenu |
+|---|---|
+| `core/` | Logique sans Android, testée en JVM : `storage` (contrats), `copy` (copie et relecture), `drive` (client et envoi avec reprise), `metrics` (vitesse), `journal`, `naming`, `index` et `card` (règles de l'appli web, mêmes cas de test), `queue` (file d'envoi), `backup` (carte entière, bilan) |
+| `app/backup` | Sauvegarde : carte et SSD vus à travers Android, déroulement, écran |
+| `app/send` | Envoi : file en base (Room), transfert lancé par l'utilisateur, écrans |
+| `app/copy` | Essai B, et service `dataSync` de toutes les copies : accès à la carte (lecture seule) et au SSD (ajout seulement) |
+| `app/drive` | Essai A : autorisation Google, transfert lancé par l'utilisateur |
+| `app/run`, `app/ui` | Essai en cours, notifications, état du téléphone, écrans |
+
+Les règles de sécurité sont portées par les types de `core/storage/Storage.kt` : la carte n'a aucune
+méthode d'écriture, le SSD ne sait que créer du neuf, seul un fichier tout juste créé peut être abandonné.
+
+## Compiler
+
+Java 21 et le SDK Android (`platforms;android-37.1`, `build-tools;37.0.0`), avec `ANDROID_HOME` défini.
+
+```
+./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+Version signée : `ESAM_KEYSTORE_PROPERTIES=<fichier hors du dépôt> ./gradlew :app:assembleRelease`. Ce fichier
+donne `storeFile`, `storePassword`, `keyAlias` et `keyPassword`. **Jamais de clé ni de mot de passe dans le
+dépôt, qui est public.**
+
+## Choix des lots 2 à 4
+
+- La file d'envoi est dans une base Room, hors de toute sauvegarde d'Android : elle contient les adresses
+  d'envoi données par Google. Room et KSP ne servent qu'à elle.
+- Un seul travail à la fois (`RunHub`) : la copie passe avant l'envoi, qui s'arrête puis reprend.
+- L'envoi enchaîné est confié à Android dès l'appui sur « Démarrer », seul moment où l'appli est visible à coup
+  sûr. Il attend la fin de la copie dans son propre service.
+- Avant chaque copie, son nom provisoire est noté sur le téléphone (`BackupMemory`) : après une coupure, seuls
+  ces fichiers-là peuvent être effacés du SSD.
+- Le format des fiches de cartes (`ESAM/_systeme/cartes.json`) est propre à l'appli Android.
+
+## Choix du lot 1
+
+- L'essai A n'a qu'un transfert à la fois, dont l'état tient dans un petit fichier privé.
+- La copie porte un nom provisoire `.esam-partiel` jusqu'à la fin de la relecture : un fichier coupé net ne
+  peut pas passer pour une vidéo complète.
+- La relecture demande au système de contourner sa mémoire (`O_DIRECT`), et surtout compte les octets venus
+  du support (`/proc/thread-self/io`). Sans cette preuve, l'appli n'annonce pas de réussite.

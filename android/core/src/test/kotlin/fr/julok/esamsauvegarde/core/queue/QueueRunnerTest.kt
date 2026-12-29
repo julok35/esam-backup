@@ -1,0 +1,331 @@
+package fr.julok.esamsauvegarde.core.queue
+
+import fr.julok.esamsauvegarde.core.drive.DriveClient
+import fr.julok.esamsauvegarde.core.drive.FakeDrive
+import fr.julok.esamsauvegarde.core.drive.FakeDrive.Companion.error
+import fr.julok.esamsauvegarde.core.drive.FakeTokens
+import fr.julok.esamsauvegarde.core.drive.MemoryJournal
+import fr.julok.esamsauvegarde.core.drive.MemorySource
+import fr.julok.esamsauvegarde.core.drive.UploadConfig
+import fr.julok.esamsauvegarde.core.drive.UploadSource
+import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.core.storage.StorageProblem
+import fr.julok.esamsauvegarde.core.storage.StorageSide
+import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
+import kotlin.random.Random
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class QueueRunnerTest {
+    private val drive = FakeDrive()
+    private val tokens = FakeTokens(drive)
+    private val journal = MemoryJournal()
+    private val http = DriveClient.newHttpClient()
+    private val persistence = MemoryPersistence()
+    private var queue = UploadQueue(persistence)
+    private val sources = ConcurrentHashMap<String, MemorySource>()
+    @Volatile private var ssdPresent = true
+    private val target = TargetFolder(ROOT, "2026")
+
+    private val support = object : QueueSupport {
+        override fun source(item: QueueItem): UploadSource {
+            val parts = item.parts.map {
+                sources[it.uri] ?: throw StorageException(StorageSide.SOURCE, StorageProblem.DISCONNECTED, "absent")
+            }
+            return parts.singleOrNull() ?: JoinedSource(item.name, parts)
+        }
+
+        override fun isReachable(item: QueueItem) = ssdPresent
+    }
+    private val config = QueueConfig(
+        maxAttempts = 3, retryBaseMs = 1, retryMaxMs = 5, maxOfflineMs = 300, bigFileBytes = 50_000, pollMs = 5,
+        upload = UploadConfig(
+            backoffBaseMs = 1, backoffMaxMs = 5, maxStallMs = 60, checksumWaitMs = 60, checksumPollMs = 5,
+            searchAttempts = 1, searchPauseMs = 1, bufferSize = 16 * 1024, finalAnswerTimeoutMs = 5_000,
+        ),
+    )
+
+    @Before
+    fun prepare() {
+        drive.folders[ROOT] = FakeDrive.Folder(ROOT, "2026", "drive-1")
+    }
+
+    @After
+    fun close() {
+        val written = journal.lines.joinToString("\n")
+        listOf("jeton", "upload_id", "session-", "fichier-", "ssd:", "MP4").forEach {
+            assertFalse("« $it » dans le journal", written.contains(it))
+        }
+        http.dispatcher.executorService.shutdown()
+        drive.close()
+    }
+
+    private fun file(name: String, size: Int, vararg path: String): PlannedFile {
+        val uri = "ssd:" + (path.toList() + name).joinToString("/")
+        sources.getOrPut(uri) { MemorySource(Random(uri.hashCode()).nextBytes(size)) }
+        return PlannedFile(path.toList(), name, listOf(SourcePart(uri, size.toLong())), size.toLong(), 1_000, "video/mp4")
+    }
+
+    private fun add(vararg files: PlannedFile) = queue.add(SendPlan("Dolly", files.toList()), target, 1)
+
+    private fun runner() = QueueRunner(
+        queue, support, tokens, { _, _, _ -> }, journal, config, drive.url,
+    ) { http }
+
+    private fun statuses() = queue.state.value.items.map { it.status }
+
+    /** Contenu de Drive sous forme « dossier/fichier ». */
+    private fun remote(): Set<String> {
+        fun path(id: String): String =
+            if (id == ROOT) "" else drive.folders.getValue(id).let { path(it.parent) + it.name + "/" }
+        return drive.files.values.map { path(it.parent) + it.name }.toSet()
+    }
+
+    @Test
+    fun `arborescence complete envoyee et verifiee, chaque dossier cree une seule fois`() {
+        add(
+            file("A.MP4", 200_000, "Dolly", "Drone"), file("B.JPG", 900, "Dolly", "Drone"),
+            file("C.JPG", 0, "Dolly", "Kevin"), file("D.MP4", 120_000, "Dolly"), file("E.JPG", 10, "Dolly", "Kevin"),
+        )
+        val outcome = runner().run()
+        assertEquals(outcome.message, QueueStatus.FINISHED, outcome.status)
+        assertEquals(
+            setOf("Dolly/Drone/A.MP4", "Dolly/Drone/B.JPG", "Dolly/Kevin/C.JPG", "Dolly/D.MP4", "Dolly/Kevin/E.JPG"),
+            remote(),
+        )
+        assertEquals("racine comprise", 4, drive.folders.size)
+        assertTrue(statuses().all { it == ItemStatus.SENT })
+        val totals = QueueTotals.of(queue.state.value.items)
+        assertEquals(totals.bytes, totals.bytesArrived)
+        assertEquals("100 % - 5 fichiers sur 5 - ${formatBytes(totals.bytes)} sur ${formatBytes(totals.bytes)}", totals.text)
+        assertEquals(queue.state.value, persistence.saved)
+    }
+
+    @Test
+    fun `relancer un dossier deja envoye n'envoie que les nouveaux fichiers`() {
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Dolly"))
+        runner().run()
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Dolly"), file("C.MP4", 7_000, "Dolly"))
+        runner().run()
+        assertEquals(setOf("Dolly/A.MP4", "Dolly/B.MP4", "Dolly/C.MP4"), remote())
+        assertEquals(3, drive.sessions.size)
+        assertEquals(listOf(ItemStatus.ALREADY_THERE, ItemStatus.ALREADY_THERE, ItemStatus.SENT), statuses().drop(2))
+    }
+
+    @Test
+    fun `file oubliee puis meme dossier, les dossiers de Drive sont repris`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        queue.clear()
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 10, "Dolly"))
+        runner().run()
+        assertEquals(2, drive.folders.size)
+        assertEquals(setOf("Dolly/A.MP4", "Dolly/B.MP4"), remote())
+    }
+
+    @Test
+    fun `meme nom et contenu different garde les deux fichiers`() {
+        add(file("A.MP4", 5_000))
+        runner().run()
+        sources.getValue("ssd:A.MP4").content = Random(99).nextBytes(5_000)
+        sources.getValue("ssd:A.MP4").modified = 2_000
+        add(file("A.MP4", 5_000))
+        runner().run()
+        assertEquals(setOf("A.MP4", "A_2.MP4"), remote())
+    }
+
+    @Test
+    fun `liste de Drive en plusieurs pages`() {
+        drive.pageSize = 2
+        val files = (1..7).map { file("P$it.JPG", 100 + it) }.toTypedArray()
+        add(*files)
+        runner().run()
+        add(*files)
+        runner().run()
+        assertEquals(7, drive.files.size)
+    }
+
+    @Test
+    fun `reponse perdue a la creation d'un dossier, pas de doublon`() {
+        drive.losesFolderAnswers = 1
+        add(file("A.MP4", 5_000, "Dolly"))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(2, drive.folders.size)
+        assertEquals(setOf("Dolly/A.MP4"), remote())
+    }
+
+    @Test
+    fun `dossier mis a la corbeille entre deux envois, recree`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        drive.folders.values.single { it.name == "Dolly" }.trashed = true
+        add(file("B.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals(2, drive.folders.values.count { it.name == "Dolly" })
+        val sent = drive.files.values.last()
+        assertFalse(drive.folders.getValue(sent.parent).trashed)
+    }
+
+    @Test
+    fun `dossier d'arrivee a la corbeille, tout s'arrete avec une explication`() {
+        drive.folders.getValue(ROOT).trashed = true
+        add(file("A.MP4", 5_000), file("B.MP4", 5_000))
+        val outcome = runner().run()
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, outcome.message.contains("corbeille"))
+        assertTrue(statuses().all { it == ItemStatus.PENDING })
+    }
+
+    @Test
+    fun `un fichier absent du SSD ne bloque pas les suivants`() {
+        add(file("A.MP4", 5_000), file("B.MP4", 5_000), file("C.MP4", 5_000))
+        sources.remove("ssd:B.MP4")
+        val outcome = runner().run()
+        assertEquals(QueueStatus.FINISHED, outcome.status)
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.FAILED, ItemStatus.SENT), statuses())
+        assertEquals("Fichier introuvable sur le SSD.", queue.state.value.items[1].problem)
+        assertEquals(1, QueueTotals.of(queue.state.value.items).filesFailed)
+        // Le fichier revient : un appui suffit.
+        file("B.MP4", 5_000)
+        queue.retry()
+        runner().run()
+        assertTrue(statuses().all { it == ItemStatus.SENT })
+        assertEquals(3, drive.files.size)
+    }
+
+    @Test
+    fun `refus passager de Google repris au dernier passage`() {
+        val lastPass = { synchronized(journal.lines) { journal.lines.any { it.startsWith("queue_last_pass") } } }
+        drive.getFailure = {
+            if (lastPass()) drive.getFailure = null
+            error(503, "backendError")
+        }
+        add(file("A.MP4", 5_000))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(1, drive.files.size)
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    @Test
+    fun `essais epuises, un dernier passage puis l'echec est annonce`() {
+        drive.describe = { """{"id":"${it.id}","name":"${it.name}","mimeType":"video/mp4","size":"${it.content.size}"}""" }
+        add(file("A.MP4", 5_000))
+        val outcome = runner().run()
+        assertEquals(QueueStatus.FINISHED, outcome.status)
+        assertTrue(outcome.message, outcome.message.contains("1 en échec"))
+        val item = queue.state.value.items.single()
+        assertEquals(ItemStatus.FAILED, item.status)
+        assertTrue(item.lastPassDone)
+        assertEquals("Un seul envoi, revérifié ensuite", 1, drive.files.size)
+    }
+
+    @Test
+    fun `SSD debranche, la file s'arrete et reprend sans rien renvoyer de termine`() {
+        add(file("A.MP4", 5_000), file("B.MP4", 400_000))
+        sources.getValue("ssd:B.MP4").apply {
+            unplugAt = 200_000
+            beforeUnplug = { ssdPresent = false }
+        }
+        val outcome = runner().run()
+        assertEquals(QueueStatus.SSD_LOST, outcome.status)
+        assertFalse(ItemStatus.FAILED in statuses())
+        ssdPresent = true
+        sources.getValue("ssd:B.MP4").apply {
+            unplugAt = null
+            unplugged = false
+        }
+        // L'appli a été fermée entre-temps : tout vient de l'enregistrement.
+        queue = UploadQueue(MemoryPersistence(persistence.saved))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(2, drive.files.size)
+        assertArrayEquals(sources.getValue("ssd:B.MP4").content, drive.files.values.single { it.name == "B.MP4" }.content)
+    }
+
+    @Test
+    fun `Drive plein, la file s'arrete au lieu d'insister`() {
+        repeat(9) { drive.onOpen += { error(403, "storageQuotaExceeded") } }
+        add(file("A.MP4", 5_000), file("B.MP4", 5_000), file("C.MP4", 5_000))
+        val outcome = runner().run()
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, outcome.message.startsWith("Drive plein"))
+        assertTrue(statuses().all { it == ItemStatus.PENDING })
+        drive.onOpen.clear()
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+    }
+
+    @Test
+    fun `sans reseau, aucun fichier n'est declare en echec`() {
+        add(file("A.MP4", 5_000))
+        val url = drive.url
+        drive.close()
+        val outcome = QueueRunner(queue, support, tokens, { _, _, _ -> }, journal, config, url) { http }.run()
+        assertEquals(QueueStatus.OFFLINE, outcome.status)
+        assertEquals(0, queue.state.value.items.single().attempts)
+        assertEquals(ItemStatus.PENDING, statuses().single())
+    }
+
+    @Test
+    fun `arret demande puis reprise au dernier octet confirme`() {
+        add(file("A.MP4", 400_000))
+        val runner = runner()
+        drive.onData += { session, body ->
+            session.received.write(body, 0, 150_000)
+            thread { runner.stop() }
+            Thread.sleep(50)
+            drive.status(session)
+        }
+        assertEquals(QueueStatus.STOPPED, runner.run().status)
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(1, drive.sessions.size)
+        assertEquals(setOf("A.MP4"), remote())
+    }
+
+    @Test
+    fun `fichier retire de la file pendant son envoi`() {
+        add(file("A.MP4", 400_000), file("B.MP4", 100))
+        drive.onData += { session, _ ->
+            queue.remove(queue.state.value.items.filter { it.name == session.name }.map { it.id }.toSet())
+            Thread.sleep(50)
+            drive.status(session)
+        }
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(1, queue.state.value.items.size)
+        assertEquals(1, drive.files.size)
+    }
+
+    @Test
+    fun `video decoupee recue entiere`() {
+        val parts = listOf("A.MP4.001", "A.MP4.002").map { file(it, 70_000) }
+        add(parts.first().copy(name = "A.MP4", parts = parts.flatMap { it.parts }, size = 140_000))
+        runner().run()
+        val expected = parts.map { sources.getValue(it.key).content }.reduce { a, b -> a + b }
+        assertArrayEquals(expected, drive.files.values.single().content)
+    }
+
+    @Test
+    fun `le meme fichier n'est pas mis deux fois en attente`() {
+        add(file("A.MP4", 100))
+        assertEquals(null, add(file("A.MP4", 100)))
+        assertEquals(1, queue.state.value.items.size)
+    }
+
+    @Test
+    fun `telephone plein, la file s'arrete avec une explication`() {
+        add(file("A.MP4", 100))
+        persistence.broken = true
+        val outcome = runner().run()
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, outcome.message.contains("place dans le téléphone"))
+    }
+
+    private companion object {
+        const val ROOT = "dossier-annee"
+    }
+}

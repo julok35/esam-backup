@@ -1,0 +1,104 @@
+package fr.julok.esamsauvegarde.core.drive
+
+import java.io.IOException
+import java.util.UUID
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * Tout ce qu'il faut pour reprendre un envoi après l'arrêt de l'appli. Contient l'adresse de
+ * session, qui permet d'écrire dans Drive sans autre preuve : stockage privé seulement, jamais
+ * dans le journal.
+ */
+data class UploadState(
+    val runId: String,
+    /** Adresse du fichier du SSD, dans la forme utile à l'appli. */
+    val sourceUri: String,
+    val name: String,
+    val mimeType: String,
+    val parentId: String,
+    val startedAtMs: Long,
+    /** Durée minimale visée, ou zéro pour envoyer au plus vite. */
+    val minDurationMs: Long = 0,
+    val allowMobileData: Boolean = false,
+    /** Taille et date du fichier au calcul de [sha256]. */
+    val size: Long? = null,
+    val lastModified: Long? = null,
+    val sha256: String? = null,
+    /** Marque posée sur le fichier dans Drive, pour retrouver un envoi dont la réponse s'est perdue. */
+    val attemptId: String = newAttemptId(),
+    val sessionUri: String? = null,
+    /** Dernier octet confirmé par Drive, jamais une estimation. */
+    val confirmedBytes: Long = 0,
+    /** Connu une fois l'envoi terminé : il ne reste qu'à vérifier. */
+    val fileId: String? = null,
+) {
+    /** Même fichier, envoi à refaire depuis le début. */
+    fun restarted() =
+        copy(attemptId = newAttemptId(), sessionUri = null, confirmedBytes = 0, fileId = null, sha256 = null)
+
+    override fun toString() =
+        "UploadState(taille=$size, confirmé=$confirmedBytes, session=${sessionUri != null}, terminé=${fileId != null})"
+
+    fun toJson(): String = buildJsonObject {
+        put("version", VERSION)
+        put("runId", runId)
+        put("sourceUri", sourceUri)
+        put("name", name)
+        put("mimeType", mimeType)
+        put("parentId", parentId)
+        put("startedAtMs", startedAtMs)
+        put("minDurationMs", minDurationMs)
+        put("allowMobileData", allowMobileData)
+        put("size", size)
+        put("lastModified", lastModified)
+        put("sha256", sha256)
+        put("attemptId", attemptId)
+        put("sessionUri", sessionUri)
+        put("confirmedBytes", confirmedBytes)
+        put("fileId", fileId)
+    }.toString()
+
+    companion object {
+        private const val VERSION = 1L
+
+        fun newAttemptId(): String = UUID.randomUUID().toString()
+
+        /** Null si le texte est abîmé ou d'une autre version. */
+        fun fromJson(text: String): UploadState? {
+            val json = parseObject(text) ?: return null
+            fun number(key: String) = (json[key] as? JsonPrimitive)?.longOrNull
+            if (number("version") != VERSION) return null
+            return UploadState(
+                runId = json.text("runId") ?: return null,
+                sourceUri = json.text("sourceUri") ?: return null,
+                name = json.text("name") ?: return null,
+                mimeType = json.text("mimeType") ?: return null,
+                parentId = json.text("parentId") ?: return null,
+                startedAtMs = number("startedAtMs") ?: return null,
+                minDurationMs = number("minDurationMs") ?: 0,
+                allowMobileData = (json["allowMobileData"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                size = number("size"),
+                lastModified = number("lastModified"),
+                sha256 = json.text("sha256"),
+                attemptId = json.text("attemptId") ?: return null,
+                sessionUri = json.text("sessionUri"),
+                confirmedBytes = number("confirmedBytes") ?: 0,
+                fileId = json.text("fileId"),
+            )
+        }
+    }
+}
+
+/** [save] doit être atomique et durable, ou lever [IOException]. */
+interface UploadStateStore {
+    fun load(): UploadState?
+
+    @Throws(IOException::class)
+    fun save(state: UploadState)
+
+    fun clear()
+}

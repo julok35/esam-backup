@@ -1,0 +1,355 @@
+package fr.julok.esamsauvegarde.core.queue
+
+import fr.julok.esamsauvegarde.core.drive.AccessTokens
+import fr.julok.esamsauvegarde.core.drive.DriveClient
+import fr.julok.esamsauvegarde.core.drive.DriveUpload
+import fr.julok.esamsauvegarde.core.drive.UploadConfig
+import fr.julok.esamsauvegarde.core.drive.UploadControl
+import fr.julok.esamsauvegarde.core.drive.UploadResult
+import fr.julok.esamsauvegarde.core.drive.UploadSource
+import fr.julok.esamsauvegarde.core.drive.UploadState
+import fr.julok.esamsauvegarde.core.drive.UploadStateStore
+import fr.julok.esamsauvegarde.core.drive.UploadStatus
+import fr.julok.esamsauvegarde.core.journal.Journal
+import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.metrics.ProgressListener
+import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.core.storage.StorageProblem
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+
+data class QueueConfig(
+    /** Essais avant de déclarer un fichier en échec. */
+    val maxAttempts: Int = 4,
+    val retryBaseMs: Long = 15_000,
+    val retryMaxMs: Long = 10 * 60_000L,
+    /** Sans réseau depuis ce temps, l'exécution rend la main et Android la relancera. */
+    val maxOfflineMs: Long = 60 * 60_000L,
+    /** Au-delà, un fichier compte comme gros : un petit part toujours à côté. */
+    val bigFileBytes: Long = 64L shl 20,
+    val pollMs: Long = 500,
+    /** Un fichier bloqué laisse vite sa place aux autres, et sera repris plus tard. */
+    val upload: UploadConfig = UploadConfig(maxStallMs = 3 * 60_000L),
+)
+
+enum class QueueStatus {
+    /** Plus rien en attente. Il peut rester des échecs. */
+    FINISHED,
+
+    /** Arrêté de l'extérieur. */
+    STOPPED,
+
+    /** Julok doit agir : la phrase est dans [QueueOutcome.message] et enregistrée dans la file. */
+    BLOCKED,
+
+    /** SSD débranché : reprise possible dès son retour. */
+    SSD_LOST,
+
+    /** Pas de réseau utilisable depuis trop longtemps. */
+    OFFLINE,
+}
+
+data class QueueOutcome(val status: QueueStatus, val message: String)
+
+/** Ce que l'exécution demande à l'appli. */
+interface QueueSupport {
+    /** Ouvre un fichier du SSD, ou lève [fr.julok.esamsauvegarde.core.storage.StorageException]. */
+    fun source(item: QueueItem): UploadSource
+
+    /** Vrai si le SSD de ce fichier répond en ce moment. */
+    fun isReachable(item: QueueItem): Boolean
+}
+
+/**
+ * Vide la file d'envoi : plusieurs fichiers à la fois, un échec n'arrête jamais les autres. Chaque
+ * fichier est vérifié par son empreinte avant d'être compté. Une instance ne sert qu'à une exécution.
+ */
+class QueueRunner(
+    private val queue: UploadQueue,
+    private val support: QueueSupport,
+    private val tokens: AccessTokens,
+    private val progress: ProgressListener,
+    private val journal: Journal,
+    private val config: QueueConfig = QueueConfig(),
+    private val baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val http: () -> OkHttpClient,
+) {
+    private class Flight(val control: UploadControl, val big: Boolean) {
+        @Volatile var progress: FileProgress? = null
+    }
+
+    private val clock = { System.nanoTime() / 1_000_000 }
+    private val flights = ConcurrentHashMap<Long, Flight>()
+    private val folderControl = UploadControl()
+    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http))
+    private val hashed = AtomicLong()
+    private val sent = AtomicLong()
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+
+    /** Première raison d'arrêter toute la file. */
+    @Volatile private var ending: QueueOutcome? = null
+    @Volatile private var lastAnswer = clock()
+
+    val limit = ParallelLimit(clock)
+
+    /** Fichiers en cours, pour l'écran. */
+    fun live(): Map<Long, FileProgress> = buildMap {
+        flights.forEach { (id, flight) -> put(id, flight.progress ?: FileProgress(FileProgress.Stage.PREPARING, 0)) }
+    }
+
+    /** Arrête tout. L'avancement est déjà enregistré. */
+    fun stop() = end(QueueStatus.STOPPED, "Envoi arrêté. Il reprendra où il en était.")
+
+    /** Change de réseau : [switch] est exécuté avant toute nouvelle requête. */
+    fun restartConnections(switch: () -> Unit) {
+        switch()
+        (flights.values.map { it.control } + folderControl).forEach { it.restartConnection() }
+    }
+
+    /** Appel bloquant, jusqu'à la fin de la file ou un arrêt. */
+    fun run(): QueueOutcome {
+        journal.log("queue_started", counts())
+        while (true) {
+            val before = sent.get()
+            launchReady()
+            if (flights.isEmpty()) {
+                val outcome = ending ?: if (nothingLeft()) finished() else null
+                if (outcome != null) {
+                    journal.log("queue_ended", counts() + ("status" to outcome.status.name))
+                    return outcome
+                }
+            }
+            lock.withLock { changed.awaitNanos(config.pollMs * 1_000_000) }
+            limit.onBytes(sent.get() - before, flights.size >= limit.value)
+            // Un fichier retiré de la file pendant son envoi s'arrête aussitôt.
+            flights.forEach { (id, flight) -> if (queue.item(id) == null) flight.control.cancel() }
+            report()
+        }
+    }
+
+    private fun counts(): Map<String, Any?> = queue.state.value.items.groupingBy { it.status }.eachCount()
+        .entries.associate { it.key.name.lowercase() to it.value }
+
+    private fun end(status: QueueStatus, message: String) {
+        lock.withLock {
+            if (ending == null) ending = QueueOutcome(status, message)
+            changed.signalAll()
+        }
+        flights.values.forEach { it.control.cancel() }
+        folderControl.cancel()
+    }
+
+    private fun launchReady() {
+        while (ending == null && flights.size < limit.value) {
+            val item = next() ?: return
+            val flight = Flight(UploadControl(), item.size > config.bigFileBytes)
+            flights[item.id] = flight
+            // Un arrêt demandé à l'instant n'a peut-être pas vu ce nouvel envoi.
+            if (ending != null) flight.control.cancel()
+            thread(name = "esam-envoi-${item.id}") { work(item, flight) }
+        }
+    }
+
+    /** Dans l'ordre, les fichiers jamais essayés d'abord ; un petit et un gros ensemble quand c'est possible. */
+    private fun next(): QueueItem? {
+        val time = now()
+        val ready = queue.state.value.items.filter {
+            it.status == ItemStatus.PENDING && it.retryAtMs <= time && !flights.containsKey(it.id)
+        }.sortedBy { it.attempts > 0 }
+        val flying = flights.values.map { it.big }.distinct()
+        val missing = flying.singleOrNull()?.let { big -> ready.firstOrNull { (it.size > config.bigFileBytes) != big } }
+        return missing ?: ready.firstOrNull()
+    }
+
+    /** En fin de file, redonne une dernière chance à chaque échec. Vrai s'il ne reste vraiment rien. */
+    private fun nothingLeft(): Boolean {
+        val items = queue.state.value.items
+        if (items.any { it.status == ItemStatus.PENDING }) return false
+        val failed = items.filter { it.status == ItemStatus.FAILED && !it.lastPassDone }
+        if (failed.isEmpty()) return true
+        journal.log("queue_last_pass", mapOf("files" to failed.size))
+        saving {
+            failed.forEach { item ->
+                queue.modify(item.id) {
+                    it.copy(
+                        status = ItemStatus.PENDING, attempts = config.maxAttempts - 1, retryAtMs = 0, lastPassDone = true,
+                    )
+                }
+            }
+        }
+        return false
+    }
+
+    private fun finished(): QueueOutcome {
+        val totals = QueueTotals.of(queue.state.value.items)
+        val text = when (totals.filesFailed) {
+            0 -> "Envoi terminé : ${totals.filesArrived} fichier(s) dans Drive, tous vérifiés."
+            else -> "${totals.filesArrived} fichier(s) dans Drive, vérifiés. ${totals.filesFailed} en échec, à relancer."
+        }
+        return QueueOutcome(QueueStatus.FINISHED, text)
+    }
+
+    private fun work(item: QueueItem, flight: Flight) {
+        try {
+            val result = try {
+                upload(item, flight)
+            } catch (e: StorageException) {
+                UploadResult(UploadStatus.SOURCE_LOST, SSD_LOST, e.problem.name)
+            }
+            journal.log(
+                "file_result",
+                mapOf("item" to item.id, "bytes" to item.size, "status" to result.status.name, "reason" to result.reason),
+            )
+            saving { settle(item, result) }
+        } catch (e: RuntimeException) {
+            journal.log("file_crash", mapOf("item" to item.id, "type" to e.javaClass.simpleName))
+            saving { retryLater(item, "Erreur imprévue (${e.javaClass.simpleName}).") }
+        } finally {
+            flights.remove(item.id)
+            lock.withLock { changed.signalAll() }
+        }
+    }
+
+    private fun upload(item: QueueItem, flight: Flight): UploadResult = DriveUpload(
+        source = support.source(item),
+        store = ItemStore(item.id),
+        tokens = tokens,
+        control = flight.control,
+        progress = { phase, done, _ -> onFileProgress(flight, phase, done) },
+        journal = tagged(item.id),
+        config = config.upload,
+        baseUrl = baseUrl,
+        arrange = { state -> destination.arrange(item, state) },
+        onRefusal = { refusal ->
+            lastAnswer = clock()
+            if (refusal.httpCode == 403 || refusal.httpCode == 429) limit.onThrottled()
+        },
+        http = http,
+    ).run(item.upload)
+
+    private fun onFileProgress(flight: Flight, phase: Phase, done: Long) {
+        val old = flight.progress
+        val stage = when (phase) {
+            Phase.UPLOAD -> FileProgress.Stage.SENDING
+            Phase.WAITING -> if (old?.stage == FileProgress.Stage.SENDING) old.stage else FileProgress.Stage.CHECKING
+            else -> FileProgress.Stage.PREPARING
+        }
+        flight.progress = FileProgress(stage, done)
+        val gained = if (old?.stage == stage) (done - old.bytesDone).coerceAtLeast(0) else 0
+        if (stage == FileProgress.Stage.SENDING) {
+            if (gained > 0) lastAnswer = clock()
+            sent.addAndGet(gained)
+        } else if (stage == FileProgress.Stage.PREPARING) {
+            hashed.addAndGet(gained)
+        }
+    }
+
+    /** Une seule progression pour toute la file, à partir de celle de chaque fichier. */
+    private fun report() {
+        val live = live()
+        val stages = live.values.map { it.stage }
+        val totals = QueueTotals.of(queue.state.value.items, live)
+        when {
+            FileProgress.Stage.SENDING in stages -> progress.onProgress(Phase.UPLOAD, totals.bytesSent, totals.bytesToSend)
+            FileProgress.Stage.PREPARING in stages -> progress.onProgress(Phase.HASH, hashed.get(), totals.bytesToSend)
+            else -> progress.onProgress(Phase.WAITING, totals.bytesSent, totals.bytesToSend)
+        }
+    }
+
+    private fun settle(item: QueueItem, result: UploadResult) {
+        when (result.status) {
+            UploadStatus.VERIFIED -> queue.modify(item.id) { it.copy(status = ItemStatus.SENT, problem = null) }
+                ?.let(destination::arrived)
+            UploadStatus.ALREADY_THERE ->
+                queue.modify(item.id) { it.copy(status = ItemStatus.ALREADY_THERE, problem = null) }
+            UploadStatus.CANCELLED -> Unit
+            UploadStatus.AUTHORIZATION_REQUIRED -> end(QueueStatus.BLOCKED, result.message)
+            UploadStatus.SOURCE_LOST -> sourceLost(item, result)
+            UploadStatus.STALLED -> if (result.reason == DriveUpload.NETWORK) offline(item) else retryLater(item, SLOW_DRIVE)
+            UploadStatus.SOURCE_CHANGED -> retryLater(item, "Le fichier du SSD a changé pendant l'envoi.")
+            UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
+            UploadStatus.MISMATCH -> {
+                destination.forget(item.folderId)
+                queue.modify(item.id) { it.copy(upload = it.upload.restarted()) }
+                retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
+            }
+            UploadStatus.ACTION_REQUIRED ->
+                if (result.reason in BLOCKING) end(QueueStatus.BLOCKED, result.message) else fail(item, result.message)
+        }
+    }
+
+    private fun sourceLost(item: QueueItem, result: UploadResult) {
+        if (!support.isReachable(item)) return end(QueueStatus.SSD_LOST, SSD_LOST)
+        // Le SSD répond : seul ce fichier pose problème.
+        if (result.reason == StorageProblem.DISCONNECTED.name) fail(item, "Fichier introuvable sur le SSD.")
+        else retryLater(item, "Lecture impossible sur le SSD.")
+    }
+
+    /** Une coupure de réseau n'est la faute d'aucun fichier : elle ne compte pas comme un essai raté. */
+    private fun offline(item: QueueItem) {
+        queue.modify(item.id) { it.copy(retryAtMs = now() + config.retryBaseMs) }
+        if (clock() - lastAnswer >= config.maxOfflineMs) {
+            end(QueueStatus.OFFLINE, "Pas de réseau depuis trop longtemps. L'envoi reprendra tout seul.")
+        }
+    }
+
+    private fun retryLater(item: QueueItem, problem: String) {
+        queue.modify(item.id) {
+            val attempts = it.attempts + 1
+            val delay = (config.retryBaseMs shl it.attempts.coerceAtMost(20)).coerceAtMost(config.retryMaxMs)
+            if (attempts >= config.maxAttempts) it.copy(status = ItemStatus.FAILED, attempts = attempts, problem = problem)
+            else it.copy(attempts = attempts, retryAtMs = now() + delay, problem = problem)
+        }
+    }
+
+    /** Réessayer tout de suite ne servirait à rien. */
+    private fun fail(item: QueueItem, problem: String) {
+        destination.forget(item.folderId)
+        queue.modify(item.id) { it.copy(status = ItemStatus.FAILED, attempts = it.attempts + 1, problem = problem) }
+    }
+
+    /** La file ne s'enregistre plus : continuer empêcherait une reprise sûre. */
+    private fun saving(action: () -> Unit) = try {
+        action()
+    } catch (e: IOException) {
+        journal.log("queue_not_saved", mapOf("type" to e.javaClass.simpleName))
+        end(QueueStatus.BLOCKED, "Impossible d'enregistrer l'avancement. Libérez de la place dans le téléphone.")
+    }
+
+    private fun tagged(id: Long) = object : Journal {
+        override fun log(event: String, data: Map<String, Any?>) = journal.log(event, data + ("item" to id))
+    }
+
+    /** Avancement d'un fichier, gardé dans la file. */
+    private inner class ItemStore(private val id: Long) : UploadStateStore {
+        override fun load(): UploadState? = queue.item(id)?.upload
+
+        override fun save(state: UploadState) {
+            // Retiré de la file : son envoi vient d'être arrêté, il n'y a plus rien à garder.
+            queue.modify(id) { it.copy(upload = state) }
+        }
+
+        /** L'état du fichier dans la file est décidé par [settle]. */
+        override fun clear() = Unit
+    }
+
+    companion object {
+        const val SSD_LOST = "SSD débranché. Rebranchez-le : l'envoi reprendra où il en était."
+        private const val SLOW_DRIVE = "Google ne répond pas correctement pour ce fichier."
+
+        /** Causes qui toucheraient tous les fichiers suivants. */
+        private val BLOCKING = setOf(
+            DriveUpload.STATE_NOT_SAVED, Destination.TARGET_UNAVAILABLE, "storageQuotaExceeded", "quotaExceeded",
+            "teamDriveFileLimitExceeded", "activeItemCreationLimitExceeded", "teamDriveMembershipRequired",
+            "domainPolicy", "admin_policy_enforced", "accessNotConfigured", "SERVICE_DISABLED", "dailyLimitExceeded",
+        )
+    }
+}

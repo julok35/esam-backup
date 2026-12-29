@@ -1,0 +1,167 @@
+package fr.julok.esamsauvegarde.backup
+
+import android.content.Context
+import fr.julok.esamsauvegarde.copy.CopyMemory
+import fr.julok.esamsauvegarde.copy.CopyMessages
+import fr.julok.esamsauvegarde.copy.CopyModel
+import fr.julok.esamsauvegarde.copy.CopyService
+import fr.julok.esamsauvegarde.copy.requireUsableVolumes
+import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.ExistingIntervention
+import fr.julok.esamsauvegarde.core.backup.PreparedBackup
+import fr.julok.esamsauvegarde.core.backup.TargetFinder
+import fr.julok.esamsauvegarde.core.backup.isoInstant
+import fr.julok.esamsauvegarde.core.card.CardStatus
+import fr.julok.esamsauvegarde.core.index.PlanDecision
+import fr.julok.esamsauvegarde.core.naming.mostFrequentCaptureDate
+import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.run.RunHub
+import fr.julok.esamsauvegarde.send.QueueStore
+import fr.julok.esamsauvegarde.send.SendJobService
+import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal data class BackupUi(
+    /** Phrase décrivant l'action en cours, ou null. */
+    val busy: String? = null,
+    val error: String? = null,
+    /** Résultat de l'analyse. Null : carte pas encore analysée. */
+    val prepared: PreparedBackup? = null,
+    val date: LocalDate = LocalDate.now(),
+    val nearby: List<ExistingIntervention> = emptyList(),
+    /** Dernière sauvegarde lancée, terminée ou non. */
+    val operation: Operation? = null,
+)
+
+/** Parcours de sauvegarde : analyser la carte, dire l'intervention, démarrer. */
+internal object BackupModel {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val turn = Mutex()
+    private val mutable = MutableStateFlow(BackupUi())
+    private const val PAUSE_WAIT_MS = 15_000L
+    private val ready = AtomicReference<PreparedBackup?>(null)
+
+    val state: StateFlow<BackupUi> = mutable.asStateFlow()
+
+    fun refresh(context: Context) = mutable.update { it.copy(operation = BackupMemory(context).operation) }
+
+    /** Analyse déjà faite, à utiliser une seule fois : la carte peut changer ensuite. */
+    fun takePrepared(): PreparedBackup? = ready.getAndSet(null)
+
+    fun analyse(context: Context) = act("Lecture de la carte...") {
+        val memory = CopyMemory(context)
+        val ssdTree = memory.ssd ?: return@act "Choisissez d'abord le SSD."
+        val cardTree = presentCard(context, memory) ?: return@act "Aucune carte déjà choisie n'est branchée. Choisissez la carte."
+        requireUsableVolumes(context.contentResolver, cardTree, ssdTree)?.let { return@act it }
+        val ssd = SsdStore(context, ssdTree)
+        val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
+        if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act "Cette carte ne contient aucun fichier."
+        val new = prepared.plan.files.filter { it.decision != PlanDecision.SKIP_QUICK }.ifEmpty { prepared.plan.files }
+        val date = mostFrequentCaptureDate(new.map { it.candidate.mtime }, System.currentTimeMillis(), ZoneId.systemDefault())
+        mutable.update { it.copy(prepared = prepared, date = date, nearby = TargetFinder(ssd).nearby(date)) }
+        null
+    }
+
+    /** La dernière carte choisie, ou une autre déjà autorisée en lecture seule si c'est elle qui est branchée. */
+    private fun presentCard(context: Context, memory: CopyMemory) =
+        (listOfNotNull(memory.card) + context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission && !it.isWritePermission }.map { it.uri })
+            .distinct()
+            .firstOrNull { SdCard(context, it).isReachable() }
+            ?.also { if (it != memory.card) memory.card = it }
+
+    fun leave() = mutable.update { it.copy(prepared = null, error = null) }
+
+    fun moveDate(context: Context, days: Long) = act("Recherche des interventions...") {
+        val date = mutable.value.date.plusDays(days)
+        val nearby = CopyMemory(context).ssd?.let { TargetFinder(SsdStore(context, it)).nearby(date) }.orEmpty()
+        mutable.update { it.copy(date = date, nearby = nearby) }
+        null
+    }
+
+    /** [existing] : intervention choisie dans la liste, ou null pour en créer une. */
+    fun start(
+        context: Context,
+        existing: ExistingIntervention?,
+        animals: String,
+        place: String,
+        source: String,
+        send: Boolean,
+        allowMobileData: Boolean,
+    ) = act("Démarrage...") {
+        val ui = mutable.value
+        val prepared = ui.prepared ?: return@act "Analysez d'abord la carte."
+        val finder = TargetFinder(SsdStore(context, CopyMemory(context).ssd ?: return@act "Choisissez d'abord le SSD."))
+        val target: BackupTarget =
+            if (existing != null) finder.attach(existing, source) else finder.create(ui.date, animals, place, source)
+        BackupMemory(context).operation = Operation(
+            target, isoInstant(System.currentTimeMillis()), prepared.fingerprint.id, send,
+            olderSafe = prepared.known?.status == CardStatus.ARCHIVED,
+        )
+        ready.set(prepared)
+        launch(context, prepared, allowMobileData)
+    }
+
+    fun resume(context: Context) = act("Reprise...") {
+        ready.set(null)
+        launch(context, null, null)
+    }
+
+    /** L'envoi est posé tout de suite, appli visible comme Android l'exige : il attendra la fin de la copie. */
+    private suspend fun launch(context: Context, prepared: PreparedBackup?, allowMobileData: Boolean?): String? {
+        val queue = QueueStore.get(context)
+        // La copie est prioritaire : un envoi en cours s'arrête, puis reprend après elle.
+        val interrupted = SendJobService.running.value && queue.state.value.hasWork
+        if (interrupted) {
+            SendJobService.pause(context)
+            withTimeoutOrNull(PAUSE_WAIT_MS) { RunHub.state.first { it == null || it.outcome != null } }
+                ?: return "L'envoi en cours tarde à s'arrêter. Réessayez dans un instant."
+        }
+        val send = BackupMemory(context).operation?.send == true
+        CopyService.startBackup(context)
+        mutable.update { it.copy(prepared = null, operation = BackupMemory(context).operation) }
+        if (!send && !interrupted) return null
+        queue.updateSettings { it.copy(allowMobileData = allowMobileData ?: it.allowMobileData, paused = false, blockedBy = null) }
+        val scheduled = SendJobService.schedule(context, queue, prepared?.scan?.bytes ?: 0)
+        return if (scheduled) null else "La sauvegarde démarre, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
+    }
+
+    /** Oublie la sauvegarde interrompue. Les fichiers déjà copiés restent sur le SSD. */
+    fun forget(context: Context) {
+        BackupMemory(context).operation = null
+        refresh(context)
+    }
+
+    /** Une action à la fois. [action] retourne un message d'erreur, ou null. */
+    private fun act(label: String, action: suspend () -> String?) {
+        if (!turn.tryLock()) return
+        mutable.update { it.copy(busy = label, error = null) }
+        CopyModel.error(null)
+        scope.launch {
+            val problem = try {
+                action()
+            } catch (e: StorageException) {
+                CopyMessages.problem(e.side, e.problem)
+            } catch (_: IOException) {
+                "Le téléphone n'a pas pu enregistrer cette action. Réessayez."
+            } catch (e: RuntimeException) {
+                "Action impossible (${e.javaClass.simpleName}). Réessayez."
+            }
+            mutable.update { it.copy(busy = null, error = problem) }
+            turn.unlock()
+        }
+    }
+}

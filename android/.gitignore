@@ -1,0 +1,18 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+
+# Signature : jamais dans le dépôt, qui est public
+keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# Fichiers Google qui n'ont rien à faire ici
+google-services.json
+client_secret*.json
+
+*.apk
+*.aab
