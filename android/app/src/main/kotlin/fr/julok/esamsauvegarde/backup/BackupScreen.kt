@@ -1,56 +1,47 @@
+/* Onglet Carte : ce qui est branché, la sauvegarde en cours, puis le bilan de la dernière. */
 package fr.julok.esamsauvegarde.backup
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.julok.esamsauvegarde.copy.CardLine
+import fr.julok.esamsauvegarde.copy.CopyEssay
 import fr.julok.esamsauvegarde.copy.CopyModel
-import fr.julok.esamsauvegarde.copy.SsdStep
-import fr.julok.esamsauvegarde.core.backup.PreparedBackup
-import fr.julok.esamsauvegarde.core.card.CardStatus
-import fr.julok.esamsauvegarde.core.card.assessCardHealth
-import fr.julok.esamsauvegarde.core.metrics.formatBytes
-import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
-import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.copy.CopyUiState
+import fr.julok.esamsauvegarde.copy.SsdLine
+import fr.julok.esamsauvegarde.copy.SupportQuestion
+import fr.julok.esamsauvegarde.copy.rememberCardPicker
+import fr.julok.esamsauvegarde.copy.rememberPresence
+import fr.julok.esamsauvegarde.copy.rememberSsdPicker
+import fr.julok.esamsauvegarde.copy.toPlug
+import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
-import fr.julok.esamsauvegarde.ui.Alert
+import fr.julok.esamsauvegarde.run.RunState
 import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.MainAction
-import fr.julok.esamsauvegarde.ui.RadioLine
-import fr.julok.esamsauvegarde.ui.ScreenTitle
-import fr.julok.esamsauvegarde.ui.SecondaryAction
+import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.Panel
+import fr.julok.esamsauvegarde.ui.QuietAction
+import fr.julok.esamsauvegarde.ui.RunDetails
+import fr.julok.esamsauvegarde.ui.RunProgress
+import fr.julok.esamsauvegarde.ui.RunVerdict
+import fr.julok.esamsauvegarde.ui.ScreenFrame
+import fr.julok.esamsauvegarde.ui.ScrollBody
+import fr.julok.esamsauvegarde.ui.StopAction
+import fr.julok.esamsauvegarde.ui.Tone
+import fr.julok.esamsauvegarde.ui.Verdict
 import fr.julok.esamsauvegarde.ui.files
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
-/** Sauvegarde d'une carte, suivie ou non de l'envoi. Défile d'elle-même. */
 @Composable
 internal fun BackupScreen() {
     val context = LocalContext.current
@@ -64,121 +55,129 @@ internal fun BackupScreen() {
         onPauseOrDispose { }
     }
     val prepared = ui.prepared
+    val mine = run?.takeIf { it.kind == RunKind.BACKUP }
     BackHandler(enabled = prepared != null) { BackupModel.leave() }
-    val free = ui.busy == null && !running
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        ui.error?.let { Alert(it) }
-        ui.busy?.let { Alert(it, EsamColors.text) }
-        if (prepared == null) Home(ui, running, free) else Prepared(ui, prepared, free)
+    when {
+        mine != null && mine.outcome == null -> InProgress(mine, ui.operation)
+        prepared != null -> PreparedScreen(ui, prepared, free = ui.busy == null && !running)
+        else -> Home(ui, mine, running)
     }
 }
 
 @Composable
-private fun Home(ui: BackupUi, running: Boolean, free: Boolean) {
+private fun InProgress(run: RunState, operation: Operation?) {
+    val context = LocalContext.current
+    ScreenFrame(
+        "Sauvegarde de la carte",
+        action = {
+            StopAction("Arrêter la sauvegarde", "Ce qui est déjà copié est gardé, et vous pourrez reprendre.") { CopyEssay.cancel(context) }
+        },
+    ) {
+        ScrollBody {
+            RunProgress(run)
+            if (operation != null) {
+                Panel {
+                    Body(operation.target.intervention)
+                    Detail(operation.target.source)
+                }
+            }
+            if (!run.needsAction) {
+                Detail(
+                    if (operation?.send == true) "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie, puis l'envoi suivra tout seul."
+                    else "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie.",
+                )
+            }
+            RunDetails(run)
+        }
+    }
+}
+
+@Composable
+private fun Home(ui: BackupUi, run: RunState?, running: Boolean) {
     val context = LocalContext.current
     val supports by CopyModel.state.collectAsStateWithLifecycle()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) CopyModel.pickCard(context, uri)
-    }
+    val pickCard = rememberCardPicker()
+    val pickSsd = rememberSsdPicker()
+    val presence = rememberPresence(active = !running)
+    val free = ui.busy == null && !running
     val operation = ui.operation
-    if (operation != null && !running) {
-        val safety = operation.safety
-        if (safety == null) {
-            Alert("Sauvegarde interrompue : « ${operation.target.intervention} ». Ce qui est déjà copié ne sera pas recopié.", EsamColors.warning)
-            MainAction("Reprendre", free) { BackupModel.resume(context) }
-            SecondaryAction("Ne pas la reprendre", free) { BackupModel.forget(context) }
-        } else {
-            ScreenTitle("Dernière sauvegarde")
-            Body("${operation.target.intervention}, ${operation.target.source}")
-            Body("Copies vérifiées de la carte : ${COPIES[safety.copies]}.")
-            Body(safety.advice, if (safety.copies == 2) EsamColors.success else EsamColors.warning)
+    val interrupted = operation != null && operation.safety == null
+
+    ScreenFrame("Sauvegarder une carte", action = { HomeActions(ui, supports, presence.toPlug, interrupted, free, pickCard, pickSsd) }) {
+        ScrollBody {
+            ui.error?.let { Notice(it) }
+            if (running) Notice("Un essai technique est en cours. La sauvegarde sera possible ensuite.", Tone.INFO)
+            SupportQuestion(free, pickSsd)
+            if (interrupted) Interrupted(operation, run)
+            Panel {
+                CardLine(presence, free, pickCard)
+                HorizontalDivider(color = EsamColors.grid)
+                SsdLine(presence, free, pickSsd)
+            }
+            val safety = operation?.safety
+            if (safety != null) Finished(operation, safety, run)
+            // Arrêt avant tout début de copie : la seule explication est ici.
+            else if (operation == null && run?.outcome != null) RunVerdict(run)
+            if (run?.outcome != null) RunDetails(run)
         }
     }
-    ScreenTitle("Sauvegarder une carte")
-    if (supports.hasCard && supports.hasSsd) {
-        MainAction("Analyser la carte", free && !supports.checking) { BackupModel.analyse(context) }
+}
+
+/** Un seul bouton plein : l'étape suivante. [toPlug] : ce qui manque, dit par le bouton lui-même. */
+@Composable
+private fun ColumnScope.HomeActions(
+    ui: BackupUi, supports: CopyUiState, toPlug: String?, interrupted: Boolean, free: Boolean,
+    pickCard: () -> Unit, pickSsd: () -> Unit,
+) {
+    val context = LocalContext.current
+    val ready = free && !supports.checking
+    val busy = ui.busy ?: if (supports.checking) "Lecture du support..." else null
+    when {
+        // La question sur le SSD a déjà ses deux boutons.
+        supports.ssdQuestion != null -> Detail("Répondez d'abord à la question sur le SSD.")
+        !supports.hasCard -> MainAction("Choisir la carte", ready, busy, pickCard)
+        !supports.hasSsd -> MainAction("Choisir le SSD", ready, busy, pickSsd)
+        interrupted -> {
+            MainAction(toPlug ?: "Reprendre la sauvegarde", ready && toPlug == null, busy) { BackupModel.resume(context) }
+            QuietAction("Abandonner cette sauvegarde", ready, Modifier.fillMaxWidth()) { BackupModel.forget(context) }
+        }
+        else -> MainAction(toPlug ?: "Analyser la carte", ready && toPlug == null, busy) { BackupModel.analyse(context) }
     }
-    if (!supports.hasCard) Body("Branchez la carte, puis choisissez-la. Rien ne sera écrit dessus.")
-    if (supports.hasCard) SecondaryAction("Choisir une autre carte", free && !supports.checking) { picker.launch(null) }
-    else MainAction("Choisir la carte", free && !supports.checking) { picker.launch(null) }
-    SsdStep(free)
 }
 
 @Composable
-private fun Prepared(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
-    val context = LocalContext.current
-    val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
-    val summary = prepared.plan.summary
-    val known = prepared.known
-
-    ScreenTitle(if (known?.label != null) "Carte reconnue : ${known.label}" else "Carte analysée")
-    Text(
-        "${files(prepared.scan.files.size)}, ${formatBytes(prepared.scan.bytes)}",
-        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-    )
-    if (prepared.plan.nothingNew) {
-        Body("Rien de nouveau : tout est déjà sur le SSD.", EsamColors.success)
-        Body("Copies vérifiées : ${if (known?.status == CardStatus.ARCHIVED) COPIES[2] else COPIES[1]}.")
-    } else {
-        val toCopy = summary.copy + summary.hashThenDecide
-        Body("À copier : ${files(toCopy.count)}, ${formatBytes(toCopy.bytes)}. Déjà sur le SSD : ${summary.skipQuick.count}.")
-    }
-    prepared.warning?.let { Alert(it, EsamColors.warning) }
-    if (prepared.scan.unreadable.isNotEmpty()) {
-        Alert("Illisible sur la carte : ${prepared.scan.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis analysez de nouveau.")
-    }
-    known?.let(::assessCardHealth)?.reasons?.forEach { Alert(it.userMessage, EsamColors.warning) }
-    if (!prepared.hasRoom) Alert("Le SSD n'a plus assez de place : ${formatBytes(prepared.freeBytes ?: 0)} libres. Branchez-en un autre.")
-
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    var animals by rememberSaveable { mutableStateOf("") }
-    var place by rememberSaveable { mutableStateOf("") }
-    var source by rememberSaveable { mutableStateOf(known?.label.orEmpty()) }
-    val existing = ui.nearby.firstOrNull { it.name == chosen }
-
-    ScreenTitle("Intervention")
-    ui.nearby.forEach { nearby -> RadioLine(nearby.name, nearby == existing) { chosen = nearby.name } }
-    if (ui.nearby.isNotEmpty()) RadioLine("Nouvelle intervention", existing == null) { chosen = null }
-    if (existing == null) {
-        Body("Date : ${ui.date.format(DATE)}")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ BackupModel.moveDate(context, -1) }, Modifier.weight(1f).heightIn(min = 56.dp), enabled = free) { Text("Jour d'avant") }
-            OutlinedButton({ BackupModel.moveDate(context, 1) }, Modifier.weight(1f).heightIn(min = 56.dp), enabled = free) { Text("Jour d'après") }
-        }
-        OutlinedTextField(animals, { animals = it }, Modifier.fillMaxWidth(), label = { Text("Animal ou animaux") }, singleLine = true)
-        OutlinedTextField(place, { place = it }, Modifier.fillMaxWidth(), label = { Text("Commune ou lieu") }, singleLine = true)
-        val name = normalizeInterventionName(ui.date, animals, place)
-        Body(if (name == null) "Sans animal ni commune, le dossier sera nommé « à renommer »." else "Nom du dossier : $name")
-    }
-    OutlinedTextField(
-        source, { source = it }, Modifier.fillMaxWidth(), label = { Text("Appareil ou prénom, par exemple Drone M30T") }, singleLine = true,
-    )
-
-    val canSend = drive.folder != null
-    var sendWanted by rememberSaveable { mutableStateOf(true) }
-    var mobile by rememberSaveable { mutableStateOf(false) }
-    val send = canSend && sendWanted
-    ScreenTitle("Que faire ?")
-    if (canSend) {
-        RadioLine("Sauvegarder et envoyer", send) { sendWanted = true }
-        RadioLine("Sauvegarder seulement", !send) { sendWanted = false }
-    } else {
-        Body("Sauvegarde seulement. Pour envoyer aussi, connectez d'abord le Drive dans l'onglet Envoi.")
-    }
-    if (send) {
-        RadioLine("Envoyer en Wi-Fi seulement", !mobile) { mobile = false }
-        RadioLine("Envoyer en Wi-Fi et données mobiles", mobile) { mobile = true }
-        if (mobile) Alert("L'envoi peut consommer jusqu'à ${formatBytes(prepared.scan.bytes)} de données mobiles.", EsamColors.warning)
-    }
-    MainAction("Démarrer", free && prepared.hasRoom) {
-        BackupModel.start(context, existing, animals, place, source, send, mobile)
-    }
-    SecondaryAction("Retour", free) { BackupModel.leave() }
+private fun Interrupted(operation: Operation, run: RunState?) = Panel {
+    Verdict("Sauvegarde interrompue", Tone.WARNING)
+    Body(operation.target.intervention)
+    Detail(operation.target.source)
+    val reasons = run?.message?.lines().orEmpty().filter { it.isNotBlank() }
+    if (reasons.isEmpty()) Body("Ce qui est déjà copié ne sera pas recopié.") else reasons.forEach { Body(it) }
 }
 
-private val COPIES = listOf("aucune", "une (SSD)", "deux (SSD et Drive)")
-private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRENCH)
+/** Bilan de la carte : où sont les fichiers, et si elle peut être formatée. */
+@Composable
+private fun Finished(operation: Operation, safety: CardSafety, run: RunState?) {
+    val lines = run?.message?.lines().orEmpty().filter { it.isNotBlank() && it != safety.advice }
+    Panel {
+        Verdict(
+            if (safety.complete) "Dernière carte : sauvegardée" else "Dernière carte : incomplète",
+            if (safety.complete) Tone.SUCCESS else Tone.WARNING,
+        )
+        Body(operation.target.intervention)
+        Detail(operation.target.source)
+        HorizontalDivider(color = EsamColors.grid)
+        Body("SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}")
+        // Réussite : la première phrase ne fait que détailler ce nombre. Sinon, elle dit quoi faire.
+        if (safety.complete) lines.firstOrNull()?.let { Detail(it) }
+        Body("Drive : ${driveText(safety)}")
+        lines.drop(if (safety.complete) 1 else 0).forEach { Body(it) }
+    }
+    Notice(safety.advice, if (safety.copies == 2) Tone.SUCCESS else Tone.WARNING)
+}
+
+private fun driveText(safety: CardSafety): String = when {
+    safety.toSend == 0 -> "rien d'envoyé avec cette sauvegarde"
+    safety.sent == safety.toSend -> "${files(safety.sent)} ${if (safety.sent > 1) "vérifiés" else "vérifié"}"
+    safety.sendFailed > 0 -> "${safety.sent} sur ${safety.toSend}, ${safety.sendFailed} en échec à relancer dans l'onglet Envoi"
+    else -> "${files(safety.toSend)} à envoyer, à suivre dans l'onglet Envoi"
+}

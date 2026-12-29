@@ -27,8 +27,8 @@ android {
         applicationId = "fr.julok.esamsauvegarde"
         minSdk = 34
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.0-lot4"
+        versionCode = 7
+        versionName = "0.6.0-ergonomie"
     }
 
     signingConfigs {
@@ -70,6 +70,8 @@ android {
             it.testLogging.exceptionFormat = TestExceptionFormat.FULL
             // Android simulé manipule les descripteurs de fichiers de Java.
             it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
+            // Dossier où ScreensTest garde une image de chaque écran. Rien n'est écrit sans lui.
+            System.getenv("ESAM_CAPTURES")?.let { folder -> it.systemProperty("esam.captures", folder) }
         }
     }
 

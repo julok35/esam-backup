@@ -37,6 +37,29 @@ class FormatTest {
     }
 
     @Test
+    fun `temps restant sans les secondes`() {
+        assertEquals("moins d'une minute", formatRemaining(29_000))
+        assertEquals("moins d'une minute", formatRemaining(-5))
+        assertEquals("1 min", formatRemaining(31_000))
+        assertEquals("12 min", formatRemaining(725_000))
+        assertEquals("1 h 00", formatRemaining(3_590_000))
+        assertEquals("2 h 05", formatRemaining(7_500_000))
+    }
+
+    @Test
+    fun `vitesse de toute l'operation`() {
+        val phases = listOf(
+            PhaseStats(Phase.COPY, 100, 100, 1_000, 0.0),
+            PhaseStats(Phase.VERIFY, 100, 100, 1_000, 0.0),
+            PhaseStats(Phase.HASH, 500, 500, 2_000, 0.0),
+            PhaseStats(Phase.WAITING, 0, 0, 60_000, 0.0),
+        )
+        // Le calcul d'empreinte prend du temps sans faire avancer le total ; l'attente ne compte pas.
+        assertEquals(50.0, overallSpeed(phases, setOf(Phase.COPY, Phase.VERIFY)), 0.001)
+        assertEquals(0.0, overallSpeed(emptyList(), setOf(Phase.COPY)), 0.001)
+    }
+
+    @Test
     fun `cent pour cent seulement quand tout est passe`() {
         assertEquals(99, percentDone(9_999_999, 10_000_000))
         assertEquals(100, percentDone(10, 10))
@@ -49,5 +72,15 @@ class FormatTest {
         assertEquals(10_000L, remainingMs(0, 1000, 100.0))
         assertNull(remainingMs(0, 1000, 0.0))
         assertNull(remainingMs(0, 0, 100.0))
+    }
+
+    @Test
+    fun `aucun signe isole en debut de ligne`() {
+        assertEquals("Déjà sur le SSD\u00A0: 0.", unbreakable("Déjà sur le SSD : 0."))
+        assertEquals("nommé «\u00A0à renommer\u00A0».", unbreakable("nommé « à renommer »."))
+        assertEquals("1,2\u00A0Go sur 39\u00A0Go, 61\u00A0%", unbreakable("1,2 Go sur 39 Go, 61 %"))
+        // Un nom de dossier n'est pas touché.
+        assertEquals("2026-10-18 Rex - Vif", unbreakable("2026-10-18 Rex - Vif"))
+        assertEquals("3 sacs", unbreakable("3 sacs"))
     }
 }

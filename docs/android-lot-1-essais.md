@@ -43,7 +43,8 @@ passe). Sans elle, il faudrait désinstaller l'appli et refaire le réglage Goog
 
 ### B1. Copie de plus de 1 Go, écran éteint
 
-1. Brancher le hub, la carte et le SSD. Ouvrir l'onglet **Essai B : SSD**.
+1. Brancher le hub, la carte et le SSD. Ouvrir **Réglages** (roue dentée), **Essais techniques**,
+   **Essai B : SSD**.
 2. **Choisir la carte**. Si Android refuse la carte entière, ouvrir son dossier `DCIM` et le choisir.
 3. **Choisir le SSD** : le SSD lui-même. Si Android le refuse (« Impossible d'utiliser ce dossier »),
    choisir son dossier `ESAM`, ou le créer sur place. Si l'appli demande « Est-ce bien le
@@ -148,7 +149,7 @@ Attendre au moins 5 minutes. Google indique que cela peut parfois prendre quelqu
 
 ### A1. Connexion et dossier « 2026 »
 
-1. Onglet **Essai A : Drive**, **Se connecter et choisir le dossier**.
+1. **Réglages** (roue dentée), **Essais techniques**, **Essai A : Drive**, **Se connecter et choisir le dossier**.
 2. Choisir le **compte ESAM**, accepter, puis choisir le dossier **2026** du Drive partagé.
 
 | Ce qui s'affiche | Que faire |
@@ -196,8 +197,8 @@ Pendant un envoi, activer le mode avion 5 minutes, puis le couper. L'envoi doit 
 
 ## 5. Envoyer les résultats
 
-1. Onglet **Journaux**, **Partager** sur chaque essai. Deux fichiers : un détaillé, et un tableau lisible dans
-   un tableur, avec une ligne par seconde.
+1. Onglet **Historique**, toucher chaque essai, **Partager le journal**. Deux fichiers : un détaillé, et un
+   tableau lisible dans un tableur, avec une ligne par seconde.
 2. Les adresses mail, jetons et identifiants Drive y sont masqués. Les noms des vidéos y restent.
 3. Ne pas enregistrer ces fichiers sur la carte SD, ni dans le dépôt public sans les avoir relus.
 

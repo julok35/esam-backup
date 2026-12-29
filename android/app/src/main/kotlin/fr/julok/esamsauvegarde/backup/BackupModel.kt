@@ -44,6 +44,7 @@ internal data class BackupUi(
     val nearby: List<ExistingIntervention> = emptyList(),
     /** Dernière sauvegarde lancée, terminée ou non. */
     val operation: Operation? = null,
+    val recentSources: List<String> = emptyList(),
 )
 
 /** Parcours de sauvegarde : analyser la carte, dire l'intervention, démarrer. */
@@ -56,7 +57,10 @@ internal object BackupModel {
 
     val state: StateFlow<BackupUi> = mutable.asStateFlow()
 
-    fun refresh(context: Context) = mutable.update { it.copy(operation = BackupMemory(context).operation) }
+    fun refresh(context: Context) {
+        val memory = BackupMemory(context)
+        mutable.update { it.copy(operation = memory.operation, recentSources = memory.recentSources) }
+    }
 
     /** Analyse déjà faite, à utiliser une seule fois : la carte peut changer ensuite. */
     fun takePrepared(): PreparedBackup? = ready.getAndSet(null)
@@ -76,7 +80,7 @@ internal object BackupModel {
     }
 
     /** La dernière carte choisie, ou une autre déjà autorisée en lecture seule si c'est elle qui est branchée. */
-    private fun presentCard(context: Context, memory: CopyMemory) =
+    internal fun presentCard(context: Context, memory: CopyMemory) =
         (listOfNotNull(memory.card) + context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission && !it.isWritePermission }.map { it.uri })
             .distinct()
@@ -111,6 +115,7 @@ internal object BackupModel {
             target, isoInstant(System.currentTimeMillis()), prepared.fingerprint.id, send,
             olderSafe = prepared.known?.status == CardStatus.ARCHIVED,
         )
+        BackupMemory(context).rememberSource(source)
         ready.set(prepared)
         launch(context, prepared, allowMobileData)
     }
@@ -132,7 +137,8 @@ internal object BackupModel {
         }
         val send = BackupMemory(context).operation?.send == true
         CopyService.startBackup(context)
-        mutable.update { it.copy(prepared = null, operation = BackupMemory(context).operation) }
+        mutable.update { it.copy(prepared = null) }
+        refresh(context)
         if (!send && !interrupted) return null
         queue.updateSettings { it.copy(allowMobileData = allowMobileData ?: it.allowMobileData, paused = false, blockedBy = null) }
         val scheduled = SendJobService.schedule(context, queue, prepared?.scan?.bytes ?: 0)

@@ -1,3 +1,4 @@
+/* Historique des sauvegardes et des envois : résultat, explication et partage du journal. */
 package fr.julok.esamsauvegarde.ui
 
 import android.content.ActivityNotFoundException
@@ -6,17 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,10 +22,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
@@ -49,73 +49,80 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun JournalsScreen(state: RunState?) {
+internal fun HistoryScreen(state: RunState?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { JournalStore(context.applicationContext) }
     var entries by remember { mutableStateOf<List<JournalEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val activeRunId = state?.takeIf { it.outcome == null }?.runId
 
-    // Relue à l'ouverture de l'onglet, au début et à la fin d'un essai.
+    // Relu à l'ouverture de l'écran, au début et à la fin d'un travail.
     LaunchedEffect(state?.runId, state?.outcome) {
         entries = withContext(Dispatchers.IO) { store.list() }
     }
+    val share: (String) -> Unit = { runId ->
+        scope.launch {
+            error = try {
+                share(context, store, runId)
+                null
+            } catch (_: IOException) {
+                "Le journal n'a pas pu être préparé. Libérez de la place sur le téléphone, puis réessayez."
+            } catch (_: ActivityNotFoundException) {
+                "Aucune appli ne peut recevoir le journal."
+            }
+        }
+    }
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        error?.let { item { Text(it, color = EsamColors.failure) } }
-        val list = entries
-        when {
-            list == null -> item { Text("Lecture des journaux", color = EsamColors.textSecondary) }
-            list.isEmpty() -> item { Text("Aucun essai pour l'instant.", color = EsamColors.textSecondary) }
-            else -> items(list, key = { it.runId }) { entry ->
-                JournalCard(entry, running = entry.runId == activeRunId) {
-                    scope.launch {
-                        error = try {
-                            share(context, store, entry.runId)
-                            null
-                        } catch (_: IOException) {
-                            "Le journal n'a pas pu être préparé. Libérer de la place sur le téléphone, puis réessayer."
-                        } catch (_: ActivityNotFoundException) {
-                            "Aucune appli ne peut recevoir le journal."
-                        }
-                    }
+    ScreenFrame("Historique") {
+        ListBody {
+            error?.let { item { Notice(it) } }
+            val list = entries
+            when {
+                list == null -> item { Detail("Lecture de l'historique...") }
+                list.isEmpty() -> item { Body("Rien pour l'instant. Chaque sauvegarde et chaque envoi apparaîtra ici, avec son résultat.") }
+                else -> items(list, key = { it.runId }) { entry ->
+                    HistoryLine(
+                        entry, running = entry.runId == activeRunId, open = entry.runId == opened,
+                        onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
+                    )
                 }
             }
         }
     }
 }
 
+/** Le résultat d'un coup d'œil. Un appui montre l'explication et le partage du journal. */
 @Composable
-private fun JournalCard(entry: JournalEntry, running: Boolean, onShare: () -> Unit) {
+private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, onToggle: () -> Unit, onShare: () -> Unit) {
     val summary = entry.summary
     val kind = RunKind.entries.find { it.name == summary.kind }
-    // Pas de fin écrite : l'appli a été fermée pendant l'essai. Jamais présenté comme terminé.
+    // Pas de fin écrite : l'appli a été fermée pendant le travail. Jamais présenté comme terminé.
     val outcome = RunOutcome.entries.find { it.name == summary.outcome } ?: RunOutcome.INTERRUPTED
+    val tone = if (running) Tone.INFO else outcome.tone
     val stats = kind?.let { summary.phases.find { stats -> stats.phase == it.mainPhase } }
     Column(
-        Modifier.fillMaxWidth().background(EsamColors.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().clip(PanelShape).background(EsamColors.surface)
+            .clickable(role = Role.Button, onClickLabel = if (open) "Cacher le détail" else "Voir le détail", onClick = onToggle).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            listOfNotNull(displayDate(summary.startedAt), kind?.label).joinToString(", "),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        if (summary.title.isNotBlank()) Text(summary.title, color = EsamColors.textSecondary)
-        if (running) {
-            Text("En cours", fontWeight = FontWeight.SemiBold)
-        } else {
-            Text(outcomeLabel(outcome), color = outcomeColor(outcome), fontWeight = FontWeight.SemiBold)
-            outcomeGap(outcome)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            if (summary.message.isNotBlank()) Text(summary.message, style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Ico(tone.icon, tint = tone.color)
+            Column(Modifier.weight(1f)) {
+                Text(kind?.label ?: "Travail", style = MaterialTheme.typography.titleMedium)
+                Text(if (running) "En cours" else outcomeLabel(outcome), color = tone.color, style = MaterialTheme.typography.bodyLarge)
+                Detail(listOfNotNull(displayDate(summary.startedAt), stats?.let { formatBytes(it.bytes) }).joinToString(", "))
+            }
         }
-        Text("Volume : ${stats?.let { formatBytes(it.bytes) } ?: "-"}, vitesse moyenne : ${formatRate(stats?.averageSpeed)}")
-        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text("Partager", color = EsamColors.text)
+        if (open) {
+            if (summary.title.isNotBlank()) Detail(summary.title)
+            if (!running) {
+                outcomeGap(outcome)?.let { Body(it) }
+                summary.message.lines().filter { it.isNotBlank() }.forEach { Body(it) }
+            }
+            if (stats != null) Detail("Vitesse moyenne : ${formatRate(stats.averageSpeed)}, maximum : ${formatRate(stats.maxSpeed)}")
+            SecondaryAction("Partager le journal", onClick = onShare)
         }
     }
 }

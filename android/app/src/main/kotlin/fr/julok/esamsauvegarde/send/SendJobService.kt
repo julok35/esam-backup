@@ -154,7 +154,7 @@ class SendJobService : JobService() {
             session.message("Envoi en cours")
             val outcome = runner.run()
             if (outcome.status != QueueStatus.SSD_LOST) return outcome
-            session.message(outcome.message)
+            session.message(outcome.message, needsAction = true)
             RunNotifications.actionNeeded(this, RunKind.QUEUE, outcome.message)
             val item = queue.state.value.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return outcome
             var waited = 0L
@@ -222,7 +222,7 @@ class SendJobService : JobService() {
         val live = execution.runner?.live().orEmpty()
         val totals = QueueTotals.of(queue.state.value.items, live)
         mutableLive.value = live
-        session.overall(Overall(totals.bytesArrived, totals.bytes, totals.text))
+        session.overall(Overall(totals.bytesArrived, totals.bytes, totals.text, totals.detail))
     }
 
     private fun showOngoing(params: JobParameters) {

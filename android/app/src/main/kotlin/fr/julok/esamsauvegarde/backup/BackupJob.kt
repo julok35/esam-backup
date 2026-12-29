@@ -93,13 +93,13 @@ internal class BackupJob(
             val now = System.nanoTime() / NANOS_PER_MS
             if (now - lastMs < SCREEN_PERIOD_MS && progress.workDone < progress.work) return
             lastMs = now
-            session.overall(Overall(progress.workDone, progress.work, progress.text))
+            session.overall(Overall(progress.workDone, progress.work, progress.text, progress.detail))
         }
     }
 
     /** Vrai quand la carte et le SSD répondent de nouveau. */
     private fun waitForSupports(reason: String, card: SdCard, ssd: SsdStore): Boolean {
-        session.message(reason)
+        session.message(reason, needsAction = true)
         session.onProgress(Phase.WAITING, 0, 0)
         RunNotifications.actionNeeded(context, RunKind.BACKUP, reason)
         var waited = 0L
@@ -150,7 +150,7 @@ internal class BackupJob(
             if (batchAtMs != null) "L'envoi vers Drive commence : gardez le SSD branché." else null,
             problem,
             safety.advice,
-        ).joinToString(" ")
+        ).joinToString("\n")
         val outcome = when {
             report.status == BackupStatus.COMPLETE -> RunOutcome.VERIFIED
             report.status == BackupStatus.CANCELLED -> if (timedOut()) RunOutcome.INTERRUPTED else RunOutcome.CANCELLED
@@ -187,7 +187,7 @@ internal class BackupJob(
         val batch = queue.add(plan, TargetFolder(year.id, year.name), System.currentTimeMillis()) ?: return null
         // Android n'accepte un nouvel envoi que si l'appli est visible : celui posé au départ attend déjà.
         if (!SendJobService.isPending(context) && !SendJobService.running.value && !SendJobService.schedule(context, queue)) {
-            RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, et appuyez sur « Reprendre » pour lancer l'envoi.")
+            RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, et relancez l'envoi.")
         }
         return batch.createdAtMs
     }

@@ -13,19 +13,36 @@ Restent aussi à finir au [lot 1](android-lot-1-essais.md) : B4, B6, B7, A2 (poi
 
 ## Avant de commencer
 
-- [ ] Installer la version `0.4.0-lot4`, signée avec la même clé, par-dessus la précédente.
+- [ ] Installer la version `0.6.0-ergonomie`, signée avec la même clé, par-dessus la précédente.
 - [ ] Utiliser une carte **dont les fichiers sont déjà copiés ailleurs**.
 - [ ] **Ne pas formater la carte sur la foi de l'appli tant que tous ces essais ne sont pas réussis**, même si
       elle annonce deux copies vérifiées.
 
-Quatre onglets : **Carte** (sauvegarde), **Envoi** (Drive), **Essais** (ceux du lot 1), **Journaux**.
+Trois onglets en bas : **Carte** (sauvegarde), **Envoi** (Drive), **Historique** (résultats et journaux). La roue
+dentée ouvre les **Réglages** : SSD, compte Drive, et essais techniques du lot 1.
+
+## Ergonomie
+
+À faire dehors si possible, en plein jour, avec des gants fins.
+
+| N° | Essai | Réussite si | Résultat et date |
+|---|---|---|---|
+| G1 | Brancher, puis débrancher la carte, écran **Carte** ouvert | La ligne « Carte » et le bouton du bas suivent en 3 secondes environ | |
+| G2 | Brancher une carte jamais utilisée | On comprend sans aide qu'il faut toucher **Changer** | |
+| G3 | De la carte branchée au lancement, d'une seule main | Moins d'une minute, sans chercher un bouton | |
+| G4 | Saisir l'animal et la commune | Le clavier ne cache ni le champ, ni le bouton du bas | |
+| G5 | Téléphone posé, lu à un mètre pendant la copie | Pourcentage et temps restant lisibles | |
+| G6 | Temps restant annoncé au milieu d'une grosse carte | Proche du temps réel, sans sauts | |
+| G7 | Lecture en plein soleil | Tous les textes lisibles. Sinon, noter lesquels | |
+| G8 | Téléphone couché, puis police du téléphone au maximum | Rien de coupé, tout reste accessible | |
+| G9 | Pendant une copie, ouvrir les autres onglets | Le rappel en bas montre l'avancement et ramène à la copie | |
 
 ## Lot 3 : onglet Carte
 
 1. Choisir la carte, puis le SSD, comme au lot 1.
 2. **Analyser la carte** : nombre de fichiers, volume, fichiers déjà sauvegardés.
 3. Choisir une intervention proposée, ou en saisir une nouvelle, et le nom de l'appareil.
-4. **Sauvegarder seulement**, puis **Démarrer**, et éteindre l'écran.
+4. Couper **Envoyer ensuite vers le Drive**, appuyer sur **Sauvegarder**, et éteindre l'écran.
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
@@ -34,7 +51,7 @@ Quatre onglets : **Carte** (sauvegarde), **Envoi** (Drive), **Essais** (ceux du 
 | S3 | Ajouter une vidéo sur la carte, relancer | Seule la nouvelle vidéo est copiée | |
 | S4 | Débrancher la carte pendant la copie, attendre le son, rebrancher | Reprise **toute seule**, rien de recopié, bilan complet, aucun fichier vide | |
 | S5 (SSD sans données uniques) | Même chose avec le SSD | Idem. Aucun fichier `.esam-partiel` ne reste à la fin | |
-| S6 | **Arrêter**, puis **Reprendre** | La suite est copiée, sans recommencer | |
+| S6 | **Arrêter la sauvegarde**, puis **Reprendre la sauvegarde** | La suite est copiée, sans recommencer | |
 | S7 | SSD déjà rempli par l'appli web | Les fichiers déjà présents sont reconnus | |
 | S8 | Choisir la carte à la place du SSD, et l'inverse | Refus, ou question à laquelle répondre **Non** | |
 | S9 | Comparer la carte avant et après, sur un ordinateur | Aucun fichier modifié | |
@@ -47,9 +64,9 @@ Noter la vitesse moyenne de copie : l'objectif est 80 % de la vitesse de lecture
 Commencer dans un dossier de test du Drive. L'appli ne voit que les dossiers qu'elle a créés : une
 intervention créée à la main dans Google Drive n'apparaît pas dans la liste.
 
-1. Se connecter si besoin, puis **Envoyer un dossier ou des fichiers**.
-2. Cocher un dossier complet, **Continuer**, vérifier le nombre et le volume.
-3. **Créer une intervention** ou **Nouveau dossier** (par exemple `Jour3`), puis **Envoyer ici**.
+1. Se connecter si besoin, puis **Choisir quoi envoyer** : l'année la plus récente s'ouvre.
+2. Cocher un dossier complet, **Continuer avec 1 élément**, vérifier le nombre et le volume.
+3. **Choisir où l'envoyer**, au besoin **Nouvelle intervention** ou **Nouveau dossier** (par exemple `Jour3`), puis **Envoyer ici**.
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
@@ -58,31 +75,32 @@ intervention créée à la main dans Google Drive n'apparaît pas dans la liste.
 | E3 | Envoi d'au moins 40 Go, écran éteint | Terminé sans intervention | |
 | E4 | Mode avion 5 minutes | Reprise seule, sans repartir de zéro | |
 | E5 | Débrancher le SSD en plein fichier, puis le rebrancher | Son et message, puis reprise seule | |
-| E6 | Redémarrer le téléphone pendant l'envoi, le déverrouiller | File intacte. L'envoi repart seul, ou avec **Reprendre** | |
+| E6 | Redémarrer le téléphone pendant l'envoi, le déverrouiller | File intacte. L'envoi repart seul, ou avec **Reprendre l'envoi** | |
 | E7 | Même dossier relancé dans la même intervention | « Déjà dans Drive », aucun doublon | |
-| E8 | **Mettre en pause**, puis **Reprendre** | Reprise au bon endroit | |
+| E8 | **Pause**, puis **Reprendre l'envoi** | Reprise au bon endroit | |
 | E9 | Pourcentage total pendant E1 et E4 | Toujours croissant et cohérent | |
 | E10 | Comparer avec l'appli Google Drive, même lieu, même réseau | Au moins aussi rapide | |
 
 ## Lot 4 : tout en un
 
-Onglet **Carte**, **Sauvegarder et envoyer**, puis **Démarrer** et verrouiller le téléphone.
+Onglet **Carte**, **Analyser la carte**, **Sauvegarder et envoyer**, puis verrouiller le téléphone.
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
 | T1 | Une carte complète, sans rien toucher ensuite | Son à la fin de la copie (carte retirable, à l'arrêt), puis bilan « N sauvegardés et vérifiés, N envoyés et vérifiés, 0 échec » | |
 | T2 | Lancer sans réseau, puis retrouver le Wi-Fi | La copie se termine, puis l'envoi part seul | |
-| T3 | Fermer l'appli depuis les applis récentes pendant la copie | Copie et envoi continuent, ou **Reprendre** suffit | |
+| T3 | Fermer l'appli depuis les applis récentes pendant la copie | Copie et envoi continuent, ou **Reprendre la sauvegarde** suffit | |
 | T4 | Pendant un gros envoi, sauvegarder une deuxième carte | L'envoi s'arrête, la copie passe d'abord, l'envoi reprend ensuite | |
 | T5 | Retirer un fichier de la file avant la fin | « Ne pas formater » reste affiché | |
 
-Après chaque essai raté : onglet **Journaux**, **Partager**.
+Après chaque essai raté : onglet **Historique**, toucher la ligne, **Partager le journal**.
 
 ## Limites connues
 
 - L'envoi commence une fois **toute** la carte copiée, pas en même temps que la copie : la carte et le SSD
   partagent le hub. Faire les deux à la fois se décidera d'après les mesures.
-- Un support absent plus de 30 minutes met le travail en attente : il faut alors appuyer sur **Reprendre**.
+- Un support absent plus de 30 minutes met le travail en attente : il faut alors appuyer sur **Reprendre la sauvegarde**
+  ou **Reprendre l'envoi**.
 - Android limite la copie à 6 heures par jour en arrière-plan.
 - « Deux copies vérifiées » ne compte que les envois lancés par **Sauvegarder et envoyer**. Pour une carte
   sauvegardée puis envoyée par l'onglet Envoi, relancer **Sauvegarder et envoyer** sur la même intervention :
