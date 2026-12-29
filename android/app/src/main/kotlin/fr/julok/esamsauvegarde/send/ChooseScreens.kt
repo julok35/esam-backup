@@ -28,8 +28,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
+import fr.julok.esamsauvegarde.files.SupportNames
+import fr.julok.esamsauvegarde.files.supportNames
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.CheckLine
 import fr.julok.esamsauvegarde.ui.Detail
@@ -47,9 +50,10 @@ import fr.julok.esamsauvegarde.ui.files
 @Composable
 internal fun BrowseScreen(ui: SendUi) {
     val context = LocalContext.current
+    val ssd = supportNames()[Place.SSD] ?: SupportNames.fallback(Place.SSD)
     val free = ui.busy == null
     ScreenFrame(
-        ui.path.lastOrNull()?.name ?: "SSD",
+        ui.path.lastOrNull()?.name ?: ssd,
         onBack = { SendModel.back(context) },
         action = {
             MainAction(
@@ -74,7 +78,7 @@ internal fun BrowseScreen(ui: SendUi) {
             }
             items(ui.entries, key = { it.id }) { EntryLine(it, it.id in ui.chosen, free) }
             if (ui.path.isNotEmpty()) {
-                item(key = "chemin") { Detail("Emplacement : SSD / ${ui.path.joinToString(" / ") { it.name }}") }
+                item(key = "chemin") { Detail("Emplacement : $ssd / ${ui.path.joinToString(" / ") { it.name }}") }
             }
         }
     }

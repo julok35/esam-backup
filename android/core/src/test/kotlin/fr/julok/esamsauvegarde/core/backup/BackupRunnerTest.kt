@@ -107,6 +107,9 @@ class BackupRunnerTest {
         before.forEach { (path, content) -> assertArrayEquals(content, card.files.getValue(path).bytes) }
         assertTrue(progress.last().text, progress.last().text.startsWith("100 % - 3 fichiers sur 3"))
         assertTrue(progress.zipWithNext().all { (a, b) -> a.workDone <= b.workDone })
+        assertEquals(report.copied.map { it.name }, announced.flatten())
+        assertEquals(listOf(CopyStage.COPYING, CopyStage.CHECKING, CopyStage.DONE), progress.filter { it.path == video }.map { it.stage }.distinct())
+        assertEquals(card.files.keys, progress.map { it.path }.toSet())
     }
 
     @Test

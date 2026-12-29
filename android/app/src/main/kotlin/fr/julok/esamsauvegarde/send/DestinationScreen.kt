@@ -81,7 +81,7 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
                     mobile, onChange = onMobile,
                 )
             }
-            item { Text(ui.drivePath.joinToString(" / ") { it.name }, style = MaterialTheme.typography.titleLarge) }
+            item { Text((listOf("Google Drive") + ui.drivePath.map { it.name }).joinToString(" / "), style = MaterialTheme.typography.titleLarge) }
             if (ui.drivePath.size == 1) {
                 item { FolderLine(R.drawable.ic_create_folder, "Nouvelle intervention", free) { onCreate(Creation.INTERVENTION) } }
             }

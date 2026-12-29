@@ -47,6 +47,8 @@ class AppSmokeTest {
         screen.onNodeWithText("Choisir la carte").assertIsDisplayed()
         screen.onNodeWithText("Envoi").performClick()
         screen.waitUntil(30_000) { screen.onAllNodesWithText("Se connecter au Drive").fetchSemanticsNodes().isNotEmpty() }
+        screen.onNodeWithText("Fichiers").performClick()
+        screen.onNodeWithText("Source originelle", substring = true).assertIsDisplayed()
         screen.onNodeWithText("Historique").performClick()
         screen.waitUntil(30_000) { screen.onAllNodesWithText("Rien pour l'instant.", substring = true).fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithContentDescription("Réglages").performClick()

@@ -51,6 +51,24 @@ class DriveClientTest {
     }
 
     @Test
+    fun `tout le contenu visible en une recherche, page par page, avec les dossiers parents`() {
+        val year = client.getItem("dossier-1")
+        val intervention = client.createFolder("dossier-1", "2026-10-18 Dolly")
+        val deleted = client.createFolder("dossier-1", "Ancien")
+        drive.folders.getValue(deleted.id).trashed = true
+        for (n in 1..3) {
+            val id = "f$n"
+            drive.files[id] = FakeDrive.StoredFile(id, "$n.MP4", intervention.id, null, byteArrayOf(n.toByte()))
+        }
+        drive.pageSize = 2
+        val found = client.listVisible(year)
+        assertEquals(listOf("2026-10-18 Dolly", "1.MP4", "2.MP4", "3.MP4"), found.map { it.name })
+        assertEquals(listOf("dossier-1"), found.first().parents)
+        assertEquals(setOf(listOf(intervention.id)), found.drop(1).map { it.parents }.toSet())
+        assertEquals("drive-1", drive.requests.last().url.queryParameter("driveId"))
+    }
+
+    @Test
     fun `element introuvable`() = try {
         client.getItem("absent")
         fail()

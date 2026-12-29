@@ -15,6 +15,7 @@ import fr.julok.esamsauvegarde.copy.CardLine
 import fr.julok.esamsauvegarde.copy.CopyEssay
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyUiState
+import fr.julok.esamsauvegarde.copy.DriveLine
 import fr.julok.esamsauvegarde.copy.SsdLine
 import fr.julok.esamsauvegarde.copy.SupportQuestion
 import fr.julok.esamsauvegarde.copy.rememberCardPicker
@@ -114,6 +115,8 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean) {
                 CardLine(presence, free, pickCard)
                 HorizontalDivider(color = EsamColors.grid)
                 SsdLine(presence, free, pickSsd)
+                HorizontalDivider(color = EsamColors.grid)
+                DriveLine()
             }
             val safety = operation?.safety
             if (safety != null) Finished(operation, safety, run)
