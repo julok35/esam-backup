@@ -55,7 +55,7 @@ class FreshApp : ExternalResource() {
         field(FilesModel::class.java, "readAtMs").setLong(null, 0)
         restart(BackupModel::class.java, "mutable")
         field(BackupModel::class.java, "watched").set(null, null)
-        field(BackupModel::class.java, "watchedAtMs").setLong(null, 0)
+        field(BackupModel::class.java, "hiddenSinceAnalysis").setBoolean(null, false)
         field(BackupModel::class.java, "analysed").set(null, null)
         (field(BackupModel::class.java, "ready").get(null) as AtomicReference<*>).set(null)
         // Le vrai contrôle interrogerait Google.
