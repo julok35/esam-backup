@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -30,6 +31,7 @@ import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.SendPlan
@@ -41,6 +43,7 @@ import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
+import fr.julok.esamsauvegarde.send.QueueFeed
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendModel
 import java.io.File
@@ -155,6 +158,14 @@ class ScreensTest {
         screen.onNodeWithText("Drone M30T").performScrollTo().performClick()
         screen.onNode(hasText("Drone M30T") and hasSetTextAction()).assertExists()
         shot("carte-3-saisie")
+        // Replié, l'ordre de copie reste lisible ; un appui montre les choix.
+        screen.onNodeWithText("Les plus anciens d'abord").performScrollTo().performClick()
+        screen.onNodeWithText("Thermique (T)").performScrollTo().performClick()
+        waitFor("Thermique (T), puis le reste. Les plus anciens d'abord")
+        shot("carte-3b-ordre")
+        screen.onNodeWithText("Envoyer chaque fichier dès qu'il est copié").performScrollTo().performClick()
+        waitFor("La copie peut être plus lente.")
+        shot("carte-3c-envoi")
         // Le bouton reste visible, quel que soit le défilement.
         screen.onNodeWithText("Sauvegarder et envoyer").assertIsEnabled()
         screen.onNodeWithContentDescription("Retour").performClick()
@@ -216,9 +227,46 @@ class ScreensTest {
         waitForSsd()
         waitFor("Dernière carte : sauvegardée")
         shot("carte-7-bilan")
+        // L'envoi terminé, l'ancien « Ne pas formater » ne doit plus contredire le bilan.
+        memory.operation = memory.operation?.let { it.copy(safety = it.safety?.copy(sent = 84)) }
+        refresh()
+        waitFor("Drive : 84 fichiers vérifiés")
+        screen.onAllNodes(contains("Ne pas formater")).assertCountEquals(0)
+        shot("carte-8-deux-copies")
         screen.onNodeWithText("Historique").performClick()
         waitFor("Réussi et vérifié")
         shot("historique")
+    }
+
+    @Test
+    fun `envoi pendant la copie, chacun visible depuis l'autre`() {
+        connectDrive()
+        val target = BackupTarget("2026", "2026-10-18 Dolly et Max - Mont Granier", "Drone M30T")
+        BackupMemory(context).operation =
+            Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false, sendWhileCopying = true)
+        refresh()
+        val copy = checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte"))
+        val send = checkNotNull(RunHub.start(context, RunKind.QUEUE, "File d'envoi", alongside = true))
+        QueueFeed.set(Coming(60, 30_000_000_000))
+        try {
+            copy.overall(Overall(48_000_000_000, 78_000_000_000, "61 %", "24 fichiers sur 84 - 24 Go sur 39 Go"))
+            send.overall(Overall(9_000_000_000, 39_000_000_000, "23 %", "9 fichiers sur 84 - 9 Go sur 39 Go"))
+            waitFor("L'envoi avance en même temps")
+            waitFor("23 %")
+            shot("double-1-carte")
+            screen.onNodeWithText("Historique").performClick()
+            waitFor("61 %")
+            waitFor("23 %")
+            shot("double-2-historique")
+            screen.onNodeWithText("Envoi").performClick()
+            waitFor("La copie de la carte continue")
+            screen.onNodeWithText("Pause").assertIsEnabled()
+            shot("double-3-envoi")
+        } finally {
+            QueueFeed.set(null)
+            send.finish(RunOutcome.CANCELLED, "Essai")
+            copy.finish(RunOutcome.CANCELLED, "Essai")
+        }
     }
 
     @Test

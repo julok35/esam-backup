@@ -46,16 +46,16 @@ import fr.julok.esamsauvegarde.ui.files
 internal fun BackupScreen() {
     val context = LocalContext.current
     val ui by BackupModel.state.collectAsStateWithLifecycle()
-    val run by RunHub.state.collectAsStateWithLifecycle()
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
     // Un envoi en cours n'empêche pas de sauvegarder la carte suivante : il laisse la place.
-    val running = run.let { it != null && it.outcome == null && it.kind != RunKind.QUEUE }
+    val running = runs.active.any { it.kind != RunKind.QUEUE }
     LifecycleResumeEffect(running) {
         CopyModel.refresh(context)
         BackupModel.refresh(context)
         onPauseOrDispose { }
     }
     val prepared = ui.prepared
-    val mine = run?.takeIf { it.kind == RunKind.BACKUP }
+    val mine = runs.copy?.takeIf { it.kind == RunKind.BACKUP }
     BackHandler(enabled = prepared != null) { BackupModel.leave() }
     when {
         mine != null && mine.outcome == null -> InProgress(mine, ui.operation)
@@ -83,7 +83,8 @@ private fun InProgress(run: RunState, operation: Operation?) {
             }
             if (!run.needsAction) {
                 Detail(
-                    if (operation?.send == true) "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie, puis l'envoi suivra tout seul."
+                    if (operation?.sendWhileCopying == true) "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie. L'envoi avance en même temps."
+                    else if (operation?.send == true) "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie, puis l'envoi suivra tout seul."
                     else "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie.",
                 )
             }
@@ -157,7 +158,9 @@ private fun Interrupted(operation: Operation, run: RunState?) = Panel {
 /** Bilan de la carte : où sont les fichiers, et si elle peut être formatée. */
 @Composable
 private fun Finished(operation: Operation, safety: CardSafety, run: RunState?) {
-    val lines = run?.message?.lines().orEmpty().filter { it.isNotBlank() && it != safety.advice }
+    // Écrit à la fin de la copie : l'envoi a pu avancer depuis, et le conseil changer.
+    val outdated = setOf(safety.advice, safety.copy(sent = 0, sendFailed = 0).advice, SEND_STARTS, SEND_CONTINUES)
+    val lines = run?.message?.lines().orEmpty().filter { it.isNotBlank() && it !in outdated }
     Panel {
         Verdict(
             if (safety.complete) "Dernière carte : sauvegardée" else "Dernière carte : incomplète",
@@ -179,5 +182,5 @@ private fun driveText(safety: CardSafety): String = when {
     safety.toSend == 0 -> "rien d'envoyé avec cette sauvegarde"
     safety.sent == safety.toSend -> "${files(safety.sent)} ${if (safety.sent > 1) "vérifiés" else "vérifié"}"
     safety.sendFailed > 0 -> "${safety.sent} sur ${safety.toSend}, ${safety.sendFailed} en échec à relancer dans l'onglet Envoi"
-    else -> "${files(safety.toSend)} à envoyer, à suivre dans l'onglet Envoi"
+    else -> "${files(safety.toSend)} à envoyer. Gardez le SSD branché."
 }

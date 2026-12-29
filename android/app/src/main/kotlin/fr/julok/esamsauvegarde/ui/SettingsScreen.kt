@@ -24,8 +24,8 @@ import fr.julok.esamsauvegarde.run.RunHub
 
 @Composable
 internal fun SettingsScreen(onBack: () -> Unit, onEssays: () -> Unit) {
-    val run by RunHub.state.collectAsStateWithLifecycle()
-    val free = run.let { it == null || it.outcome != null }
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
+    val free = runs.active.isEmpty()
     val pickSsd = rememberSsdPicker()
     val presence = rememberPresence(free)
     ScreenFrame("Réglages", onBack) {

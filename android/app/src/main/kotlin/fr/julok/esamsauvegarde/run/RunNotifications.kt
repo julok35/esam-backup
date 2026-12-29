@@ -15,8 +15,11 @@ import fr.julok.esamsauvegarde.core.metrics.phaseLabel
 object RunNotifications {
     const val COPY_ID = 1
     const val UPLOAD_ID = 2
-    const val FINISHED_ID = 3
+    private const val FINISHED_ID = 3
     const val QUEUE_ID = 4
+
+    /** À part : la fin de l'envoi n'efface pas celle d'une copie qui avançait en même temps. */
+    private const val SEND_FINISHED_ID = 5
 
     private const val ONGOING_CHANNEL = "essai_en_cours"
     private const val FINISHED_CHANNEL = "essai_termine"
@@ -68,7 +71,7 @@ object RunNotifications {
             .setAutoCancel(true)
             .build()
         // Sans l'accord de l'utilisateur, Android ignore la notification : l'écran reste la référence.
-        manager(context).notify(FINISHED_ID, notification)
+        manager(context).notify(state.kind.lane.finishedId, notification)
     }
 
     /** Prévient avec un son qu'il faut faire quelque chose, sans que le travail soit terminé. */
@@ -80,10 +83,14 @@ object RunNotifications {
             .setSubText(kind.label)
             .setAutoCancel(true)
             .build()
-        manager(context).notify(FINISHED_ID, notification)
+        manager(context).notify(kind.lane.finishedId, notification)
     }
 
-    fun clearFinished(context: Context) = manager(context).cancel(FINISHED_ID)
+    /** [lane] : ne retire que ce qui la concerne, quand l'autre travaille aussi. */
+    fun clearFinished(context: Context, lane: Lane? = null) =
+        Lane.entries.filter { lane == null || it == lane }.forEach { manager(context).cancel(it.finishedId) }
+
+    private val Lane.finishedId: Int get() = if (this == Lane.COPY) FINISHED_ID else SEND_FINISHED_ID
 
     private fun builder(context: Context, channel: String): Notification.Builder {
         val open = PendingIntent.getActivity(

@@ -7,11 +7,13 @@ import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.requireUsableVolumes
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.ExistingIntervention
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.TargetFinder
 import fr.julok.esamsauvegarde.core.backup.isoInstant
 import fr.julok.esamsauvegarde.core.card.CardStatus
+import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.PlanDecision
 import fr.julok.esamsauvegarde.core.naming.mostFrequentCaptureDate
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -45,7 +47,15 @@ internal data class BackupUi(
     /** Dernière sauvegarde lancée, terminée ou non. */
     val operation: Operation? = null,
     val recentSources: List<String> = emptyList(),
+    /** Par quels fichiers commencer. Gardé d'une carte à l'autre. */
+    val order: CopyOrder = CopyOrder(),
+    /** Envoyer chaque fichier dès qu'il est vérifié sur le SSD. Gardé d'une carte à l'autre. */
+    val sendWhileCopying: Boolean = false,
 )
+
+/** Fichiers pas encore sauvegardés, ou à contrôler. */
+internal val PreparedBackup.toCopy: List<ImportCandidate>
+    get() = plan.files.filter { it.decision != PlanDecision.SKIP_QUICK }.map { it.candidate }
 
 /** Parcours de sauvegarde : analyser la carte, dire l'intervention, démarrer. */
 internal object BackupModel {
@@ -59,7 +69,22 @@ internal object BackupModel {
 
     fun refresh(context: Context) {
         val memory = BackupMemory(context)
-        mutable.update { it.copy(operation = memory.operation, recentSources = memory.recentSources) }
+        mutable.update {
+            it.copy(
+                operation = memory.operation, recentSources = memory.recentSources,
+                order = memory.order, sendWhileCopying = memory.sendWhileCopying,
+            )
+        }
+    }
+
+    fun setOrder(context: Context, order: CopyOrder) {
+        BackupMemory(context).order = order
+        mutable.update { it.copy(order = order) }
+    }
+
+    fun setSendWhileCopying(context: Context, chosen: Boolean) {
+        BackupMemory(context).sendWhileCopying = chosen
+        mutable.update { it.copy(sendWhileCopying = chosen) }
     }
 
     /** Analyse déjà faite, à utiliser une seule fois : la carte peut changer ensuite. */
@@ -73,8 +98,8 @@ internal object BackupModel {
         val ssd = SsdStore(context, ssdTree)
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
         if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act "Cette carte ne contient aucun fichier."
-        val new = prepared.plan.files.filter { it.decision != PlanDecision.SKIP_QUICK }.ifEmpty { prepared.plan.files }
-        val date = mostFrequentCaptureDate(new.map { it.candidate.mtime }, System.currentTimeMillis(), ZoneId.systemDefault())
+        val new = prepared.toCopy.ifEmpty { prepared.plan.files.map { it.candidate } }
+        val date = mostFrequentCaptureDate(new.map { it.mtime }, System.currentTimeMillis(), ZoneId.systemDefault())
         mutable.update { it.copy(prepared = prepared, date = date, nearby = TargetFinder(ssd).nearby(date)) }
         null
     }
@@ -114,6 +139,9 @@ internal object BackupModel {
         BackupMemory(context).operation = Operation(
             target, isoInstant(System.currentTimeMillis()), prepared.fingerprint.id, send,
             olderSafe = prepared.known?.status == CardStatus.ARCHIVED,
+            // Un choix gardé d'une autre carte, et que l'écran n'a pas montré, ne compte pas.
+            order = ui.order.limitedTo(prepared.toCopy.map { it.name }),
+            sendWhileCopying = send && ui.sendWhileCopying,
         )
         BackupMemory(context).rememberSource(source)
         ready.set(prepared)
@@ -125,14 +153,14 @@ internal object BackupModel {
         launch(context, null, null)
     }
 
-    /** L'envoi est posé tout de suite, appli visible comme Android l'exige : il attendra la fin de la copie. */
+    /** L'envoi est posé tout de suite, appli visible comme Android l'exige : il attendra son premier fichier. */
     private suspend fun launch(context: Context, prepared: PreparedBackup?, allowMobileData: Boolean?): String? {
         val queue = QueueStore.get(context)
         // La copie est prioritaire : un envoi en cours s'arrête, puis reprend après elle.
         val interrupted = SendJobService.running.value && queue.state.value.hasWork
         if (interrupted) {
             SendJobService.pause(context)
-            withTimeoutOrNull(PAUSE_WAIT_MS) { RunHub.state.first { it == null || it.outcome != null } }
+            withTimeoutOrNull(PAUSE_WAIT_MS) { RunHub.runs.first { it.active.isEmpty() } }
                 ?: return "L'envoi en cours tarde à s'arrêter. Réessayez dans un instant."
         }
         val send = BackupMemory(context).operation?.send == true

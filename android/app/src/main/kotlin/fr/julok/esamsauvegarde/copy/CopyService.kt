@@ -66,7 +66,7 @@ class CopyService : Service() {
             // Exigé par Android à chaque démarrage, même si un essai est déjà en cours.
             startForeground(
                 RunNotifications.COPY_ID,
-                RunNotifications.ongoing(this, title, if (running != null) RunHub.state.value else null),
+                RunNotifications.ongoing(this, title, if (running != null) RunHub.runs.value.copy else null),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } catch (_: IllegalStateException) {
@@ -128,7 +128,7 @@ class CopyService : Service() {
             val job = current ?: return
             getSystemService(NotificationManager::class.java).notify(
                 RunNotifications.COPY_ID,
-                RunNotifications.ongoing(this@CopyService, job.title, RunHub.state.value),
+                RunNotifications.ongoing(this@CopyService, job.title, RunHub.runs.value.copy),
             )
             main.postDelayed(this, NOTIFICATION_PERIOD_MS)
         }
@@ -143,7 +143,7 @@ class CopyService : Service() {
         stopSelf(lastStartId)
         CopyModel.refresh(app)
         BackupModel.refresh(app)
-        RunHub.state.value?.takeIf { it.outcome != null }?.let { RunNotifications.finished(app, it) }
+        RunHub.runs.value.copy?.takeIf { it.outcome != null }?.let { RunNotifications.finished(app, it) }
     }
 
     /** Android limite ces services à 6 h par jour et exige un arrêt en quelques secondes. */

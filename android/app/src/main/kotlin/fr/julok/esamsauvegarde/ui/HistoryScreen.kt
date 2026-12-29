@@ -36,7 +36,7 @@ import fr.julok.esamsauvegarde.run.JournalEntry
 import fr.julok.esamsauvegarde.run.JournalStore
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
-import fr.julok.esamsauvegarde.run.RunState
+import fr.julok.esamsauvegarde.run.Runs
 import fr.julok.esamsauvegarde.run.label
 import fr.julok.esamsauvegarde.run.mainPhase
 import fr.julok.esamsauvegarde.run.outcomeGap
@@ -49,17 +49,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun HistoryScreen(state: RunState?) {
+internal fun HistoryScreen(runs: Runs) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { JournalStore(context.applicationContext) }
     var entries by remember { mutableStateOf<List<JournalEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    val activeRunId = state?.takeIf { it.outcome == null }?.runId
+    val active = runs.active.map { it.runId }
 
     // Relu à l'ouverture de l'écran, au début et à la fin d'un travail.
-    LaunchedEffect(state?.runId, state?.outcome) {
+    LaunchedEffect(runs.all.map { it.runId to it.outcome }) {
         entries = withContext(Dispatchers.IO) { store.list() }
     }
     val share: (String) -> Unit = { runId ->
@@ -84,7 +84,7 @@ internal fun HistoryScreen(state: RunState?) {
                 list.isEmpty() -> item { Body("Rien pour l'instant. Chaque sauvegarde et chaque envoi apparaîtra ici, avec son résultat.") }
                 else -> items(list, key = { it.runId }) { entry ->
                     HistoryLine(
-                        entry, running = entry.runId == activeRunId, open = entry.runId == opened,
+                        entry, running = entry.runId in active, open = entry.runId == opened,
                         onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
                     )
                 }

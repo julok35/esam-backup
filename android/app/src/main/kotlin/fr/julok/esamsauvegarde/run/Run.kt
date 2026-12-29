@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.concurrent.atomic.AtomicBoolean
 
 enum class RunKind {
     /** Essai B du lot 1. */
@@ -25,6 +24,11 @@ enum class RunKind {
     /** Sauvegarde d'une carte entière sur le SSD. */
     BACKUP,
 }
+
+/** Place occupée par un travail : un seul à la fois dans chacune. */
+enum class Lane { COPY, SEND }
+
+val RunKind.lane: Lane get() = if (this == RunKind.COPY || this == RunKind.BACKUP) Lane.COPY else Lane.SEND
 
 /** Issue d'un essai. Seul [VERIFIED] est une réussite. */
 enum class RunOutcome {
@@ -78,6 +82,13 @@ data class RunState(
     val overall: Overall? = null,
 )
 
+/** Dernier travail de chaque place, en cours ou terminé depuis l'ouverture de l'appli. */
+data class Runs(val copy: RunState? = null, val send: RunState? = null) {
+    val all: List<RunState> get() = listOfNotNull(copy, send)
+    val active: List<RunState> get() = all.filter { it.outcome == null }
+    fun active(kind: RunKind): RunState? = active.firstOrNull { it.kind == kind }
+}
+
 /** Un essai en cours : reçoit la progression, tient le journal, alimente l'écran. */
 interface RunSession : ProgressListener, Journal {
     val runId: String
@@ -92,37 +103,51 @@ interface RunSession : ProgressListener, Journal {
     fun finish(outcome: RunOutcome, message: String)
 }
 
-/** Un seul travail à la fois : la mesure et la preuve de relecture seraient faussées sinon. */
+/**
+ * Un seul travail à la fois, pour ne pas partager le hub ni fausser les mesures. Seule exception, à la demande
+ * de Julok : l'envoi pendant la sauvegarde. La preuve de relecture reste juste, car elle se compte fil par fil.
+ */
 object RunHub {
-    private val mutable = MutableStateFlow<RunState?>(null)
+    private val mutable = MutableStateFlow(Runs())
+    val runs: StateFlow<Runs> = mutable.asStateFlow()
 
-    /** Essai en cours, ou dernier essai terminé depuis l'ouverture de l'appli. */
-    val state: StateFlow<RunState?> = mutable.asStateFlow()
+    private val busy = HashSet<Lane>()
 
-    private val busy = AtomicBoolean(false)
+    private fun take(lane: Lane, alongside: Boolean) = synchronized(busy) {
+        if (lane in busy || (busy.isNotEmpty() && !alongside)) false else busy.add(lane)
+    }
+
+    private fun release(lane: Lane) {
+        synchronized(busy) { busy.remove(lane) }
+    }
 
     /**
      * Ouvre un essai, ou retourne null si un autre est en cours. [resumeRunId] poursuit le
-     * journal d'un envoi interrompu.
+     * journal d'un envoi interrompu. [alongside] : accepte de travailler à côté de l'autre place.
      */
-    fun start(context: Context, kind: RunKind, title: String, resumeRunId: String? = null): RunSession? {
-        if (!busy.compareAndSet(false, true)) return null
+    fun start(context: Context, kind: RunKind, title: String, resumeRunId: String? = null, alongside: Boolean = false): RunSession? {
+        val lane = kind.lane
+        if (!take(lane, alongside)) return null
         try {
             return ActiveRun.open(
                 context = context.applicationContext,
                 kind = kind,
                 title = title,
                 resumeRunId = resumeRunId,
-                publish = { mutable.value = it },
+                publish = { state -> change(lane) { state } },
                 update = { runId, change ->
                     // Une mesure en retard ne doit pas toucher un essai terminé ou l'essai suivant.
-                    mutable.update { if (it != null && it.runId == runId && it.outcome == null) change(it) else it }
+                    change(lane) { if (it != null && it.runId == runId && it.outcome == null) change(it) else it }
                 },
-                release = { busy.set(false) },
+                release = { release(lane) },
             )
         } catch (error: Throwable) {
-            busy.set(false)
+            release(lane)
             throw error
         }
+    }
+
+    private fun change(lane: Lane, next: (RunState?) -> RunState?) = mutable.update {
+        if (lane == Lane.COPY) it.copy(copy = next(it.copy)) else it.copy(send = next(it.send))
     }
 }

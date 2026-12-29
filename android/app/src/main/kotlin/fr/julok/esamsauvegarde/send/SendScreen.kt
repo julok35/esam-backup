@@ -35,6 +35,7 @@ import fr.julok.esamsauvegarde.copy.SupportQuestion
 import fr.julok.esamsauvegarde.copy.rememberSsdPicker
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.percentDone
+import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueItem
@@ -93,6 +94,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
     val supports by CopyModel.state.collectAsStateWithLifecycle()
     val live by SendJobService.live.collectAsStateWithLifecycle()
     val running by SendJobService.running.collectAsStateWithLifecycle()
+    val coming by QueueFeed.state.collectAsStateWithLifecycle()
     val connect = rememberDriveConnect()
     val pickSsd = rememberSsdPicker()
     val free = ui.busy == null
@@ -106,12 +108,12 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
                 !connected -> MainAction("Se connecter au Drive", connecting == null, connecting, connect)
                 supports.ssdQuestion != null -> Detail("Répondez d'abord à la question sur le SSD.")
                 !supports.hasSsd -> MainAction("Choisir le SSD", free && !supports.checking, ui.busy, pickSsd)
-                else -> QueueActions(queue, running, free, ui.busy)
+                else -> QueueActions(queue, coming, running, free, ui.busy)
             }
         },
     ) {
         if (queue == null) return@ScreenFrame
-        if (queue.items.isEmpty()) {
+        if (queue.items.isEmpty() && coming == null) {
             ScrollBody {
                 ui.error?.let { Notice(it) }
                 if (!connected) DriveFeedback()
@@ -128,7 +130,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
                 }
             }
         } else {
-            QueueList(ui, queue, live, running, free) {
+            QueueList(ui, queue, coming, live, running, free) {
                 if (!connected) DriveFeedback()
                 SupportQuestion(free, pickSsd)
             }
@@ -138,18 +140,19 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
 
 /** Ce qui fait avancer la file d'abord, un nouvel envoi ensuite. */
 @Composable
-private fun ColumnScope.QueueActions(queue: QueueSnapshot, running: Boolean, free: Boolean, busy: String?) {
+private fun ColumnScope.QueueActions(queue: QueueSnapshot, coming: Coming?, running: Boolean, free: Boolean, busy: String?) {
     val context = LocalContext.current
     val failures = queue.items.count { it.status == ItemStatus.FAILED }
     val stopped = queue.settings.paused || queue.settings.blockedBy != null
+    val active = queue.hasWork || coming != null
     val add = { SendModel.startChoosing(context) }
     when {
         busy != null -> MainAction(busy, false, busy) {}
-        queue.hasWork && !running && stopped -> {
+        active && !running && stopped -> {
             MainAction("Reprendre l'envoi", free) { SendModel.resume(context) }
             QuietAction("Ajouter des fichiers", free, Modifier.fillMaxWidth(), add)
         }
-        queue.hasWork -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        active -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryAction("Pause", free, Modifier.weight(1f)) { SendModel.pause(context) }
             SecondaryAction("Ajouter", free, Modifier.weight(1f), add)
         }
@@ -163,7 +166,8 @@ private fun ColumnScope.QueueActions(queue: QueueSnapshot, running: Boolean, fre
 
 @Composable
 private fun QueueList(
-    ui: SendUi, queue: QueueSnapshot, live: Map<Long, FileProgress>, running: Boolean, free: Boolean, before: @Composable () -> Unit,
+    ui: SendUi, queue: QueueSnapshot, coming: Coming?, live: Map<Long, FileProgress>, running: Boolean, free: Boolean,
+    before: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     var showPending by rememberSaveable { mutableStateOf(false) }
@@ -177,7 +181,7 @@ private fun QueueList(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 before()
-                QueueSummary(queue, live, running, free)
+                QueueSummary(queue, coming, live, running, free)
             }
         }
         if (failed.isNotEmpty()) {
@@ -202,7 +206,7 @@ private fun QueueList(
             item(key = "arrives") { FoldLine("Arrivés dans Drive : ${arrived.size}", showArrived) { showArrived = !showArrived } }
             if (showArrived) lines(arrived, live, free)
         }
-        item(key = "vider") { ClearQueue(queue.hasWork, free) }
+        if (queue.items.isNotEmpty()) item(key = "vider") { ClearQueue(queue.hasWork, coming != null, free) }
     }
 }
 
@@ -210,11 +214,13 @@ private fun LazyListScope.lines(items: List<QueueItem>, live: Map<Long, FileProg
     items(items, key = { it.id }) { QueueLine(it, live[it.id], free) }
 
 @Composable
-private fun QueueSummary(queue: QueueSnapshot, live: Map<Long, FileProgress>, running: Boolean, free: Boolean) {
+private fun QueueSummary(queue: QueueSnapshot, coming: Coming?, live: Map<Long, FileProgress>, running: Boolean, free: Boolean) {
     val context = LocalContext.current
-    val run by RunHub.state.collectAsStateWithLifecycle()
-    val sending = run?.takeIf { it.kind == RunKind.QUEUE && it.outcome == null }
-    val totals = QueueTotals.of(queue.items, live)
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
+    val run = runs.send?.takeIf { it.kind == RunKind.QUEUE }
+    val sending = run?.takeIf { it.outcome == null }
+    val totals = QueueTotals.of(queue.items, live, coming)
+    val active = queue.hasWork || coming != null
     val settings = queue.settings
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (sending != null) {
@@ -223,10 +229,11 @@ private fun QueueSummary(queue: QueueSnapshot, live: Map<Long, FileProgress>, ru
             val percent = percentDone(totals.bytesArrived, totals.bytes)
             val blocked = settings.blockedBy
             when {
-                !queue.hasWork && totals.filesFailed == 0 -> Notice("Tout est arrivé et vérifié.", Tone.SUCCESS)
-                !queue.hasWork -> Notice("Terminé, avec des échecs à relancer.", Tone.WARNING)
+                !active && totals.filesFailed == 0 -> Notice("Tout est arrivé et vérifié.", Tone.SUCCESS)
+                !active -> Notice("Terminé, avec des échecs à relancer.", Tone.WARNING)
                 blocked != null -> Notice(blocked, Tone.WARNING)
                 settings.paused -> Notice("Envoi en pause. Il reprendra où il en était.", Tone.INFO)
+                coming != null -> Notice("L'envoi partira dès le premier fichier copié et vérifié.", Tone.INFO)
                 running -> Notice("L'envoi commencera quand la carte sera copiée.", Tone.INFO)
                 else -> {
                     Notice(
@@ -236,18 +243,19 @@ private fun QueueSummary(queue: QueueSnapshot, live: Map<Long, FileProgress>, ru
                     QuietAction("Relancer maintenant", free) { SendModel.resume(context) }
                 }
             }
-            if (queue.hasWork) Text("${percent ?: 0} %", style = MaterialTheme.typography.displayLarge)
-            if (queue.hasWork) ProgressBar(percent ?: 0)
+            if (active) Text("${percent ?: 0} %", style = MaterialTheme.typography.displayLarge)
+            if (active) ProgressBar(percent ?: 0)
             Text(totals.detail, style = MaterialTheme.typography.titleMedium.tabular())
         }
-        if (queue.hasWork) {
+        if (coming != null && sending != null) Detail("La copie de la carte continue. Chaque fichier s'ajoute ici dès qu'il est vérifié sur le SSD.")
+        if (active) {
             SwitchLine(
                 "Utiliser aussi les données mobiles",
                 if (settings.allowMobileData) "Reste ${formatBytes(totals.bytes - totals.bytesArrived)} à envoyer." else "L'envoi se fait en Wi-Fi seulement.",
                 settings.allowMobileData, free,
             ) { SendModel.setMobileData(context, it) }
         }
-        run?.takeIf { it.kind == RunKind.QUEUE }?.let { RunDetails(it) }
+        run?.let { RunDetails(it) }
     }
 }
 
@@ -305,14 +313,15 @@ private fun LineMenu(item: QueueItem, free: Boolean) {
 }
 
 @Composable
-private fun ClearQueue(hasWork: Boolean, free: Boolean) {
+private fun ClearQueue(hasWork: Boolean, copying: Boolean, free: Boolean) {
     val context = LocalContext.current
     var confirming by rememberSaveable { mutableStateOf(false) }
     QuietAction("Vider la file", free) { confirming = true }
     if (confirming) {
         ConfirmDialog(
             "Vider la file ?",
-            if (hasWork) "L'envoi s'arrête et l'appli oublie ces fichiers. Rien n'est supprimé, ni sur le SSD ni sur Drive."
+            if (copying) "L'envoi de cette carte est annulé. Sa copie sur le SSD continue. Rien n'est supprimé, ni sur le SSD ni sur Drive."
+            else if (hasWork) "L'envoi s'arrête et l'appli oublie ces fichiers. Rien n'est supprimé, ni sur le SSD ni sur Drive."
             else "L'appli oublie cette liste. Rien n'est supprimé, ni sur le SSD ni sur Drive.",
             "Vider", { SendModel.clear(context) }, { confirming = false },
         )

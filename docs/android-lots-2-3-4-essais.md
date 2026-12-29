@@ -42,7 +42,7 @@ dentée ouvre les **Réglages** : SSD, compte Drive, et essais techniques du lot
 1. Choisir la carte, puis le SSD, comme au lot 1.
 2. **Analyser la carte** : nombre de fichiers, volume, fichiers déjà sauvegardés.
 3. Choisir une intervention proposée, ou en saisir une nouvelle, et le nom de l'appareil.
-4. Couper **Envoyer ensuite vers le Drive**, appuyer sur **Sauvegarder**, et éteindre l'écran.
+4. Couper **Envoyer aussi vers le Drive**, appuyer sur **Sauvegarder**, et éteindre l'écran.
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
@@ -56,6 +56,17 @@ dentée ouvre les **Réglages** : SSD, compte Drive, et essais techniques du lot
 | S8 | Choisir la carte à la place du SSD, et l'inverse | Refus, ou question à laquelle répondre **Non** | |
 | S9 | Comparer la carte avant et après, sur un ordinateur | Aucun fichier modifié | |
 | S10 | Comparer les fichiers déjà présents sur le SSD | Aucun changement en dehors du nouveau dossier et de `ESAM/_systeme/` | |
+
+**Par quoi commencer ?** (sous l'appareil, une ligne à toucher pour l'ouvrir) : plus anciens ou plus récents d'abord, puis, si on le veut, vidéos,
+photos, et caméras Écran (S), Thermique (T), Zoom (Z), Grand angle (W). Seuls les choix présents sur la carte sont
+proposés. Le reste de la carte est toujours copié ensuite.
+
+| N° | Essai | Réussite si | Résultat et date |
+|---|---|---|---|
+| O1 | « Les plus récents d'abord » | La dernière vidéo filmée est copiée en premier | |
+| O2 | « Vidéos » et « Thermique (T) » | Les vidéos `_T` d'abord, puis tout le reste. Bilan complet | |
+| O3 | Comparer les caméras proposées avec les fichiers de la carte | Aucune ne manque, y compris Écran | |
+| O4 | **Arrêter la sauvegarde**, puis **Reprendre la sauvegarde** | Le même ordre continue | |
 
 Noter la vitesse moyenne de copie : l'objectif est 80 % de la vitesse de lecture de la carte.
 
@@ -93,12 +104,29 @@ Onglet **Carte**, **Analyser la carte**, **Sauvegarder et envoyer**, puis verrou
 | T4 | Pendant un gros envoi, sauvegarder une deuxième carte | L'envoi s'arrête, la copie passe d'abord, l'envoi reprend ensuite | |
 | T5 | Retirer un fichier de la file avant la fin | « Ne pas formater » reste affiché | |
 
+Même parcours, en activant **Envoyer chaque fichier dès qu'il est copié** :
+
+| N° | Essai | Réussite si | Résultat et date |
+|---|---|---|---|
+| P1 | Une carte complète, écran éteint | L'envoi démarre après le premier fichier vérifié, et le bilan final est le même que T1 | |
+| P2 | Même carte, même connexion, avec puis sans l'option (nouvelle intervention à chaque fois) | Noter les deux vitesses de copie et les deux durées totales : l'option vaut le coup si le total baisse | |
+| P3 | Débrancher la carte pendant la copie | L'envoi continue avec ce qui est déjà copié, puis la copie reprend toute seule | |
+| P4 (SSD sans données uniques) | Débrancher le SSD pendant les deux | Copie et envoi attendent, puis reprennent tous les deux | |
+| P5 | **Arrêter la sauvegarde**, puis **Reprendre la sauvegarde** | Les fichiers déjà copiés partent quand même. Aucun doublon dans Drive | |
+| P6 | Onglet **Envoi**, **Pause** pendant la copie, puis **Reprendre l'envoi** | La copie n'est pas touchée, l'envoi repart | |
+| P7 | **Vider la file** pendant la copie | La copie va au bout, plus rien ne part, et « Ne pas formater » reste affiché | |
+| P8 | Téléphone chaud, fin d'une longue carte | Pas d'arrêt par Android. Noter la température affichée | |
+
 Après chaque essai raté : onglet **Historique**, toucher la ligne, **Partager le journal**.
 
 ## Limites connues
 
-- L'envoi commence une fois **toute** la carte copiée, pas en même temps que la copie : la carte et le SSD
-  partagent le hub. Faire les deux à la fois se décidera d'après les mesures.
+- Envoyer pendant la copie peut la ralentir, car la carte et le SSD partagent le hub : l'option est donc coupée
+  au départ, puis l'appli garde le dernier choix. À trancher avec l'essai P2.
+- L'ordre choisi vaut pour l'onglet **Carte** et l'envoi qui suit, pas pour un envoi lancé depuis l'onglet
+  **Envoi** : sur le SSD, la date d'un fichier est celle de sa copie, pas celle du tournage.
+- La caméra est lue dans le nom donné par le drone (`DJI_..._T.MP4`). Un fichier renommé n'est pas reconnu : il
+  est copié avec le reste.
 - Un support absent plus de 30 minutes met le travail en attente : il faut alors appuyer sur **Reprendre la sauvegarde**
   ou **Reprendre l'envoi**.
 - Android limite la copie à 6 heures par jour en arrière-plan.

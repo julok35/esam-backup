@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 interface QueuePersistence {
     fun load(): QueueSnapshot
-    fun add(batch: QueueBatch, folders: List<QueueFolder>, items: List<QueueItem>)
+
+    /** [batch] : lot à créer, ou null si [items] complète un lot déjà enregistré. */
+    fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>)
     fun save(items: List<QueueItem>)
     fun save(folder: QueueFolder)
     fun save(settings: QueueSettings)
@@ -28,20 +30,29 @@ class UploadQueue(private val persistence: QueuePersistence) {
     private val mutable = MutableStateFlow(persistence.load())
     val state: StateFlow<QueueSnapshot> = mutable.asStateFlow()
 
+    // Jamais réutilisés : un envoi qui finit de s'arrêter écrirait sinon dans le fichier ajouté à sa place.
+    private var lastBatch = mutable.value.batches.maxOfOrNull { it.id } ?: 0
+    private var lastFolder = mutable.value.folders.maxOfOrNull { it.id } ?: 0
+    private var lastItem = mutable.value.items.maxOfOrNull { it.id } ?: 0
+
     fun item(id: Long): QueueItem? = mutable.value.items.firstOrNull { it.id == id }
     fun folder(id: Long): QueueFolder? = mutable.value.folders.firstOrNull { it.id == id }
 
     /**
      * Ajoute un envoi à la suite. [target] : dossier de Drive désigné ou créé par l'appli. Un fichier déjà
      * en attente vers le même dossier n'est pas ajouté deux fois. Null si rien n'est à ajouter.
+     *
+     * [into] : lot à compléter au lieu d'en créer un. Un fichier qu'il contient déjà, même envoyé, n'est
+     * pas ajouté de nouveau.
      */
     @Synchronized
-    fun add(plan: SendPlan, target: TargetFolder, nowMs: Long): QueueBatch? {
+    fun add(plan: SendPlan, target: TargetFolder, nowMs: Long, into: QueueBatch? = null): QueueBatch? {
         require(plan.files.isNotEmpty()) { "Rien à envoyer" }
         val before = mutable.value
-        val batch = QueueBatch((before.batches.maxOfOrNull { it.id } ?: 0) + 1, plan.title, nowMs)
-        var nextFolder = (before.folders.maxOfOrNull { it.id } ?: 0) + 1
-        var nextItem = (before.items.maxOfOrNull { it.id } ?: 0) + 1
+        val existing = into?.takeIf { it in before.batches }
+        val batch = existing ?: QueueBatch(lastBatch + 1, plan.title, nowMs)
+        var nextFolder = lastFolder + 1
+        var nextItem = lastItem + 1
 
         // Un dossier déjà dans la file est repris : deux envois à la suite ne créent pas deux dossiers.
         val known = before.folders.toMutableList()
@@ -61,7 +72,8 @@ class UploadQueue(private val persistence: QueuePersistence) {
         fun folderFor(path: List<String>): QueueFolder = folderOf.getOrPut(path) {
             reuseOrAdd(folderFor(path.dropLast(1)).id, path.last(), null)
         }
-        val waiting = before.items.filter { it.status == ItemStatus.PENDING }.mapTo(HashSet()) { it.folderId to it.parts }
+        val waiting = before.items.filter { it.status == ItemStatus.PENDING || it.batchId == existing?.id }
+            .mapTo(HashSet()) { it.folderId to it.parts }
         val items = plan.files.mapNotNull { file ->
             val folderId = folderFor(file.path).id
             if (!waiting.add(folderId to file.parts)) return@mapNotNull null
@@ -81,9 +93,12 @@ class UploadQueue(private val persistence: QueuePersistence) {
             )
         }
         if (items.isEmpty()) return null
-        persistence.add(batch, created, items)
+        persistence.add(batch.takeIf { existing == null }, created, items)
+        lastBatch = maxOf(lastBatch, batch.id)
+        lastFolder = nextFolder - 1
+        lastItem = nextItem - 1
         mutable.value = before.copy(
-            batches = before.batches + batch, folders = before.folders + created, items = before.items + items,
+            batches = if (existing == null) before.batches + batch else before.batches, folders = before.folders + created, items = before.items + items,
         )
         return batch
     }

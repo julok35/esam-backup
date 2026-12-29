@@ -222,7 +222,7 @@ internal object SendModel {
         val queue = QueueStore.get(context)
         queue.updateSettings { it.copy(allowMobileData = allowed) }
         // Android ne change pas le réseau d'un travail en cours : il faut le reposer.
-        if (queue.state.value.hasWork && !queue.state.value.settings.paused) {
+        if ((queue.state.value.hasWork || QueueFeed.state.value != null) && !queue.state.value.settings.paused) {
             SendJobService.pause(context)
             schedule(context, queue)
         } else {
@@ -252,12 +252,14 @@ internal object SendModel {
     /** Oublie toute la file. Rien n'est supprimé, ni sur le SSD ni sur Drive. */
     fun clear(context: Context) = act("Effacement de la file...") {
         SendJobService.pause(context)
-        QueueStore.get(context).clear()
-        null
+        val queue = QueueStore.get(context)
+        queue.clear()
+        // Une sauvegarde en cours, dont aucun fichier n'était encore dans la file, aura besoin de l'envoi.
+        schedule(context, queue)
     }
 
     private fun schedule(context: Context, queue: UploadQueue): String? = when {
-        !queue.state.value.hasWork -> null
+        !queue.state.value.hasWork && QueueFeed.state.value == null -> null
         SendJobService.schedule(context, queue) -> null
         else -> "Android a refusé de lancer l'envoi. Gardez l'appli ouverte à l'écran, puis appuyez sur « Reprendre »."
     }

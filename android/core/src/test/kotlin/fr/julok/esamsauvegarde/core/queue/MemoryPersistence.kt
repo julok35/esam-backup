@@ -12,8 +12,8 @@ class MemoryPersistence(@Volatile var saved: QueueSnapshot = QueueSnapshot()) : 
     }
 
     override fun load() = saved
-    override fun add(batch: QueueBatch, folders: List<QueueFolder>, items: List<QueueItem>) =
-        write { it.copy(batches = it.batches + batch, folders = it.folders + folders, items = it.items + items) }
+    override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>) =
+        write { it.copy(batches = it.batches + listOfNotNull(batch), folders = it.folders + folders, items = it.items + items) }
 
     override fun save(items: List<QueueItem>) = write { old ->
         old.copy(items = old.items.map { item -> items.firstOrNull { it.id == item.id } ?: item })

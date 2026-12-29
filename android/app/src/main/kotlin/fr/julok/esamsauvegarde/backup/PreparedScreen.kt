@@ -90,6 +90,9 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
             Field("Appareil ou prénom", source, { source = it }, last = true)
             RecentSources(ui.recentSources, source) { source = it }
 
+            val toCopy = remember(prepared) { prepared.toCopy }
+            if (toCopy.size > 1) OrderFold(ui.order, toCopy) { BackupModel.setOrder(context, it) }
+
             SectionTitle("Envoi")
             Panel {
                 val year = drive.folder
@@ -97,8 +100,13 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
                     Body("Sauvegarde sur le SSD seulement.")
                     Detail("Pour envoyer aussi, connectez d'abord le Drive dans l'onglet Envoi.")
                 } else {
-                    SwitchLine("Envoyer ensuite vers le Drive", "Dans « ${year.name} », même téléphone verrouillé.", sendWanted) { sendWanted = it }
+                    SwitchLine("Envoyer aussi vers le Drive", "Dans « ${year.name} », même téléphone verrouillé.", sendWanted) { sendWanted = it }
                     if (sendWanted) {
+                        SwitchLine(
+                            "Envoyer chaque fichier dès qu'il est copié",
+                            if (ui.sendWhileCopying) "La copie peut être plus lente." else "Sinon, l'envoi commence une fois toute la carte copiée.",
+                            ui.sendWhileCopying,
+                        ) { BackupModel.setSendWhileCopying(context, it) }
                         SwitchLine(
                             "Utiliser aussi les données mobiles",
                             if (mobile) "Jusqu'à ${formatBytes(prepared.scan.bytes)} sur votre forfait." else "Sinon, l'envoi attend le Wi-Fi.",

@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,7 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
-import fr.julok.esamsauvegarde.run.RunState
+import fr.julok.esamsauvegarde.run.Runs
 import fr.julok.esamsauvegarde.run.label
 
 private enum class Place(val label: String, @param:DrawableRes val icon: Int) {
@@ -81,10 +82,10 @@ class Screens(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
-    val run by RunHub.state.collectAsStateWithLifecycle()
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
     AskNotificationsOnce()
     // Ouverte depuis la notification, l'appli montre d'abord le travail en cours.
-    var place by rememberSaveable { mutableStateOf(run?.takeIf { it.outcome == null }?.kind?.place ?: Place.BACKUP) }
+    var place by rememberSaveable { mutableStateOf(runs.active.firstOrNull()?.kind?.place ?: Place.BACKUP) }
     var tab by rememberSaveable { mutableStateOf(Place.BACKUP) }
     val go: (Place) -> Unit = {
         if (it.isTab) tab = it
@@ -93,7 +94,7 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
     BackHandler(place != Place.BACKUP) {
         go(if (place == Place.ESSAYS) Place.SETTINGS else if (place == Place.SETTINGS) tab else Place.BACKUP)
     }
-    val reminder = run?.takeIf { it.outcome == null && it.kind.place != place }
+    val reminders = runs.active.filter { it.kind.place != place }
 
     EsamTheme {
         Surface(Modifier.fillMaxSize(), color = EsamColors.background) {
@@ -105,16 +106,16 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
                         Row(Modifier.navigationBarsPadding().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
                             Rail(place, go)
                             Column(Modifier.weight(1f)) {
-                                Box(Modifier.weight(1f)) { Content(place, tab, screens, run, go, onCancelEssay) }
-                                if (reminder != null) RunReminder(reminder) { go(reminder.kind.place) }
+                                Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
+                                reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
                             }
                         }
                     } else {
                         Column(Modifier.imePadding()) {
-                            Box(Modifier.weight(1f)) { Content(place, tab, screens, run, go, onCancelEssay) }
+                            Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
                             // Pendant une saisie, toute la hauteur va au formulaire et à son bouton.
                             if (!WindowInsets.isImeVisible) {
-                                if (reminder != null) RunReminder(reminder) { go(reminder.kind.place) }
+                                reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
                                 Bar(place, go)
                             }
                         }
@@ -126,12 +127,12 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
 }
 
 @Composable
-private fun Content(place: Place, tab: Place, screens: Screens, run: RunState?, go: (Place) -> Unit, onCancelEssay: (RunKind) -> Unit) = when (place) {
+private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: (Place) -> Unit, onCancelEssay: (RunKind) -> Unit) = when (place) {
     Place.BACKUP -> screens.backup()
     Place.SEND -> screens.send()
-    Place.HISTORY -> HistoryScreen(run)
+    Place.HISTORY -> HistoryScreen(runs)
     Place.SETTINGS -> SettingsScreen(onBack = { go(tab) }, onEssays = { go(Place.ESSAYS) })
-    Place.ESSAYS -> Essays(screens, run, onBack = { go(Place.SETTINGS) }, onCancelEssay)
+    Place.ESSAYS -> Essays(screens, runs, onBack = { go(Place.SETTINGS) }, onCancelEssay)
 }
 
 @Composable
@@ -160,11 +161,11 @@ private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerCo
 
 /** Essais du lot 1, gardés tant qu'ils ne sont pas tous validés. */
 @Composable
-private fun Essays(screens: Screens, run: RunState?, onBack: () -> Unit, onCancel: (RunKind) -> Unit) {
-    var drive by rememberSaveable { mutableStateOf(run?.kind == RunKind.UPLOAD) }
+private fun Essays(screens: Screens, runs: Runs, onBack: () -> Unit, onCancel: (RunKind) -> Unit) {
+    var drive by rememberSaveable { mutableStateOf(runs.send?.kind == RunKind.UPLOAD) }
     ScreenFrame(Place.ESSAYS.label, onBack) {
         ScrollBody {
-            run?.takeIf { it.kind.place == Place.ESSAYS }?.let { RunPanel(it) { onCancel(it.kind) } }
+            runs.all.filter { it.kind.place == Place.ESSAYS }.forEach { run -> key(run.runId) { RunPanel(run) { onCancel(run.kind) } } }
             RadioLine(RunKind.COPY.label, !drive) { drive = false }
             RadioLine(RunKind.UPLOAD.label, drive) { drive = true }
             if (drive) screens.driveEssay() else screens.copyEssay()
