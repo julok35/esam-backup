@@ -95,7 +95,7 @@ class GoogleAuth(context: Context) : AccessTokens {
 
         private fun needsUser(reason: String) = DriveException(
             DriveErrorKind.AUTHORIZATION_REQUIRED, reason,
-            "Google demande votre accord. Ouvrez l'appli et reconnectez-vous à l'étape 1.",
+            "Google demande votre accord. Ouvrez l'appli, puis reconnectez-vous dans l'onglet Envoi.",
         )
 
         private fun temporary(reason: String, cause: Throwable) = DriveException(

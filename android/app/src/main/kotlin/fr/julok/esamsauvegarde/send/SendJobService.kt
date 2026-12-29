@@ -12,6 +12,7 @@ import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueOutcome
 import fr.julok.esamsauvegarde.core.queue.QueueRunner
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
@@ -212,7 +213,7 @@ class SendJobService : JobService() {
 
     private fun unexpected(session: RunSession, error: Exception): QueueOutcome {
         session.log("unexpected_error", mapOf("type" to error.javaClass.simpleName))
-        return QueueOutcome(QueueStatus.BLOCKED, "Erreur imprévue (${error.javaClass.simpleName}). Appuyez sur « Reprendre ».")
+        return QueueOutcome(QueueStatus.BLOCKED, "Erreur imprévue (${error.javaClass.simpleName}). Appuyez sur « Reprendre l'envoi ».")
     }
 
     private fun close(execution: Execution, queue: UploadQueue, session: RunSession, outcome: QueueOutcome) {
@@ -225,7 +226,8 @@ class SendJobService : JobService() {
         // « 84 fichiers sauvegardés et vérifiés, 84 envoyés et vérifiés, 0 échec. »
         val summary = if (outcome.status == QueueStatus.FINISHED) {
             BackupMemory(this).conclude(this, queue.state.value)
-                ?.let { listOfNotNull(it, QueueRunner.incompleteFlights(queue.state.value.items)).joinToString(" ") }
+                // Le bilan de la carte nomme déjà ses vols incomplets : ajouter seulement ceux des autres envois.
+                ?.let { listOfNotNull(it, QueueRunner.incompleteFlights(otherSends(queue.state.value))).joinToString("\n") }
         } else {
             null
         }
@@ -248,6 +250,12 @@ class SendJobService : JobService() {
         // Un fichier a pu être ajouté juste après la fin.
         val late = outcome.status == QueueStatus.FINISHED && queue.state.value.hasWork
         end(execution, reschedule = late || outcome.status == QueueStatus.OFFLINE || outcome.status == QueueStatus.SSD_LOST)
+    }
+
+    private fun otherSends(queue: QueueSnapshot): List<QueueItem> {
+        val sentAt = BackupMemory(this).operation?.batchAtMs
+        val card = queue.batches.firstOrNull { it.createdAtMs == sentAt }?.id
+        return queue.items.filter { it.batchId != card }
     }
 
     private fun end(execution: Execution, reschedule: Boolean) {

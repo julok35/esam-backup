@@ -55,6 +55,7 @@ import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.Runs
 import fr.julok.esamsauvegarde.run.label
+import fr.julok.esamsauvegarde.send.SendReminder
 
 private enum class Place(val label: String, @param:DrawableRes val icon: Int) {
     BACKUP("Carte", R.drawable.ic_sd_card),
@@ -120,6 +121,7 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
                                     reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
+                                    if (place != Place.SEND) SendReminder { go(Place.SEND) }
                                 }
                             }
                         } else {
@@ -128,6 +130,7 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
                                 // Pendant une saisie, toute la hauteur va au formulaire et à son bouton.
                                 if (!WindowInsets.isImeVisible) {
                                     reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
+                                    if (place != Place.SEND) SendReminder { go(Place.SEND) }
                                     Bar(place, go)
                                 }
                             }
