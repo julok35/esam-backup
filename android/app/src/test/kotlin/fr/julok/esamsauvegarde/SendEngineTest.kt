@@ -13,6 +13,10 @@ import android.provider.DocumentsContract
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
+import fr.julok.esamsauvegarde.backup.BackupMemory
+import fr.julok.esamsauvegarde.backup.Operation
+import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
@@ -38,6 +42,7 @@ import fr.julok.esamsauvegarde.send.QueueFeed
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendCheck
 import fr.julok.esamsauvegarde.send.SendJobService
+import fr.julok.esamsauvegarde.send.failureGroups
 import fr.julok.esamsauvegarde.send.openPersistence
 import java.io.File
 import java.net.UnknownHostException
@@ -327,6 +332,46 @@ class SendEngineTest {
         waitUntil { notifications.getNotification(RunNotifications.BATTERY_ID) == null }
         send.finish(RunOutcome.CANCELLED, "")
         session.finish(RunOutcome.CANCELLED, "")
+    }
+
+    /** La phrase du moteur sert à reconnaître ce cas à l'écran : ce test casse si elle change. */
+    @Test
+    @Config(sdk = [34], shadows = [ShadowFileCalls::class])
+    fun `fichier du SSD different de la carte, a recopier, vol nomme une seule fois au bilan et dans la notification`() {
+        FakeDocuments.install()
+        val name = "DJI_20261018143205_0001_W.MP4"
+        val disk = temporary.newFolder("ssd")
+        File(disk, name).writeText("abime")
+        FakeDocuments.volumes["SSD1-0001"] = disk
+        val address = DocumentsContract.buildDocumentUriUsingTree(FakeDocuments.tree("SSD1-0001"), "SSD1-0001:$name").toString()
+        val expected = "ab".repeat(32)
+        val queue = onWorker {
+            QueueStore.get(context).also {
+                it.clear()
+                val file = PlannedFile(emptyList(), name, listOf(SourcePart(address, 5)), 5, null, "video/mp4", expected)
+                it.add(SendPlan("Dolly", listOf(file)), TargetFolder("annee", "2026"), 7)
+            }
+        }
+        BackupMemory(context).operation = Operation(
+            BackupTarget("2026", "2026-10-18 Dolly - Vif", "Drone"), "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false,
+            safety = CardSafety(complete = true, saved = 1, toSend = 1), batchAtMs = 7, hashes = setOf(expected),
+        )
+        RunNotifications.ensureChannels(context)
+        val service = Robolectric.buildService(SendJobService::class.java).create().get()
+        service.onBind(null)
+        service.onStartJob(parameters())
+        waitUntil { !SendJobService.running.value }
+        val group = failureGroups(queue.state.value.items).single()
+        assertFalse(group.cause, group.canRetry)
+        val run = RunHub.runs.value.send!!
+        assertEquals(RunOutcome.PARTIAL, run.outcome)
+        assertEquals(run.message, 1, Regex("Vol 0001").findAll(run.message).count())
+        assertTrue(run.message, "Ne pas formater" in run.message)
+        val shown = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+            .mapNotNull { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() }
+        assertTrue(shown.toString(), shown.any { "Vol 0001 du 18/10/2026 à 14 h 32 : il manque $name" in it })
+        onWorker { queue.clear() }
+        BackupMemory(context).operation = null
     }
 
     private fun waitUntil(condition: () -> Boolean) {
