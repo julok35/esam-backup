@@ -8,7 +8,7 @@
 **Rien de ce qui suit n'est encore validé sur le téléphone ni sur le vrai Drive.** Les tests automatiques passent
 par un faux Drive et un Android simulé.
 
-Installer la version `0.7.0-lot5` : voir [« Avant de commencer »](android-lots-2-3-4-essais.md#avant-de-commencer).
+Installer la version `0.8.0-lot5` : voir [« Avant de commencer »](android-lots-2-3-4-essais.md#avant-de-commencer).
 
 ## Ranger dans Drive
 
@@ -46,4 +46,4 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 - Un fichier mis à la corbeille directement dans Google Drive n'est pas décompté du bilan de la carte. **Pour un fichier
   dont la carte n'est pas encore formatée, passer par l'appli.**
 - Un fichier restauré depuis la corbeille de Google Drive reste décompté, jusqu'à son renvoi par l'appli.
-- Les vitesses d'avant la version `0.7.0-lot5` n'ont ni appareil ni matériel : elles ne sont pas comparées par ces critères.
+- Les vitesses d'avant la version `0.8.0-lot5` n'ont ni appareil ni matériel : elles ne sont pas comparées par ces critères.

@@ -1,4 +1,4 @@
-/* Carte et SSD vus par l'écran : leur choix, leur présence, et la question posée au moindre doute. */
+/* Carte, SSD et Drive vus par l'écran : leur nom, leur choix, leur présence, et la question posée au moindre doute. */
 package fr.julok.esamsauvegarde.copy
 
 import android.content.Context
@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -85,8 +86,11 @@ internal fun rememberPresence(active: Boolean): Presence {
 
 private fun look(context: Context, before: Presence): Presence {
     val memory = CopyMemory(context)
+    val chosen = memory.card
     val card = if (memory.card == null) null else BackupModel.presentCard(context, memory)?.let { SdCard(context, it) }
     val ssd = memory.ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() }
+    // Le nom d'un support se lit quand il est branché, et la carte branchée peut être une autre.
+    if (memory.card != chosen || before.card != (card != null) || before.ssd != (ssd != null)) CopyModel.refresh(context)
     return Presence(
         card = card != null,
         cardName = card?.let { orNull { it.label } },
@@ -128,8 +132,8 @@ internal fun rememberSsdPicker(): () -> Unit {
 internal fun CardLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
     val state by CopyModel.state.collectAsStateWithLifecycle()
     SupportLine(
-        R.drawable.ic_sd_card, Place.CARD, state.cardName, state.hasCard, presence.card,
-        present = listOfNotNull("Branchée", presence.cardName?.takeIf { it != state.cardName }).joinToString(" : "),
+        R.drawable.ic_sd_card, Place.CARD, state.cardName ?: presence.cardName, state.hasCard, presence.card,
+        present = "Branchée",
         missing = "Pas branchée. Une autre carte ? Touchez « Changer ».", none = "À choisir. Rien ne sera écrit dessus.",
         enabled = enabled && !state.checking, onPick = onPick,
     )
@@ -146,16 +150,24 @@ internal fun SsdLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
     )
 }
 
-/** Destination finale, pour rappel : elle se choisit dans l'onglet Envoi. */
+/** Rappel du stockage définitif. Il se connecte dans l'onglet Envoi ou dans les réglages. */
 @Composable
 internal fun DriveLine() {
     val context = LocalContext.current
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
-    SupportLine(
-        R.drawable.ic_cloud_upload, Place.DRIVE, null, drive.folder != null, plugged = true,
-        present = "Dossier : ${drive.folder?.name}", missing = "", none = "Pas encore connecté. À faire dans l'onglet Envoi.",
-        enabled = false, onPick = null,
-    )
+    val folder = drive.folder
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Ico(R.drawable.ic_cloud_upload, tint = if (folder != null) EsamColors.accent else EsamColors.textSecondary)
+        Column(Modifier.weight(1f)) {
+            Detail(Place.DRIVE.role)
+            Body("« ${SupportNames.fallback(Place.DRIVE)} »")
+            Detail(folder?.let { "Dossier de l'année : ${it.name}" } ?: "Pas encore connecté : voir l'onglet Envoi.")
+        }
+    }
 }
 
 /** Refus du dernier choix, ou question quand rien ne prouve que le support est bien le SSD. */
@@ -178,7 +190,7 @@ internal fun SupportQuestion(enabled: Boolean, onPickSsd: () -> Unit) {
 private fun SupportLine(
     icon: Int, place: Place, name: String?, chosen: Boolean, plugged: Boolean?,
     present: String, missing: String, none: String,
-    enabled: Boolean, onPick: (() -> Unit)?,
+    enabled: Boolean, onPick: () -> Unit,
 ) = Row(
     Modifier.fillMaxWidth().heightIn(min = 56.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -193,10 +205,10 @@ private fun SupportLine(
     Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
     Column(Modifier.weight(1f)) {
         Detail(place.role)
-        Body(name?.let { "« $it »" } ?: SupportNames.fallback(place))
+        Body(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
         Detail(text, color)
     }
-    if (onPick != null) QuietAction(if (chosen) "Changer" else "Choisir", enabled, onClick = onPick)
+    QuietAction(if (chosen) "Changer" else "Choisir", enabled, onClick = onPick)
 }
 
 private const val PERIOD_MS = 3_000L

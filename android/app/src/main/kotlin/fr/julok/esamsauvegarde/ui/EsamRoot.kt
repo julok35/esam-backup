@@ -1,4 +1,4 @@
-/* Navigation : trois onglets en bas, les réglages à part, et le rappel du travail en cours partout ailleurs. */
+/* Navigation : quatre onglets en bas, les réglages à part, et le rappel du travail en cours partout ailleurs. */
 package fr.julok.esamsauvegarde.ui
 
 import android.Manifest
@@ -149,6 +149,15 @@ private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: 
     Place.ESSAYS -> Essays(screens, runs, onBack = { go(Place.SETTINGS) }, onCancelEssay)
 }
 
+/** Agrandi moins que le reste : au-delà, « Historique » se couperait en deux dans un quart d'écran. */
+@Composable
+private fun TabLabel(text: String) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(LARGEST_TAB_FONT))) {
+        Text(text, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
 @Composable
 private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColor = EsamColors.surface) {
     Place.entries.filter { it.isTab }.forEach { item ->
@@ -158,15 +167,6 @@ private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColo
             icon = { Icon(painterResource(item.icon), contentDescription = null) },
             label = { TabLabel(item.label) },
         )
-    }
-}
-
-/** Agrandi avec la police du téléphone, mais jamais au point de couper le nom : l'icône reste au-dessus. */
-@Composable
-private fun TabLabel(text: String) {
-    val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(LARGEST_TAB_FONT))) {
-        Text(text, maxLines = 1, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -213,6 +213,4 @@ private fun AskNotificationsOnce() {
 
 /** Largeur d'un téléphone couché : les onglets passent sur le côté. */
 private val RAIL_WIDTH = 600.dp
-
-/** Au-delà, « Historique » ne tient plus dans le quart d'un téléphone. */
-private const val LARGEST_TAB_FONT = 1.3f
+private const val LARGEST_TAB_FONT = 1.2f

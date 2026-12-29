@@ -86,7 +86,7 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
                     mobile, onChange = onMobile,
                 )
             }
-            item { Text(ui.drivePath.joinToString(" / ") { it.name }, style = MaterialTheme.typography.titleLarge) }
+            item { Text((listOf("Google Drive") + ui.drivePath.map { it.name }).joinToString(" / "), style = MaterialTheme.typography.titleLarge) }
             if (ui.drivePath.size == 1) {
                 items(favorites, key = { "favori ${it.id}" }) { folder ->
                     FolderLine(R.drawable.ic_folder, "${folder.name} (favori)", free) { SendModel.openFavorite(context, folder.id) }

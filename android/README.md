@@ -11,7 +11,7 @@ sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
 | `app/send` | Envoi : file en base (Room), transfert lancé par l'utilisateur, lien avec la copie en cours (`QueueFeed`), écrans |
 | `app/desk` | Rangement dans Drive : favoris, recherche, renommer, déplacer, corbeille. Seulement les fichiers envoyés par l'appli |
 | `app/files` | Onglet Fichiers : noms des trois supports, contenu, voyants. Lecture seule |
-| `app/copy` | Essai B, service `dataSync` de toutes les copies, et lignes « Carte » et « SSD » des écrans : accès à la carte (lecture seule) et au SSD (ajout seulement) |
+| `app/copy` | Essai B, service `dataSync` de toutes les copies, et lignes des trois supports dans les écrans : accès à la carte (lecture seule) et au SSD (ajout seulement) |
 | `app/drive` | Essai A : autorisation Google, transfert lancé par l'utilisateur |
 | `app/run` | Travail en cours, notifications, état du téléphone, journaux |
 | `app/ui` | Navigation, cadre des écrans, couleurs et tailles, éléments communs, historique, réglages |
@@ -27,11 +27,11 @@ Java 21 et le SDK Android (`platforms;android-37.1`, `build-tools;37.0.0`), avec
 ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-Voir les écrans sans téléphone : `ScreensTest` parcourt l'appli avec des supports simulés et garde une image de
+Voir les écrans sans téléphone : `ScreensTest` et `FilesTest` parcourent l'appli avec des supports simulés et gardent une image de
 chaque écran, si un dossier est donné.
 
 ```
-ESAM_CAPTURES=/chemin/du/dossier ./gradlew :app:testDebugUnitTest --tests '*ScreensTest*'
+ESAM_CAPTURES=/chemin/du/dossier ./gradlew :app:testDebugUnitTest --tests '*ScreensTest*' --tests '*FilesTest*'
 ```
 
 Version signée : `ESAM_KEYSTORE_PROPERTIES=<fichier hors du dépôt> ./gradlew :app:assembleRelease`. Ce fichier

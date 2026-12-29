@@ -13,12 +13,12 @@ Restent aussi à finir au [lot 1](android-lot-1-essais.md) : B4, B6, B7, A2 (poi
 
 ## Avant de commencer
 
-- [ ] Installer la version `0.7.0-lot5`, signée avec la même clé, par-dessus la précédente.
+- [ ] Installer la version `0.8.0-lot5`, signée avec la même clé, par-dessus la précédente.
 - [ ] Utiliser une carte **dont les fichiers sont déjà copiés ailleurs**.
 - [ ] **Ne pas formater la carte sur la foi de l'appli tant que tous ces essais ne sont pas réussis**, même si
       elle annonce deux copies vérifiées.
 
-Quatre onglets en bas : **Carte** (sauvegarde), **Envoi** (Drive), **Fichiers** (contenu des supports),
+Quatre onglets en bas : **Carte** (sauvegarde), **Envoi** (Drive), **Fichiers** (contenu des trois supports),
 **Historique** (résultats et journaux). La roue dentée ouvre les **Réglages** : SSD, compte Drive, et essais techniques du lot 1.
 
 ## Ergonomie

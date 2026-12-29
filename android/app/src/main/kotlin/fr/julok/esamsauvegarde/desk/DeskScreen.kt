@@ -108,7 +108,7 @@ private fun Contents(ui: DeskUi, settings: DriveSettings, idle: Boolean, onBack:
                 item { SearchLine(free) }
                 folders("Dossier de l'année", listOfNotNull(settings.folder), free)
                 folders("Favoris", settings.favorites, free)
-                folders("Ouverts récemment", settings.recents.filter { it !in settings.favorites }, free)
+                folders("Ouverts récemment", settings.recents.filter { recent -> settings.favorites.none { it.id == recent.id } }, free)
                 item { AddFavorite(free && idle) }
             } else {
                 ui.here?.takeIf { it.id != settings.folder?.id && ui.moving.isEmpty() }?.let { here ->
