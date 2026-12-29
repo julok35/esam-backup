@@ -39,7 +39,7 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
     return when {
         // La sauvegarde écarte un fichier de mêmes nom, taille et date sans le relire : il faut d'abord libérer son nom.
         problem.startsWith(NOT_THE_CARD_COPY) -> group(
-            "Le fichier du SSD n'est plus identique à celui de la carte. Il n'est pas envoyé.",
+            "Le contenu sur le SSD n'est plus identique à celui de la carte. Rien n'est envoyé.",
             "Gardez la carte : relancer l'envoi ne sert à rien, il faut recopier. Dans l'appli « Mes fichiers » du téléphone, " +
                 "renommez ce fichier sur le SSD, puis refaites la sauvegarde dans l'onglet Carte.",
             canRetry = false,
@@ -57,7 +57,7 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
         problem.startsWith("Le fichier du SSD a changé") ->
             group(problem, "Fermez les applis qui l'utilisent, puis relancez.")
         problem.startsWith("Envoyé, mais Drive n'a pas confirmé") -> group(problem, "Relancez : il sera renvoyé en entier.")
-        problem.startsWith("Google ne répond pas") -> group(problem, "Relancez quand le réseau est meilleur.")
+        problem.startsWith("Google ne répond pas") -> group("Google ne répond pas correctement.", "Relancez quand le réseau est meilleur.")
         "econnectez-vous" in problem ->
             group(problem, "Dans les réglages, touchez « Changer de compte ou de dossier », puis relancez.")
         problem.startsWith("Accès refusé") ->

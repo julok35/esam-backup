@@ -124,7 +124,8 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
             run?.takeIf { it.outcome == RunOutcome.INTERRUPTED }?.message?.takeIf { it.isNotBlank() },
         )
         sending.needsAction -> Standing(sending.message, Tone.WARNING, sending.message)
-        else -> pauseWhileSending(queue, coming, live, around?.network, System.currentTimeMillis())
+        // Des octets passent encore : l'envoi a son propre réseau, il n'est pas en pause.
+        else -> pauseWhileSending(queue, coming, live, around?.network.takeIf { sending.currentSpeed < 1 }, System.currentTimeMillis())
     }
     val totals = queue?.let { QueueTotals.of(it.items, live, coming) }
     // Un échec doit se voir sans défiler : le pourcentage lui laisse la place.

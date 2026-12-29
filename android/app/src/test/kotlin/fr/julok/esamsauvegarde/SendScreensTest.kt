@@ -260,7 +260,7 @@ class SendScreensTest : PluggedScreens() {
         refresh()
         waitFor("Envoi : 1 fichier en échec.")
         screen.onNode(contains("Envoi : 1 fichier en échec.")).performClick()
-        waitFor(SLOW)
+        waitFor("Google ne répond pas correctement.")
     }
 
     @Test
