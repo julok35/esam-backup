@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,8 +92,8 @@ internal fun ScrollBody(content: @Composable ColumnScope.() -> Unit) = Column(
 
 /** Longue liste : seules les lignes visibles sont construites. */
 @Composable
-internal fun ListBody(content: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.widthIn(max = CONTENT_WIDTH).fillMaxSize(),
+internal fun ListBody(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) = LazyColumn(
+    Modifier.widthIn(max = CONTENT_WIDTH).fillMaxSize(), state,
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
     content = content,

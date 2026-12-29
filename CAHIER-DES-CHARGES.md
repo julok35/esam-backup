@@ -198,6 +198,17 @@ Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive
 - Aucune fenêtre bloquante pendant la copie et l'envoi.
 - Notification sonore seulement à la fin d'une étape ou si une action est indispensable.
 
+### 5.9 Voir les fichiers et leurs copies
+
+Demande de Julok du 29 décembre 2026.
+
+- Trois supports, nommés partout de la même façon, suivis du nom de celui qui est choisi : **Source originelle**
+  (« Carte SD Julien »), **Stockage temporaire** (« SSD Julien »), **Stockage définitif** (« Google Drive »).
+- Contenu de chacun consultable, dossier par dossier.
+- Pour chaque fichier, quel que soit le support regardé, trois voyants SD, SSD et Cloud : vert, présent et conforme ;
+  rouge, pas présent ; orange clignotant lent, transfert en cours ; orange et vert en alternance, contrôle en cours.
+- Ajoutés pour ne jamais affirmer sans preuve : orange fixe, présent mais jamais contrôlé ; gris, support non lu.
+
 ## 6. Règles de sécurité des données
 
 - **Carte SD : lecture seule, sans exception.** Aucun fichier créé, modifié ou supprimé dessus.

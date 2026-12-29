@@ -96,10 +96,10 @@ internal fun HistoryScreen(runs: Runs) {
                 else -> {
                     item(key = "comparer") { SecondaryAction("Comparer les vitesses") { comparing = true } }
                     items(list, key = { it.runId }) { entry ->
-                    HistoryLine(
-                        entry, running = entry.runId in active, open = entry.runId == opened,
-                        onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
-                    )
+                        HistoryLine(
+                            entry, running = entry.runId in active, open = entry.runId == opened,
+                            onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
+                        )
                     }
                 }
             }

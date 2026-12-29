@@ -1,0 +1,168 @@
+package fr.julok.esamsauvegarde
+
+import android.content.Context
+import android.content.Intent
+import android.os.Environment
+import android.os.Process
+import android.os.storage.StorageManager
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.copy.CopyMemory
+import fr.julok.esamsauvegarde.core.backup.IndexStore
+import fr.julok.esamsauvegarde.core.index.IndexEntry
+import fr.julok.esamsauvegarde.core.index.MediaIndex
+import fr.julok.esamsauvegarde.core.presence.Place
+import fr.julok.esamsauvegarde.core.presence.Signal
+import fr.julok.esamsauvegarde.files.FilesModel
+import fr.julok.esamsauvegarde.files.FilesUi
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.StorageVolumeBuilder
+
+/** Onglet Fichiers, avec une vraie carte et un vrai SSD simulés. Drive n'est pas connecté. */
+@RunWith(RobolectricTestRunner::class)
+// Écran très haut : une liste ne compose que ce qui se voit.
+@Config(sdk = [34], shadows = [ShadowFileCalls::class], qualifiers = "w384dp-h2000dp")
+class FilesTest {
+    @get:Rule(order = 0)
+    val temporary = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val screen = createAndroidComposeRule<MainActivity>()
+
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val folder = "01 - Secours/2026/2026-10-18 Dolly - Mont Granier/Drone"
+
+    @Before
+    fun plug() {
+        FakeDocuments.install()
+        val card = volume("1234-ABCD", "Carte SD Julien")
+        val ssd = volume("5678-EF01", "SSD Julien")
+        val media = File(card, "DCIM/DJI_001").apply { mkdirs() }
+        File(media, "a.MP4").writeText("video a")
+        File(media, "b.MP4").writeText("video b, pas encore copiée")
+        val saved = File(ssd, "ESAM/$folder").apply { mkdirs() }
+        File(saved, "a.MP4").writeText("video a")
+        File(saved, "main.MP4").writeText("copié à la main")
+        val original = File(media, "a.MP4")
+        val sha256 = MessageDigest.getInstance("SHA-256").digest(original.readBytes()).joinToString("") { "%02x".format(it) }
+        val tree = FakeDocuments.tree("5678-EF01")
+        IndexStore(SsdStore(context, tree)).save(
+            MediaIndex(
+                listOf(IndexEntry(sha256, original.length(), "a.MP4", original.lastModified(), "$folder/a.MP4", "Drone", "2026-10-18 Dolly - Mont Granier", "2026-10-18T10:00:00.000Z")),
+            ),
+        )
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        context.contentResolver.takePersistableUriPermission(FakeDocuments.tree("1234-ABCD"), read)
+        context.contentResolver.takePersistableUriPermission(tree, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        CopyMemory(context).apply {
+            this.card = FakeDocuments.tree("1234-ABCD")
+            this.ssd = tree
+        }
+        // L'état de l'onglet survit d'un essai à l'autre.
+        for (place in Place.entries) {
+            FilesModel.show(place)
+            repeat(10) { FilesModel.back() }
+        }
+    }
+
+    private fun volume(id: String, label: String): File {
+        val root = temporary.newFolder(id)
+        FakeDocuments.volumes[id] = root
+        labels[id] = label
+        mount(id)
+        return root
+    }
+
+    private val labels = HashMap<String, String>()
+    private val storage get() = shadowOf(context.getSystemService(StorageManager::class.java))
+
+    private fun mount(id: String) = storage.addStorageVolume(
+        StorageVolumeBuilder(id, FakeDocuments.volumes[id], labels[id], Process.myUserHandle(), Environment.MEDIA_MOUNTED).setFsUuid(id).build(),
+    )
+
+    /** Comme sur le téléphone : le dossier ne répond plus et le volume disparaît de la liste. */
+    private fun unplug(id: String) {
+        FakeDocuments.unplugged += id
+        storage.resetStorageVolumeList()
+        labels.keys.filterNot { it in FakeDocuments.unplugged }.forEach(::mount)
+        runBlocking { FilesModel.watch(context) }
+    }
+
+    /** Attend que les trois supports soient lus et que [ready] soit vrai. */
+    private fun ui(ready: (FilesUi) -> Boolean = { true }): FilesUi = runBlocking {
+        var last: FilesUi? = null
+        withTimeoutOrNull(20_000) { FilesModel.state.first { last = it; it.loading.isEmpty() && it.problems.isNotEmpty() && ready(it) } }
+            ?: throw AssertionError("jamais prêt : $last")
+    }
+
+    private fun FilesUi.signals(name: String) = rows.single { it.file.name == name }.presences.let { all -> Place.entries.map { all.getValue(it).signal } }
+
+    private fun open(vararg names: String) = names.forEach { name ->
+        FilesModel.open(ui { ui -> ui.folders.any { it.name == name } }.folders.single { it.name == name })
+    }
+
+    @Test
+    fun `voyants de la carte et du SSD, support retire jamais annonce absent`() {
+        FilesModel.show(Place.CARD)
+        FilesModel.refresh(context)
+        open("DCIM", "DJI_001")
+        val card = ui { it.rows.size == 2 }
+        assertEquals(listOf(Signal.CONFORM, Signal.CONFORM, Signal.UNKNOWN), card.signals("a.MP4"))
+        assertEquals(listOf(Signal.CONFORM, Signal.ABSENT, Signal.UNKNOWN), card.signals("b.MP4"))
+        assertEquals(setOf(Place.DRIVE), card.problems.keys)
+
+        FilesModel.show(Place.SSD)
+        open("ESAM")
+        assertEquals("dossier technique masqué", listOf("01 - Secours"), ui { it.path.size == 1 }.folders.map { it.name })
+        open("01 - Secours", "2026", "2026-10-18 Dolly - Mont Granier", "Drone")
+        val ssd = ui { it.rows.size == 2 }
+        assertEquals(listOf(Signal.CONFORM, Signal.CONFORM, Signal.UNKNOWN), ssd.signals("a.MP4"))
+        assertEquals(listOf(Signal.ABSENT, Signal.UNPROVEN, Signal.UNKNOWN), ssd.signals("main.MP4"))
+
+        unplug("1234-ABCD")
+        assertEquals(listOf(Signal.UNKNOWN, Signal.CONFORM, Signal.UNKNOWN), ui { Place.CARD in it.problems }.signals("a.MP4"))
+        unplug("5678-EF01")
+        assertEquals("SSD débranché : plus rien à montrer", true, ui { Place.SSD in it.problems }.isEmpty)
+    }
+
+    @Test
+    fun `ecran, noms des supports et voyants lisibles`() {
+        FilesModel.show(Place.CARD)
+        screen.onNodeWithText("Fichiers").performClick()
+        fun waitFor(text: String) = screen.waitUntil(20_000) { screen.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("« Carte SD Julien »")
+        for (text in listOf("Source originelle", "Stockage temporaire", "« SSD Julien »", "Stockage définitif", "Pas encore connecté")) {
+            screen.onNodeWithText(text, substring = true, useUnmergedTree = true).assertExists()
+        }
+        waitFor("DCIM")
+        screen.onNodeWithText("DCIM").performClick()
+        waitFor("DJI_001")
+        screen.onNodeWithText("DJI_001").performClick()
+        waitFor("a.MP4")
+        screen.onNodeWithText("a.MP4").performScrollTo().assertIsDisplayed()
+        screen.onNodeWithContentDescription("SSD : pas présent", substring = true, useUnmergedTree = true).assertExists()
+        screen.onNodeWithText("a.MP4").performClick()
+        waitFor("a.MP4")
+        screen.onNodeWithText("SSD Julien : Copie présente et vérifiée.", useUnmergedTree = true).assertExists()
+    }
+}

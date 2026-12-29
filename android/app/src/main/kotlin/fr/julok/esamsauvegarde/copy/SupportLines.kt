@@ -29,7 +29,10 @@ import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.files.SupportNames
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
@@ -125,8 +128,8 @@ internal fun rememberSsdPicker(): () -> Unit {
 internal fun CardLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
     val state by CopyModel.state.collectAsStateWithLifecycle()
     SupportLine(
-        R.drawable.ic_sd_card, "Carte", state.hasCard, presence.card,
-        present = listOfNotNull("Branchée", presence.cardName).joinToString(" : "),
+        R.drawable.ic_sd_card, Place.CARD, state.cardName, state.hasCard, presence.card,
+        present = listOfNotNull("Branchée", presence.cardName?.takeIf { it != state.cardName }).joinToString(" : "),
         missing = "Pas branchée. Une autre carte ? Touchez « Changer ».", none = "À choisir. Rien ne sera écrit dessus.",
         enabled = enabled && !state.checking, onPick = onPick,
     )
@@ -136,10 +139,22 @@ internal fun CardLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) 
 internal fun SsdLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
     val state by CopyModel.state.collectAsStateWithLifecycle()
     SupportLine(
-        R.drawable.ic_storage, "SSD", state.hasSsd, presence.ssd,
+        R.drawable.ic_storage, Place.SSD, state.ssdName, state.hasSsd, presence.ssd,
         present = listOfNotNull("Branché", presence.ssdFreeBytes?.let { "${formatBytes(it)} libres" }).joinToString(" : "),
         missing = "Pas branché", none = "À choisir. Aucun fichier existant ne sera modifié.",
         enabled = enabled && !state.checking, onPick = onPick,
+    )
+}
+
+/** Destination finale, pour rappel : elle se choisit dans l'onglet Envoi. */
+@Composable
+internal fun DriveLine() {
+    val context = LocalContext.current
+    val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
+    SupportLine(
+        R.drawable.ic_cloud_upload, Place.DRIVE, null, drive.folder != null, plugged = true,
+        present = "Dossier : ${drive.folder?.name}", missing = "", none = "Pas encore connecté. À faire dans l'onglet Envoi.",
+        enabled = false, onPick = null,
     )
 }
 
@@ -161,9 +176,9 @@ internal fun SupportQuestion(enabled: Boolean, onPickSsd: () -> Unit) {
 
 @Composable
 private fun SupportLine(
-    icon: Int, name: String, chosen: Boolean, plugged: Boolean?,
+    icon: Int, place: Place, name: String?, chosen: Boolean, plugged: Boolean?,
     present: String, missing: String, none: String,
-    enabled: Boolean, onPick: () -> Unit,
+    enabled: Boolean, onPick: (() -> Unit)?,
 ) = Row(
     Modifier.fillMaxWidth().heightIn(min = 56.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -177,10 +192,11 @@ private fun SupportLine(
     }
     Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
     Column(Modifier.weight(1f)) {
-        Body(name)
+        Detail(place.role)
+        Body(name?.let { "« $it »" } ?: SupportNames.fallback(place))
         Detail(text, color)
     }
-    QuietAction(if (chosen) "Changer" else "Choisir", enabled, onClick = onPick)
+    if (onPick != null) QuietAction(if (chosen) "Changer" else "Choisir", enabled, onClick = onPick)
 }
 
 private const val PERIOD_MS = 3_000L

@@ -31,6 +31,8 @@ data class DriveItem(
     val sha256: String?,
     /** Lu seulement : l'appli ne met jamais rien à la corbeille. */
     val trashed: Boolean,
+    /** Dossiers qui le contiennent, parmi ceux que l'appli peut voir. */
+    val parents: List<String> = emptyList(),
 ) {
     val isFolder: Boolean get() = mimeType == DriveClient.FOLDER_TYPE
 
@@ -76,14 +78,24 @@ class DriveClient(
      */
     fun listChildren(folder: DriveItem): List<DriveItem> {
         require(ITEM_ID.matches(folder.id)) { "Identifiant de dossier incorrect" }
+        return search("'${folder.id}' in parents and trashed = false", folder.driveId)
+    }
+
+    /**
+     * Tout ce que l'appli voit dans le Drive de [folder], à tous les niveaux, en une seule recherche :
+     * bien plus rapide que d'ouvrir chaque dossier.
+     */
+    fun listVisible(folder: DriveItem): List<DriveItem> = search("trashed = false", folder.driveId)
+
+    private fun search(query: String, driveId: String?): List<DriveItem> {
         val found = mutableListOf<DriveItem>()
         var page: String? = null
         do {
             val answer = callJson {
                 url(
                     files()
-                        .addQueryParameter("q", "'${folder.id}' in parents and trashed = false")
-                        .searchIn(folder.driveId)
+                        .addQueryParameter("q", query)
+                        .searchIn(driveId)
                         .addQueryParameter("orderBy", "createdTime")
                         .addQueryParameter("pageSize", "1000")
                         .addQueryParameter("fields", "nextPageToken,incompleteSearch,files($ITEM_FIELDS)")
@@ -166,6 +178,7 @@ class DriveClient(
         size = (json["size"] as? JsonPrimitive)?.longOrNull,
         sha256 = json.text("sha256Checksum")?.lowercase(),
         trashed = (json["trashed"] as? JsonPrimitive)?.booleanOrNull ?: false,
+        parents = (json["parents"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content },
     )
 
     companion object {
@@ -176,7 +189,7 @@ class DriveClient(
         private val ATTEMPT_ID = Regex("[0-9a-f-]{8,64}")
         private val ITEM_ID = Regex("[A-Za-z0-9_-]{1,200}")
         private const val ITEM_FIELDS =
-            "id,name,mimeType,driveId,capabilities/canAddChildren,size,sha256Checksum,trashed"
+            "id,name,mimeType,driveId,capabilities/canAddChildren,size,sha256Checksum,trashed,parents"
 
         /**
          * Réglages communs. Aucune nouvelle tentative ni redirection automatique : un fichier envoyé

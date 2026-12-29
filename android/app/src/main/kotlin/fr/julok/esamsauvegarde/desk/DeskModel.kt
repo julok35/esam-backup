@@ -20,6 +20,7 @@ import fr.julok.esamsauvegarde.drive.DriveSettings
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.GoogleAuth
 import fr.julok.esamsauvegarde.drive.JustGrantedToken
+import fr.julok.esamsauvegarde.files.FilesModel
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.ui.files
 import java.io.IOException
@@ -52,11 +53,21 @@ internal data class DeskUi(
     val chosenEntries: List<DriveEntry> get() = entries.filter { it.id in chosen }
 }
 
+/** Les deux accès au Drive de cet écran. */
+internal class DeskDrive(val client: DriveClient, val organizer: DriveOrganizer)
+
 internal object DeskModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val turn = Mutex()
     private val mutable = MutableStateFlow(DeskUi())
     private val http by lazy { DriveClient.newHttpClient() }
+
+    /** Remplacé dans les tests par un faux Drive. */
+    internal var connect: (Context) -> DeskDrive = { context ->
+        val auth = GoogleAuth(context)
+        val client = DriveClient(auth) { http }
+        DeskDrive(client, DriveOrganizer(client, auth) { http })
+    }
 
     val state: StateFlow<DeskUi> = mutable.asStateFlow()
 
@@ -188,6 +199,8 @@ internal object DeskModel {
             // La liste affichée n'est plus sûre : mieux vaut la fermer que proposer un fichier déjà parti.
             home()
         }
+        // Les voyants « Cloud » de l'onglet Fichiers suivent.
+        FilesModel.refresh(context)
         result
     }
 
@@ -200,8 +213,8 @@ internal object DeskModel {
     }
 
     private fun settings(context: Context): DriveSettings = DriveSettingsStore.get(context).settings.value
-    private fun client(context: Context) = DriveClient(GoogleAuth(context)) { http }
-    private fun organizer(context: Context) = GoogleAuth(context).let { auth -> DriveOrganizer(DriveClient(auth) { http }, auth) { http } }
+    private fun client(context: Context) = connect(context).client
+    private fun organizer(context: Context) = connect(context).organizer
     private fun problem(text: String) = ActionMessage(text, isError = true)
     private fun done(text: String) = ActionMessage(text, isError = false)
 

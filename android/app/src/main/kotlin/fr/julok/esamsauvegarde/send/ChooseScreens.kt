@@ -28,8 +28,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
+import fr.julok.esamsauvegarde.files.supportNames
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.CheckLine
 import fr.julok.esamsauvegarde.ui.Detail
@@ -74,7 +76,7 @@ internal fun BrowseScreen(ui: SendUi) {
             }
             items(ui.entries, key = { it.id }) { EntryLine(it, it.id in ui.chosen, free) }
             if (ui.path.isNotEmpty()) {
-                item(key = "chemin") { Detail("Emplacement : SSD / ${ui.path.joinToString(" / ") { it.name }}") }
+                item(key = "chemin") { Detail("Emplacement : ${supportNames()[Place.SSD] ?: "SSD"} / ${ui.path.joinToString(" / ") { it.name }}") }
             }
         }
     }

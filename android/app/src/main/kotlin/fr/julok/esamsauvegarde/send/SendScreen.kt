@@ -138,7 +138,6 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
                 if (!connected) DriveFeedback()
                 SupportQuestion(free, pickSsd)
                 YearReminder()
-                if (connected) SecondaryAction("Ranger dans Drive", onClick = LocalOpenDesk.current)
             }
         }
     }
@@ -212,6 +211,8 @@ private fun QueueList(
             item(key = "arrives") { FoldLine("Arrivés dans Drive : ${arrived.size}", showArrived) { showArrived = !showArrived } }
             if (showArrived) lines(arrived, live, free)
         }
+        // Impossible pendant un envoi : inutile de le proposer alors.
+        if (!running) item(key = "ranger") { SecondaryAction("Ranger dans Drive", onClick = LocalOpenDesk.current) }
         if (queue.items.isNotEmpty()) item(key = "vider") { ClearQueue(queue.hasWork, coming != null, free) }
     }
 }

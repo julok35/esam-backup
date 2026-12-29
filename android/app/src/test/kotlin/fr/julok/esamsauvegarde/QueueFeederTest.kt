@@ -8,6 +8,7 @@ import fr.julok.esamsauvegarde.backup.QueueFeeder
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.core.backup.BackupProgress
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CopyStage
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.Sensor
 import fr.julok.esamsauvegarde.core.index.IndexEntry
@@ -108,7 +109,7 @@ class QueueFeederTest {
         assertEquals(listOf("a.MP4"), names)
         // Noté aussitôt : une reprise après une coupure complète ce lot.
         assertEquals(feeder.batch?.createdAtMs, BackupMemory(context).operation?.batchAtMs)
-        feeder.onProgress(BackupProgress("b.MP4", 1, 3, 5, 30, filesLeft = 2, bytesLeft = 10))
+        feeder.onProgress(BackupProgress("b.MP4", CopyStage.COPYING, 1, 3, 5, 30, filesLeft = 2, bytesLeft = 10))
         assertEquals(Coming(2, 10), QueueFeed.state.value)
         feeder.onSaved(listOf(b))
 
@@ -151,7 +152,7 @@ class QueueFeederTest {
         queue.clear()
         val b = saved("b.MP4")
         feeder.onSaved(listOf(b))
-        feeder.onProgress(BackupProgress("b.MP4", 2, 3, 5, 30, filesLeft = 1, bytesLeft = 5))
+        feeder.onProgress(BackupProgress("b.MP4", CopyStage.COPYING, 2, 3, 5, 30, filesLeft = 1, bytesLeft = 5))
         assertNull(QueueFeed.state.value)
         assertNull(feeder.finish(listOf(a, b)))
         assertEquals(emptyList<String>(), names)

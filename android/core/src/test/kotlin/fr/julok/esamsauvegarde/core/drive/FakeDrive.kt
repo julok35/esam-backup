@@ -59,7 +59,7 @@ class FakeDrive : AutoCloseable {
 
     /** Transforme la fiche renvoyée par files.get. */
     var describe: (StoredFile) -> String = { file ->
-        """{"id":"${file.id}","name":"${file.name}","mimeType":"video/mp4","driveId":"drive-1",
+        """{"id":"${file.id}","name":"${file.name}","mimeType":"video/mp4","driveId":"drive-1","parents":["${file.parent}"],
            "size":"${file.content.size}","sha256Checksum":"${sha256(file.content)}"}"""
     }
     var incompleteSearch = false
@@ -149,20 +149,28 @@ class FakeDrive : AutoCloseable {
     private fun list(url: HttpUrl): MockResponse {
         val query = url.queryParameter("q").orEmpty()
         PARENT.find(query)?.let { return children(it.groupValues[1], url.queryParameter("pageToken")?.toInt() ?: 0) }
+        if ("appProperties" !in query) return page(everything(), url.queryParameter("pageToken")?.toInt() ?: 0)
         val found = synchronized(files) { files.values.filter { it.attempt != null && query.contains("'${it.attempt}'") } }
         return json("""{"incompleteSearch":$incompleteSearch,"files":[${found.joinToString(",") { describe(it) }}]}""")
     }
 
-    private fun children(parent: String, start: Int): MockResponse {
-        val all = synchronized(folders) { folders.values.filter { it.parent == parent && !it.trashed }.map(::describe) } +
-            synchronized(files) { files.values.filter { it.parent == parent }.map { describe(it) } }
+    private fun everything() = synchronized(folders) { folders.values.filterNot { it.trashed }.map(::describe) } +
+        synchronized(files) { files.values.map { describe(it) } }
+
+    private fun children(parent: String, start: Int): MockResponse = page(
+        synchronized(folders) { folders.values.filter { it.parent == parent && !it.trashed }.map(::describe) } +
+            synchronized(files) { files.values.filter { it.parent == parent }.map { describe(it) } },
+        start,
+    )
+
+    private fun page(all: List<String>, start: Int): MockResponse {
         val end = minOf(start + pageSize, all.size)
         val next = if (end < all.size) """"nextPageToken":"$end",""" else ""
         return json("""{$next"incompleteSearch":$incompleteSearch,"files":[${all.subList(start, end).joinToString(",")}]}""")
     }
 
     private fun describe(folder: Folder) =
-        """{"id":"${folder.id}","name":"${folder.name}","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1",
+        """{"id":"${folder.id}","name":"${folder.name}","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1","parents":["${folder.parent}"],
            "trashed":${folder.trashed},"capabilities":{"canAddChildren":true}}"""
 
     private fun get(id: String): MockResponse {

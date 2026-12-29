@@ -41,7 +41,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
@@ -54,6 +56,7 @@ import fr.julok.esamsauvegarde.run.label
 private enum class Place(val label: String, @param:DrawableRes val icon: Int) {
     BACKUP("Carte", R.drawable.ic_sd_card),
     SEND("Envoi", R.drawable.ic_cloud_upload),
+    FILES("Fichiers", R.drawable.ic_folder),
     HISTORY("Historique", R.drawable.ic_history),
 
     /** Hors de la barre : ouverts depuis le haut de l'écran, puis depuis les réglages. */
@@ -76,6 +79,7 @@ private val RunKind.place: Place
 class Screens(
     val backup: @Composable () -> Unit,
     val send: @Composable () -> Unit,
+    val files: @Composable () -> Unit,
     val copyEssay: @Composable () -> Unit,
     val driveEssay: @Composable () -> Unit,
 )
@@ -138,6 +142,7 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
 private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: (Place) -> Unit, onCancelEssay: (RunKind) -> Unit) = when (place) {
     Place.BACKUP -> screens.backup()
     Place.SEND -> screens.send()
+    Place.FILES -> screens.files()
     Place.HISTORY -> HistoryScreen(runs)
     Place.SETTINGS -> SettingsScreen(onBack = { go(tab) }, onEssays = { go(Place.ESSAYS) })
     Place.DESK -> DeskScreen(onClose = { go(tab) })
@@ -151,8 +156,17 @@ private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColo
             selected = item == place,
             onClick = { go(item) },
             icon = { Icon(painterResource(item.icon), contentDescription = null) },
-            label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
+            label = { TabLabel(item.label) },
         )
+    }
+}
+
+/** Agrandi avec la police du téléphone, mais jamais au point de couper le nom : l'icône reste au-dessus. */
+@Composable
+private fun TabLabel(text: String) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(LARGEST_TAB_FONT))) {
+        Text(text, maxLines = 1, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -163,7 +177,7 @@ private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerCo
             selected = item == place,
             onClick = { go(item) },
             icon = { Icon(painterResource(item.icon), contentDescription = null) },
-            label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
+            label = { TabLabel(item.label) },
         )
     }
 }
@@ -199,3 +213,6 @@ private fun AskNotificationsOnce() {
 
 /** Largeur d'un téléphone couché : les onglets passent sur le côté. */
 private val RAIL_WIDTH = 600.dp
+
+/** Au-delà, « Historique » ne tient plus dans le quart d'un téléphone. */
+private const val LARGEST_TAB_FONT = 1.3f

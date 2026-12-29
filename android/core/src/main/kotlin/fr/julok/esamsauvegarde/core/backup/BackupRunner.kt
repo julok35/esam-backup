@@ -15,6 +15,7 @@ import fr.julok.esamsauvegarde.core.copy.CopySettings
 import fr.julok.esamsauvegarde.core.copy.FailureReason
 import fr.julok.esamsauvegarde.core.copy.ReadProof
 import fr.julok.esamsauvegarde.core.index.HashDecision
+import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.index.PlanDecision
@@ -37,8 +38,13 @@ import fr.julok.esamsauvegarde.core.storage.StorageSide
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
+/** Étape du fichier annoncé par [BackupProgress]. */
+enum class CopyStage { COPYING, CHECKING, DONE }
+
 data class BackupProgress(
-    val fileName: String,
+    /** Chemin du fichier depuis la racine de la carte. */
+    val path: String,
+    val stage: CopyStage,
     /** Fichiers terminés, ceux déjà sauvegardés compris. */
     val filesDone: Int,
     val files: Int,
@@ -207,7 +213,7 @@ class BackupRunner(
                     save(it, folder)
                     filesLeft--
                     bytesLeft -= it.candidate.size
-                    publish(it.candidate.name)
+                    publish(it.candidate, CopyStage.DONE)
                 }
                 // Second passage : un contact qui bouge ou une relecture ratée passent souvent mieux ensuite.
                 val again = inOrder(prepared.scan.files.filter { it.candidate.relativePath in failed })
@@ -245,7 +251,7 @@ class BackupRunner(
     private fun save(file: ScannedFile, folder: AppendOnlyFolder) {
         val candidate = file.candidate
         val source = card.file(file.entry)
-        publish(candidate.name)
+        publish(candidate, CopyStage.COPYING)
         val startCopied = bytesCopied
         val startVerified = bytesVerified
         try {
@@ -284,7 +290,7 @@ class BackupRunner(
             // Copié, écarté ou en échec : ce fichier ne reste pas dans ce qui est à faire.
             bytesCopied = startCopied + candidate.size
             bytesVerified = startVerified + candidate.size
-            publish(candidate.name)
+            publish(candidate, CopyStage.DONE)
         }
     }
 
@@ -305,7 +311,7 @@ class BackupRunner(
                     bytesVerified = startVerified + bytesDone
                 }
                 listener.onProgress(phase, if (phase == Phase.COPY) bytesCopied else bytesVerified, this@BackupRunner.bytesTotal)
-                publish(candidate.name)
+                publish(candidate, if (phase == Phase.VERIFY) CopyStage.CHECKING else CopyStage.COPYING)
             }
         }
         when (val result = engine.copy(source, folder, name, cancel, progress)) {
@@ -447,8 +453,8 @@ class BackupRunner(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun publish(name: String) = listener.onBackup(
-        BackupProgress(name, copied.size + alreadySaved.size, fileCount, bytesCopied + bytesVerified, bytesTotal * 2, filesLeft, bytesLeft),
+    private fun publish(file: ImportCandidate, stage: CopyStage) = listener.onBackup(
+        BackupProgress(file.relativePath, stage, copied.size + alreadySaved.size, fileCount, bytesCopied + bytesVerified, bytesTotal * 2, filesLeft, bytesLeft),
     )
 
     private fun logCopy(report: CopyReport, result: String) = listener.log(

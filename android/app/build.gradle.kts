@@ -27,8 +27,8 @@ android {
         applicationId = "fr.julok.esamsauvegarde"
         minSdk = 34
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.0-ergonomie"
+        versionCode = 8
+        versionName = "0.7.0-lot5"
     }
 
     signingConfigs {
@@ -96,6 +96,7 @@ dependencies {
     testImplementation(libs.junit)
     // Android simulé sur ordinateur : ouvre les vrais écrans et la vraie base, sans téléphone.
     testImplementation(libs.robolectric)
+    testImplementation(libs.mockwebserver)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test)
     debugImplementation(platform(libs.compose.bom))
