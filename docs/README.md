@@ -14,6 +14,8 @@ technique pour le développement est dans [`CLAUDE.md`](../CLAUDE.md) à la raci
   Google et essais B (SSD) et A (Drive).
 - [`android-lots-2-3-4-essais.md`](android-lots-2-3-4-essais.md) : appli Android, sauvegarde d'une carte
   entière, envoi de dossiers et enchaînement des deux.
+- [`android-diffusion-google-play.md`](android-diffusion-google-play.md) : installer l'appli Android par Google Play
+  ou par fichier, ce qui change en 2027.
 - [`fiche-usage.md`](fiche-usage.md) : les gestes sur le terrain, une page.
 
 ## Ce qu'on y met
