@@ -26,7 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
@@ -38,6 +43,7 @@ import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
 import fr.julok.esamsauvegarde.core.metrics.remainingMs
 import fr.julok.esamsauvegarde.core.metrics.thermalLabel
+import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.run.RunState
 import fr.julok.esamsauvegarde.run.label
 import fr.julok.esamsauvegarde.run.mainPhase
@@ -57,16 +63,18 @@ private val RunState.remaining: Long?
     }
 
 /** Ce qui compte pendant un travail : où il en est, combien de temps encore, et s'il faut agir. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val percent = state.percent
     if (state.needsAction) Notice(state.message, Tone.WARNING)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(percent?.let { "$it %" } ?: "...", style = MaterialTheme.typography.displayLarge)
-        Column(Modifier.padding(bottom = 12.dp), horizontalAlignment = Alignment.End) {
+    // Police agrandie : le temps restant passe à la ligne au lieu d'être coupé.
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
+        Percent(percent)
+        Column(Modifier.padding(bottom = 14.dp).semantics(mergeDescendants = true) {}) {
             Detail("Temps restant")
             Text(
-                state.remaining?.let(::formatRemaining) ?: if (state.needsAction) "En pause" else "À venir",
+                state.remaining?.let(::formatRemaining) ?: if (state.needsAction) "En pause" else "Calcul en cours",
                 style = MaterialTheme.typography.titleLarge.tabular(),
             )
         }
@@ -74,7 +82,7 @@ internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrange
     ProgressBar(percent, if (state.needsAction) EsamColors.warning else EsamColors.accent)
     val detail = state.overall?.detail
         ?: if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else null
-    if (detail != null) Text(detail, style = MaterialTheme.typography.titleMedium.tabular())
+    if (detail != null) Text(readable(detail), style = MaterialTheme.typography.titleMedium.tabular())
     if (!state.needsAction) {
         val step = if (state.phase == Phase.WAITING) state.message.ifBlank { "En attente" }
         else "${phaseLabel(state.phase)}, ${formatRate(state.currentSpeed)}"
@@ -84,9 +92,21 @@ internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrange
     if (heat != null && heat >= HOT) Notice("Le téléphone chauffe (${thermalLabel(heat).lowercase()}) : mettez-le à l'ombre, sans coque.", Tone.WARNING)
 }
 
+/** Lu à bout de bras. Le signe, qui n'apprend rien, est réduit pour laisser la place au nombre. */
+@Composable
+internal fun Percent(value: Int?) = LimitedFont(LARGEST_PERCENT_FONT) {
+    Text(
+        buildAnnotatedString {
+            append(value?.toString() ?: "...")
+            if (value != null) withStyle(SpanStyle(fontSize = 0.5.em)) { append(" %") }
+        },
+        style = MaterialTheme.typography.displayLarge, maxLines = 1,
+    )
+}
+
 @Composable
 internal fun ProgressBar(percent: Int?, color: Color = EsamColors.accent) {
-    val modifier = Modifier.fillMaxWidth().height(12.dp)
+    val modifier = Modifier.fillMaxWidth().height(14.dp)
     if (percent == null) LinearProgressIndicator(modifier, color = color, trackColor = EsamColors.grid)
     else LinearProgressIndicator({ percent / 100f }, modifier, color = color, trackColor = EsamColors.grid, drawStopIndicator = {})
 }
@@ -120,15 +140,15 @@ internal fun RunVerdict(state: RunState) {
     Panel {
         Verdict(outcomeLabel(outcome), outcome.tone)
         outcomeGap(outcome)?.let { Body(it) }
-        state.message.lines().filter { it.isNotBlank() }.forEach { Body(it) }
+        MessageLines(state.message.lines())
     }
 }
 
 @Composable
 internal fun Verdict(text: String, tone: Tone) =
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Ico(tone.icon, tint = tone.color)
-        Text(text, Modifier.weight(1f), color = tone.color, style = MaterialTheme.typography.titleLarge)
+        Ico(tone.icon, tint = EsamColors.of(tone))
+        Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.of(tone), style = MaterialTheme.typography.titleLarge)
     }
 
 /** Essai technique en cours ou terminé, avec tout son détail. */
@@ -152,7 +172,7 @@ internal fun StopAction(text: String, consequence: String, onCancel: () -> Unit)
     if (confirming) {
         ConfirmDialog(
             "Arrêter ?", "$consequence Les fichiers d'origine ne sont pas touchés.",
-            "Arrêter", onCancel, { confirming = false },
+            "Arrêter", onCancel, { confirming = false }, dismiss = "Continuer",
         )
     }
 }
@@ -168,9 +188,10 @@ internal fun RunReminder(state: RunState, onOpen: () -> Unit) = Surface(
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.needsAction) Ico(R.drawable.ic_warning, tint = EsamColors.warning)
             Text(
                 if (state.needsAction) state.message else state.kind.label, Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Text(state.percent?.let { "$it %" }.orEmpty(), style = MaterialTheme.typography.titleMedium.tabular())
             Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
@@ -199,3 +220,4 @@ private fun Figures(vararg figures: Pair<String, String>) {
 
 /** À partir de « chauffe modérée », Android ralentit le téléphone. */
 private const val HOT = 2
+private const val LARGEST_PERCENT_FONT = 1.3f

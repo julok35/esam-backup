@@ -2,7 +2,6 @@
 package fr.julok.esamsauvegarde.files
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,7 +52,9 @@ import fr.julok.esamsauvegarde.ui.PanelShape
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.SecondaryAction
+import fr.julok.esamsauvegarde.ui.Title
 import fr.julok.esamsauvegarde.ui.Tone
+import fr.julok.esamsauvegarde.ui.panel
 import kotlinx.coroutines.delay
 
 private const val WATCH_MS = 5_000L
@@ -91,7 +92,7 @@ internal fun FilesScreen() {
     LaunchedEffect(ui.path) { list.scrollToItem(if (ui.path.isEmpty()) 0 else 1) }
     val name = names[ui.place] ?: SupportNames.fallback(ui.place)
     ScreenFrame(
-        ui.path.lastOrNull()?.name ?: "Fichiers", if (ui.path.isEmpty()) null else FilesModel::back,
+        ui.path.lastOrNull()?.name ?: "Fichiers", if (ui.path.isEmpty()) null else FilesModel::back, name = ui.path.isNotEmpty(),
         action = { Actions(ui.loading.isEmpty()) },
     ) {
         ListBody(list) {
@@ -116,7 +117,7 @@ private fun Actions(free: Boolean) {
     if (legend) {
         AlertDialog(
             onDismissRequest = { legend = false },
-            title = { Text("Voyants SD, SSD et Cloud") },
+            title = { Title("Voyants SD, SSD et Cloud", MaterialTheme.typography.headlineSmall) },
             text = { Legend() },
             confirmButton = { QuietAction("Fermer") { legend = false } },
         )
@@ -134,10 +135,12 @@ private fun Messages(ui: FilesUi, name: String) = Column(verticalArrangement = A
         Detail("Google ne montre ici que ce que l'appli a envoyé ou créé. Un fichier envoyé autrement n'apparaît pas.")
     }
     if (ui.isEmpty && ui.place !in ui.loading && problem == null) Body("Aucun fichier ici.")
+    if (ui.isEmpty && ui.place in ui.loading && problem == null) Body("Lecture en cours...")
 }
 
 /** Même fond pour un dossier et un fichier : les deux se touchent. */
-private fun Modifier.line(label: String, onClick: () -> Unit) = fillMaxWidth().clip(PanelShape).background(EsamColors.surface)
+@Composable
+private fun Modifier.line(label: String, onClick: () -> Unit) = this.fillMaxWidth().clip(PanelShape).panel()
     .clickable(onClickLabel = label, onClick = onClick).heightIn(min = 56.dp).padding(16.dp)
 
 @Composable

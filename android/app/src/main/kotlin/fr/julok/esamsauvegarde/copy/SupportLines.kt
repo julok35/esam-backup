@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -42,6 +44,7 @@ import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.SecondaryAction
+import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -134,7 +137,7 @@ internal fun CardLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) 
     SupportLine(
         R.drawable.ic_sd_card, Place.CARD, state.cardName ?: presence.cardName, state.hasCard, presence.card,
         present = "Branchée",
-        missing = "Pas branchée. Une autre carte ? Touchez « Changer ».", none = "À choisir. Rien ne sera écrit dessus.",
+        missing = "Pas branchée", none = "À choisir. Rien ne sera écrit dessus.",
         enabled = enabled && !state.checking, onPick = onPick,
     )
 }
@@ -196,19 +199,20 @@ private fun SupportLine(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
-    val (text, color) = when {
-        !chosen -> none to EsamColors.textSecondary
-        plugged == null -> "Recherche..." to EsamColors.textSecondary
-        plugged -> present to EsamColors.text
-        else -> missing to EsamColors.warning
-    }
     Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
-    Column(Modifier.weight(1f)) {
+    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
         Detail(place.role)
         Body(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
-        Detail(text, color)
+        when {
+            !chosen -> Detail(none)
+            plugged == null -> Detail("Recherche...")
+            plugged -> Detail(present, EsamColors.text)
+            else -> StatusLine(missing, Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+        }
     }
-    QuietAction(if (chosen) "Changer" else "Choisir", enabled, onClick = onPick)
+    val verb = if (chosen) "Changer" else "Choisir"
+    // Lu seul, « Changer » ne dirait pas quoi.
+    QuietAction(verb, enabled, Modifier.semantics { contentDescription = "$verb : ${SupportNames.fallback(place)}" }, onPick)
 }
 
 private const val PERIOD_MS = 3_000L

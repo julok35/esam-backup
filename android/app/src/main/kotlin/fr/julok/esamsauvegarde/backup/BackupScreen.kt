@@ -2,13 +2,27 @@
 package fr.julok.esamsauvegarde.backup
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.copy.CardLine
@@ -27,9 +41,12 @@ import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunState
 import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.ConfirmDialog
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
+import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.MainAction
+import fr.julok.esamsauvegarde.ui.MessageLines
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.QuietAction
@@ -39,9 +56,13 @@ import fr.julok.esamsauvegarde.ui.RunVerdict
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.StopAction
+import fr.julok.esamsauvegarde.ui.Title
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.Verdict
 import fr.julok.esamsauvegarde.ui.files
+import fr.julok.esamsauvegarde.ui.icon
+import fr.julok.esamsauvegarde.ui.notice
+import fr.julok.esamsauvegarde.ui.of
 
 @Composable
 internal fun BackupScreen() {
@@ -84,9 +105,10 @@ private fun InProgress(run: RunState, operation: Operation?) {
             }
             if (!run.needsAction) {
                 Detail(
-                    if (operation?.sendWhileCopying == true) "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie. L'envoi avance en même temps."
-                    else if (operation?.send == true) "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie, puis l'envoi suivra tout seul."
-                    else "Vous pouvez verrouiller le téléphone. Un son annoncera la fin de la copie.",
+                    "Laissez la carte et le SSD branchés. Vous pouvez verrouiller le téléphone : un son annoncera la fin de la copie." +
+                        if (operation?.sendWhileCopying == true) " L'envoi avance en même temps."
+                        else if (operation?.send == true) " L'envoi suivra tout seul."
+                        else "",
                 )
             }
             RunDetails(run)
@@ -110,7 +132,12 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean) {
             ui.error?.let { Notice(it) }
             if (running) Notice("Un essai technique est en cours. La sauvegarde sera possible ensuite.", Tone.INFO)
             SupportQuestion(free, pickSsd)
+            // D'abord ce qu'il est advenu de la carte : c'est la question que l'on se pose en rouvrant l'appli.
+            val safety = operation?.safety
             if (interrupted) Interrupted(operation, run)
+            if (safety != null) Finished(operation, safety, run)
+            // Arrêt avant tout début de copie : la seule explication est ici.
+            else if (operation == null && run?.outcome != null) RunVerdict(run)
             Panel {
                 CardLine(presence, free, pickCard)
                 HorizontalDivider(color = EsamColors.grid)
@@ -118,10 +145,6 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean) {
                 HorizontalDivider(color = EsamColors.grid)
                 DriveLine()
             }
-            val safety = operation?.safety
-            if (safety != null) Finished(operation, safety, run)
-            // Arrêt avant tout début de copie : la seule explication est ici.
-            else if (operation == null && run?.outcome != null) RunVerdict(run)
             if (run?.outcome != null) RunDetails(run)
         }
     }
@@ -143,9 +166,23 @@ private fun ColumnScope.HomeActions(
         !supports.hasSsd -> MainAction("Choisir le SSD", ready, busy, pickSsd)
         interrupted -> {
             MainAction(toPlug ?: "Reprendre la sauvegarde", ready && toPlug == null, busy) { BackupModel.resume(context) }
-            QuietAction("Abandonner cette sauvegarde", ready, Modifier.fillMaxWidth()) { BackupModel.forget(context) }
+            Abandon(ready) { BackupModel.forget(context) }
         }
         else -> MainAction(toPlug ?: "Analyser la carte", ready && toPlug == null, busy) { BackupModel.analyse(context) }
+    }
+}
+
+/** Confirmé : un appui par erreur, avec des gants, ferait perdre la reprise. */
+@Composable
+private fun Abandon(enabled: Boolean, onForget: () -> Unit) {
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    QuietAction("Abandonner cette sauvegarde", enabled, Modifier.fillMaxWidth()) { confirming = true }
+    if (confirming) {
+        ConfirmDialog(
+            "Abandonner ?",
+            "Vous ne pourrez plus la reprendre. Les fichiers déjà copiés restent sur le SSD. La carte n'est pas sauvegardée en entier : ne la formatez pas.",
+            "Abandonner", onForget, { confirming = false }, dismiss = "Garder",
+        )
     }
 }
 
@@ -155,30 +192,69 @@ private fun Interrupted(operation: Operation, run: RunState?) = Panel {
     Body(operation.target.intervention)
     Detail(operation.target.source)
     val reasons = run?.message?.lines().orEmpty().filter { it.isNotBlank() }
-    if (reasons.isEmpty()) Body("Ce qui est déjà copié ne sera pas recopié.") else reasons.forEach { Body(it) }
+    if (reasons.isEmpty()) Body("Ce qui est déjà copié ne sera pas recopié.") else MessageLines(reasons)
+    // Le moteur le dit au bilan, qui n'existe pas encore ici : même phrase.
+    val advice = CardSafety(complete = false, saved = 0).advice
+    if (advice !in reasons) MessageLines(listOf(advice))
 }
 
-/** Bilan de la carte : où sont les fichiers, et si elle peut être formatée. */
+/** Bilan de la carte : peut-elle être formatée, puis où sont ses fichiers. La réponse d'abord, visible sans défiler. */
 @Composable
 private fun Finished(operation: Operation, safety: CardSafety, run: RunState?) {
     // Écrit à la fin de la copie : l'envoi a pu avancer depuis, et le conseil changer.
     val outdated = setOf(safety.advice, safety.copy(sent = 0, sendFailed = 0).advice, SEND_STARTS, SEND_CONTINUES)
     val lines = run?.message?.lines().orEmpty().filter { it.isNotBlank() && it !in outdated }
+    SafetyAnswer(safety)
     Panel {
-        Verdict(
-            if (safety.complete) "Dernière carte : sauvegardée" else "Dernière carte : incomplète",
-            if (safety.complete) Tone.SUCCESS else Tone.WARNING,
-        )
-        Body(operation.target.intervention)
-        Detail(operation.target.source)
+        Column {
+            Detail("Dernière carte")
+            Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+            Detail(operation.target.source)
+        }
         HorizontalDivider(color = EsamColors.grid)
-        Body("SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}")
-        // Réussite : la première phrase ne fait que détailler ce nombre. Sinon, elle dit quoi faire.
-        if (safety.complete) lines.firstOrNull()?.let { Detail(it) }
-        Body("Drive : ${driveText(safety)}")
-        lines.drop(if (safety.complete) 1 else 0).forEach { Body(it) }
+        CopyPlace(
+            "SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}",
+            if (safety.complete) Tone.SUCCESS else Tone.WARNING,
+            // Réussite : la première phrase ne fait que détailler ce nombre. Sinon, elle dit quoi faire.
+            lines.firstOrNull()?.takeIf { safety.complete },
+        )
+        CopyPlace("Drive : ${driveText(safety)}", driveTone(safety))
+        MessageLines(lines.drop(if (safety.complete) 1 else 0))
     }
-    Notice(safety.advice, if (safety.copies == 2) Tone.SUCCESS else Tone.WARNING)
+}
+
+/** Le conseil du moteur, mot pour mot : ce qui précède les deux points en grand, la raison dessous. */
+@Composable
+private fun SafetyAnswer(safety: CardSafety) {
+    val tone = if (safety.copies == 2) Tone.SUCCESS else Tone.WARNING
+    val answer = safety.advice.substringBefore(" : ")
+    val reason = safety.advice.substringAfter(" : ", "")
+    Row(
+        Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Ico(tone.icon, tint = EsamColors.of(tone), modifier = Modifier.size(36.dp))
+        Column(Modifier.weight(1f)) {
+            Title(answer, MaterialTheme.typography.headlineMedium)
+            if (reason.isNotEmpty()) Body(reason.replaceFirstChar { it.uppercase() })
+        }
+    }
+}
+
+@Composable
+private fun CopyPlace(text: String, tone: Tone, detail: String? = null) =
+    Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Ico(tone.icon, tint = EsamColors.of(tone))
+        Column(Modifier.weight(1f)) {
+            Body(text)
+            if (detail != null) Detail(detail)
+        }
+    }
+
+private fun driveTone(safety: CardSafety): Tone = when {
+    safety.toSend > 0 && safety.sent == safety.toSend -> Tone.SUCCESS
+    safety.sendFailed > 0 -> Tone.FAILURE
+    else -> Tone.INFO
 }
 
 private fun driveText(safety: CardSafety): String = when {
