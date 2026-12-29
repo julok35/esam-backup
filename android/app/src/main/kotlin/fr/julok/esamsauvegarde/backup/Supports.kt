@@ -200,14 +200,25 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
     }
 
     override fun cleanLeftovers() {
+        var failure: StorageException? = null
         for (leftover in memory.leftovers.filter { it.volume.equals(tree.volumeId(), ignoreCase = true) }) {
-            val present = find(leftover.path + leftover.name)
-            // Nom exact, et seulement un nom provisoire de l'appli : au moindre doute, le fichier reste.
-            if (present != null && !present.isFolder && present.name == leftover.name && leftover.name.endsWith(TEMPORARY_SUFFIX)) {
-                storageCall(SIDE, "suppression de la copie incomplète") { DocumentsContract.deleteDocument(resolver, uri(present.id)) }
+            try {
+                clean(leftover)
+            } catch (e: StorageException) {
+                // Un reste abîmé par l'arrachement ne protège pas les suivants : il reste noté pour la prochaine fois.
+                failure = failure ?: e
             }
-            if (find(leftover.path + leftover.name) == null) memory.remove(leftover)
         }
+        failure?.let { throw it }
+    }
+
+    private fun clean(leftover: Leftover) {
+        val present = find(leftover.path + leftover.name)
+        // Nom exact, et seulement un nom provisoire de l'appli : au moindre doute, le fichier reste.
+        if (present != null && !present.isFolder && present.name == leftover.name && leftover.name.endsWith(TEMPORARY_SUFFIX)) {
+            storageCall(SIDE, "suppression de la copie incomplète") { DocumentsContract.deleteDocument(resolver, uri(present.id)) }
+        }
+        if (find(leftover.path + leftover.name) == null) memory.remove(leftover)
     }
 
     /** Connue par l'index, seul fichier dont la présence est sûre. */

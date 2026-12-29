@@ -3,9 +3,12 @@ package fr.julok.esamsauvegarde.core.backup
 import fr.julok.esamsauvegarde.core.index.INDEX_FILE_NAME
 import fr.julok.esamsauvegarde.core.index.IndexException
 import fr.julok.esamsauvegarde.core.index.MediaIndex
+import fr.julok.esamsauvegarde.core.index.mergeIndexes
 import fr.julok.esamsauvegarde.core.index.parseIndex
 import fr.julok.esamsauvegarde.core.index.serializeIndex
 import fr.julok.esamsauvegarde.core.index.storedPaths
+import fr.julok.esamsauvegarde.core.index.withoutConflicts
+import fr.julok.esamsauvegarde.core.storage.StorageException
 
 /**
  * Index des empreintes sur le SSD, en deux exemplaires écrits l'un après l'autre : une coupure
@@ -15,17 +18,13 @@ class IndexStore(private val ssd: BackupStore) {
     /** [warning] : à afficher si l'index était abîmé et n'a pas pu être récupéré. */
     class Loaded(val index: MediaIndex, val warning: String?)
 
+    /** Vrai une fois les deux exemplaires écrits en entier par cette instance. */
+    private var bothGood = false
+
     /** Un SSD illisible lève une erreur : il ne doit pas passer pour un index vide. */
     fun load(nowMs: Long): Loaded {
-        var damaged: String? = null
-        for (name in listOf(INDEX_FILE_NAME, COPY_NAME)) {
-            val text = ssd.readSystem(name) ?: continue
-            try {
-                return Loaded(parseIndex(text), null)
-            } catch (_: IndexException) {
-                damaged = damaged ?: text
-            }
-        }
+        val (index, damaged) = read()
+        if (index != null) return Loaded(index, null)
         if (damaged == null) return Loaded(MediaIndex(), null)
         ssd.writeSystem("index-empreintes abîmé ${isoInstant(nowMs).take(19).replace(':', '-')}.json", damaged)
         return Loaded(
@@ -35,21 +34,39 @@ class IndexStore(private val ssd: BackupStore) {
     }
 
     /** Index lisible, ou vide. N'écrit rien : à utiliser pour consulter seulement. */
-    fun peek(): MediaIndex {
-        for (name in listOf(INDEX_FILE_NAME, COPY_NAME)) {
+    fun peek(): MediaIndex = read().first ?: MediaIndex()
+
+    /**
+     * Réunion des exemplaires lisibles, ou null, et texte du premier exemplaire abîmé. Une coupure entre les
+     * deux écritures laisse deux exemplaires différents : ce que l'un ou l'autre connaît est gardé.
+     */
+    private fun read(): Pair<MediaIndex?, String?> {
+        var damaged: String? = null
+        val texts = listOf(INDEX_FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem).distinct()
+        val readable = texts.mapNotNull { text ->
             try {
-                return parseIndex(ssd.readSystem(name) ?: continue)
+                parseIndex(text)
             } catch (_: IndexException) {
-                continue
+                damaged = damaged ?: text
+                null
             }
         }
-        return MediaIndex()
+        return readable.reduceOrNull { a, b -> withoutConflicts(mergeIndexes(a, b)) } to damaged
     }
 
+    /** L'exemplaire abîmé est réécrit en premier : à tout instant, l'un des deux au moins est entier. */
     fun save(index: MediaIndex) {
         val text = serializeIndex(index)
-        ssd.writeSystem(INDEX_FILE_NAME, text)
-        ssd.writeSystem(COPY_NAME, text)
+        val copyFirst = !bothGood && !isReadable(COPY_NAME)
+        bothGood = false
+        for (name in if (copyFirst) listOf(COPY_NAME, INDEX_FILE_NAME) else listOf(INDEX_FILE_NAME, COPY_NAME)) ssd.writeSystem(name, text)
+        bothGood = true
+    }
+
+    private fun isReadable(name: String): Boolean = try {
+        ssd.readSystem(name)?.let(::parseIndex) != null
+    } catch (_: IndexException) {
+        false
     }
 
     /**
@@ -62,7 +79,12 @@ class IndexStore(private val ssd: BackupStore) {
         fun sizeOf(path: String): Long? {
             val steps = path.split('/')
             return folders.getOrPut(steps.dropLast(1)) {
-                ssd.list(steps.dropLast(1)).filterNot { it.isFolder }.associate { it.name to it.size }
+                try {
+                    ssd.list(steps.dropLast(1)).filterNot { it.isFolder }.associate { it.name to it.size }
+                } catch (e: StorageException) {
+                    // Un seul dossier illisible : ses fichiers ne comptent plus comme sauvegardés, et seront recopiés.
+                    if (ssd.isReachable()) emptyMap() else throw e
+                }
             }[steps.last()]
         }
         return MediaIndex(

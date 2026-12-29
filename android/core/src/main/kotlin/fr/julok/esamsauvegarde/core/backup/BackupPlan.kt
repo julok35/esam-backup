@@ -40,6 +40,8 @@ class CardScan(
     val files: List<ScannedFile>,
     /** Dossiers et fichiers que le téléphone n'arrive pas à lire. */
     val unreadable: List<String>,
+    /** Parcours arrêté avant la fin : cette liste ne dit pas tout, rien ne peut être annoncé terminé. */
+    val isPartial: Boolean = false,
 ) {
     val bytes: Long get() = files.sumOf { it.candidate.size }
 
@@ -76,7 +78,7 @@ class CardScan(
             }
             // Android rend une liste vide, sans erreur, pour une carte retirée en cours de parcours.
             card.children(card.rootId)
-            return CardScan(files.sortedWith(compareBy({ it.candidate.mtime }, { it.candidate.relativePath })), unreadable)
+            return CardScan(files.sortedWith(compareBy({ it.candidate.mtime }, { it.candidate.relativePath })), unreadable, isPartial = folders.isNotEmpty())
         }
     }
 }
@@ -92,19 +94,34 @@ class PreparedBackup(
     val warning: String?,
     /** Place libre sur le SSD, si le téléphone la connaît. */
     val freeBytes: Long?,
+    /** Moment où la carte a été lue. */
+    val readAtMs: Long = 0,
 ) {
     val hasRoom: Boolean get() = freeBytes == null || freeBytes > plan.summary.copy.bytes
 
+    /** Faux après [FRESH_MS] : la carte a pu repartir dans l'appareil et revenir avec d'autres fichiers. */
+    fun isFresh(nowMs: Long): Boolean = nowMs - readAtMs in 0..FRESH_MS
+
+    /** Même carte, avec le SSD tel qu'il est maintenant : il a pu changer depuis l'analyse. N'écrit rien. */
+    fun against(ssd: BackupStore): PreparedBackup = build(scan, fingerprint, IndexStore(ssd).peek(), ssd, warning, readAtMs)
+
     companion object {
+        private const val FRESH_MS = 120_000L
+
         fun prepare(card: CardSource, ssd: BackupStore, nowMs: Long, stop: () -> Boolean = { false }): PreparedBackup {
             val scan = CardScan.of(card, stop)
-            val store = IndexStore(ssd)
-            val loaded = store.load(nowMs)
-            val index = store.dropMissing(loaded.index, scan.files.mapTo(HashSet()) { it.candidate.size })
+            val loaded = IndexStore(ssd).load(nowMs)
             val fingerprint = cardFingerprint(card.label, scan.files.map { CardFile(it.candidate.name, it.candidate.size, it.candidate.mtime) })
+            return build(scan, fingerprint, loaded.index, ssd, loaded.warning, nowMs)
+        }
+
+        private fun build(
+            scan: CardScan, fingerprint: CardFingerprint, stored: MediaIndex, ssd: BackupStore, warning: String?, readAtMs: Long,
+        ): PreparedBackup {
+            val index = IndexStore(ssd).dropMissing(stored, scan.files.mapTo(HashSet()) { it.candidate.size })
             return PreparedBackup(
                 scan, index, planImport(index, scan.files.map { it.candidate }), fingerprint,
-                matchCard(CardBook(ssd).load().orEmpty(), fingerprint)?.card, loaded.warning, ssd.freeBytes(),
+                matchCard(CardBook(ssd).load().orEmpty(), fingerprint)?.card, warning, ssd.freeBytes(), readAtMs,
             )
         }
     }

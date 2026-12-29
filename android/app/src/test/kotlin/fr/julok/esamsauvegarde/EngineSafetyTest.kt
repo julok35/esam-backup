@@ -1,0 +1,364 @@
+// Sécurité des données à travers les dossiers d'Android : mouchard, débranchements, et contrôle du code source.
+package fr.julok.esamsauvegarde
+
+import android.content.Context
+import android.content.Intent
+import fr.julok.esamsauvegarde.backup.BackupJob
+import fr.julok.esamsauvegarde.backup.BackupMemory
+import fr.julok.esamsauvegarde.backup.BackupModel
+import fr.julok.esamsauvegarde.backup.Leftover
+import fr.julok.esamsauvegarde.backup.Operation
+import fr.julok.esamsauvegarde.backup.SdCard
+import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.copy.CopyMemory
+import fr.julok.esamsauvegarde.copy.CopyService
+import fr.julok.esamsauvegarde.core.backup.BackupListener
+import fr.julok.esamsauvegarde.core.backup.BackupReport
+import fr.julok.esamsauvegarde.core.backup.BackupRunner
+import fr.julok.esamsauvegarde.core.backup.BackupStatus
+import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CardSafety
+import fr.julok.esamsauvegarde.core.backup.CardSource
+import fr.julok.esamsauvegarde.core.backup.PreparedBackup
+import fr.julok.esamsauvegarde.core.backup.isoInstant
+import fr.julok.esamsauvegarde.core.copy.CancelSignal
+import fr.julok.esamsauvegarde.core.index.INDEX_FILE_NAME
+import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.QueueBatch
+import fr.julok.esamsauvegarde.core.queue.QueueItem
+import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
+import fr.julok.esamsauvegarde.core.queue.SourcePart
+import fr.julok.esamsauvegarde.core.drive.UploadState
+import fr.julok.esamsauvegarde.core.storage.ReadableFile
+import fr.julok.esamsauvegarde.core.storage.ReadChannel
+import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.core.storage.VerificationChannel
+import fr.julok.esamsauvegarde.run.Overall
+import fr.julok.esamsauvegarde.run.RunOutcome
+import fr.julok.esamsauvegarde.run.RunSession
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], shadows = [ShadowFileCalls::class])
+class EngineSafetyTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val target = BackupTarget("2026", "2026-10-18 Dolly - Mont Granier", "Drone")
+    private val folder = "ESAM/" + target.path.joinToString("/")
+    private lateinit var sd: File
+    private lateinit var disk: File
+
+    /** Déjà sur le SSD : jamais touchés. */
+    private val foreign = mapOf(
+        "Autres photos/a.txt" to "intact",
+        "$folder/DJI_0001.MP4" to "un autre vol",
+        "$folder/Montage.MP4.esam-partiel" to "pas noté par l'appli",
+        "ESAM/01 - Secours/2025/2025-05-01 Lili - Vif/x.JPG" to "ancien",
+    )
+    private val contents = mapOf(
+        "DCIM/100MEDIA/DJI_0001.MP4" to bytes(9_000, 1),
+        "DCIM/101MEDIA/DJI_0001.MP4" to bytes(9_000, 2),
+        "DCIM/101MEDIA/DJI_0002.SRT" to bytes(40, 3),
+    )
+
+    private fun bytes(size: Int, seed: Int) = Random(seed).nextBytes(size)
+
+    @Before
+    fun plug() = setUp(temporary.newFolder())
+
+    private fun setUp(root: File) {
+        FakeDocuments.install()
+        BackupMemory(context).leftovers.forEach(BackupMemory(context)::remove)
+        sd = File(root, "carte").apply { mkdirs() }
+        disk = File(root, "ssd").apply { mkdirs() }
+        contents.forEach { (path, content) -> File(sd, path).apply { parentFile?.mkdirs() }.apply { writeBytes(content) }.setLastModified(1_792_000_000_000) }
+        foreign.forEach { (path, text) -> File(disk, path).apply { parentFile?.mkdirs() }.writeText(text) }
+        FakeDocuments.volumes[CARD] = sd
+        FakeDocuments.volumes[SSD] = disk
+    }
+
+    private fun state(root: File) = root.walk().map { Triple(it.relativeTo(root).path, it.length(), it.lastModified()) }.toList()
+
+    private val saved get() = File(disk, folder).listFiles().orEmpty().associateBy { it.name }
+
+    private fun backup(): BackupReport {
+        val card = SdCard(context, FakeDocuments.tree(CARD))
+        val ssd = SsdStore(context, FakeDocuments.tree(SSD))
+        val listener = object : BackupListener {
+            override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) = Unit
+            override fun log(event: String, data: Map<String, Any?>) = Unit
+        }
+        val prepared = PreparedBackup.prepare(card, ssd, System.currentTimeMillis())
+        return BackupRunner(card, ssd, target, isoInstant(System.currentTimeMillis()), CancelSignal(), listener).run(prepared)
+    }
+
+    private fun assertForeignIntact(moment: String) =
+        foreign.forEach { (path, text) -> assertEquals("$moment : $path", text, File(disk, path).takeIf { it.exists() }?.readText()) }
+
+    /** Chaque nom définitif porte un fichier entier de la carte, ou un fichier qui était déjà là. */
+    private fun assertNothingTruncated(moment: String) {
+        val partial = BackupMemory(context).leftovers.map { it.name }
+        for ((name, file) in saved) {
+            if ("$folder/$name" in foreign || name in partial) continue
+            assertTrue("$moment : $name (${file.length()} octets)", contents.values.any { it.contentEquals(file.readBytes()) })
+        }
+    }
+
+    private fun assertAllCopiedOnce(moment: String) {
+        assertForeignIntact(moment)
+        assertNothingTruncated(moment)
+        assertEquals("$moment : restes", emptyList<Leftover>(), BackupMemory(context).leftovers)
+        val own = saved.filterKeys { "$folder/$it" !in foreign }.values.map { it.readBytes() }
+        contents.forEach { (path, content) -> assertEquals("$moment : $path", 1, own.count { it.contentEquals(content) }) }
+        assertEquals(moment, contents.size, own.size)
+    }
+
+    @Test
+    fun `mouchard, la carte n'est que lue et le SSD ne recoit que du neuf`() {
+        val card = state(sd)
+        val report = backup()
+        backup()
+        // Sans lecture directe du disque, absente d'Android simulé, l'appli ne note rien dans l'index : écrit à la main.
+        val ssd = SsdStore(context, FakeDocuments.tree(SSD))
+        repeat(2) { ssd.writeSystem(INDEX_FILE_NAME, "essai $it") }
+        assertEquals("essai 1", ssd.readSystem(INDEX_FILE_NAME))
+        assertEquals(emptyList<String>(), report.failed.map { it.name + it.reason })
+        assertAllCopiedOnce("fin")
+        assertEquals("carte modifiée", card, state(sd))
+
+        val created = HashSet<String>()
+        for (line in FakeDocuments.log) {
+            val (action, id) = line.substringBefore(' ') to line.substringAfter(' ')
+            if (id.startsWith("$CARD:")) {
+                assertEquals(line, "ouvrir:r", action)
+                continue
+            }
+            val system = id.startsWith("$SSD:ESAM/_systeme/")
+            when (action) {
+                "créer" -> assertTrue(line, id.startsWith("$SSD:ESAM/") && id.removePrefix("$SSD:") !in foreign && created.add(id))
+                "renommer", "effacer" -> assertTrue(line, id in created && id.endsWith(".esam-partiel"))
+                "ouvrir:rwt", "ouvrir:w", "ouvrir:wt" -> assertTrue(line, system)
+                // « rw » sert aussi à relire : le contenu des fichiers présents est comparé plus haut.
+                "ouvrir:rw", "ouvrir:r" -> Unit
+                else -> throw AssertionError(line)
+            }
+        }
+        assertEquals("trois copies, le dossier _systeme et l'index", 5, created.size)
+    }
+
+    @Test
+    fun `SSD debranche a chaque demande faite a Android, puis rebranche`() = sweep(SSD)
+
+    @Test
+    fun `carte debranchee a chaque demande faite a Android, puis rebranchee`() = sweep(CARD)
+
+    private fun sweep(volume: String) {
+        val steps = mutableListOf<String>()
+        FakeDocuments.before = { action, id -> synchronized(steps) { steps += "$action $id" } }
+        backup()
+        assertTrue(steps.size > 40)
+        for (at in steps.indices) {
+            val moment = "demande ${at + 1} (${steps[at]})"
+            setUp(temporary.newFolder())
+            val count = AtomicInteger()
+            FakeDocuments.before = { _, _ -> if (count.getAndIncrement() == at) FakeDocuments.unplugged += volume }
+            val first = try {
+                backup()
+            } catch (_: StorageException) {
+                null
+            }
+            assertTrue(moment, first?.status != BackupStatus.COMPLETE)
+            assertForeignIntact(moment)
+            assertNothingTruncated(moment)
+            FakeDocuments.before = { _, _ -> }
+            FakeDocuments.unplugged.clear()
+            backup()
+            assertAllCopiedOnce(moment)
+        }
+    }
+
+    @Test
+    fun `reste impossible a effacer, les autres le sont`() {
+        val memory = BackupMemory(context)
+        for (name in listOf("a", "b", "c")) {
+            val left = "$name.MP4.esam-partiel"
+            File(disk, "$folder/$left").writeText(name)
+            memory.add(Leftover(SSD, target.path, left))
+        }
+        FakeDocuments.before = { action, id -> if (action == "effacer" && "b.MP4" in id) throw IllegalStateException("exFAT abîmé") }
+        val report = backup()
+        assertEquals(emptyList<String>(), report.failed.map { it.name })
+        assertEquals(listOf("b.MP4.esam-partiel"), memory.leftovers.map { it.name })
+        assertFalse("a.MP4.esam-partiel" in saved || "c.MP4.esam-partiel" in saved)
+        assertForeignIntact("fin")
+    }
+
+    @Test
+    fun `nom presque trop long pour Android, copie sans etre raccourci`() {
+        val name = "V".repeat(248) + ".MP4"
+        File(sd, "DCIM/$name").writeBytes(bytes(50, 9))
+        val report = backup()
+        assertEquals(emptyList<String>(), report.failed.map { it.reason })
+        assertArrayEquals(bytes(50, 9), saved.getValue(name).readBytes())
+    }
+
+    private class Session(val onAction: () -> Unit) : RunSession {
+        var outcome: RunOutcome? = null
+        var text = ""
+        override val runId = "essai"
+        override fun message(text: String, needsAction: Boolean) {
+            if (needsAction) onAction()
+        }
+        override fun overall(value: Overall) = Unit
+        override fun finish(outcome: RunOutcome, message: String) {
+            this.outcome = outcome
+            text = message
+        }
+        override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) = Unit
+        override fun log(event: String, data: Map<String, Any?>) = Unit
+    }
+
+    private fun startJob(session: Session, send: Boolean = false) {
+        val (card, ssd) = FakeDocuments.tree(CARD) to FakeDocuments.tree(SSD)
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        context.contentResolver.takePersistableUriPermission(card, read)
+        context.contentResolver.takePersistableUriPermission(ssd, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        CopyMemory(context).card = card
+        CopyMemory(context).ssd = ssd
+        val fingerprint = PreparedBackup.prepare(SdCard(context, card), SsdStore(context, ssd), 0).fingerprint.id
+        BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), fingerprint, send, olderSafe = false)
+        BackupJob(context, session, CancelSignal()) { false }.run()
+    }
+
+    @Test
+    fun `fichier qui fait decrocher la carte, la sauvegarde va au bout des autres`() {
+        val bad = "$CARD:DCIM/100MEDIA/DJI_0001.MP4"
+        FakeDocuments.before = { action, id -> if (action == "ouvrir:r" && id == bad) FakeDocuments.unplugged += CARD }
+        val losses = AtomicInteger()
+        val session = Session {
+            losses.incrementAndGet()
+            FakeDocuments.unplugged.clear()
+        }
+        startJob(session)
+        assertEquals(session.text, 3, losses.get())
+        assertEquals(session.text, RunOutcome.PARTIAL, session.outcome)
+        assertTrue(session.text, "Ne pas formater" in session.text && "Sauvegarde terminée" !in session.text)
+        assertTrue("DJI_0002.SRT" in saved)
+        assertForeignIntact("fin")
+        assertNothingTruncated("fin")
+        assertEquals(0, BackupMemory(context).operation?.safety?.copies)
+    }
+
+    @Test
+    fun `carte changee pendant l'attente, refusee sans rien copier d'elle`() {
+        val session = Session {
+            File(sd, "DCIM").deleteRecursively()
+            File(sd, "DCIM").mkdirs()
+            File(sd, "DCIM/Autre.MP4").writeText("autre carte")
+            FakeDocuments.before = { _, _ -> }
+            FakeDocuments.unplugged.clear()
+        }
+        FakeDocuments.before = { action, id -> if (action == "ouvrir:r" && id.startsWith(CARD)) FakeDocuments.unplugged += CARD }
+        startJob(session)
+        assertEquals(RunOutcome.FAILED, session.outcome)
+        assertTrue(session.text, "pas la carte de départ" in session.text)
+        assertFalse("Autre.MP4" in saved)
+    }
+
+    @Test
+    fun `carte rechoisie apres l'analyse, demarrage refuse`() {
+        fun settle() {
+            val end = System.currentTimeMillis() + 20_000
+            while (BackupModel.state.value.busy != null && System.currentTimeMillis() < end) {
+                ShadowLooper.idleMainLooper()
+                Thread.sleep(20)
+            }
+        }
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        FakeDocuments.volumes["5678-EF00"] = File(temporary.newFolder(), "autre").apply { mkdirs() }
+        for (id in listOf(CARD, "5678-EF00")) context.contentResolver.takePersistableUriPermission(FakeDocuments.tree(id), read)
+        context.contentResolver.takePersistableUriPermission(FakeDocuments.tree(SSD), read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        CopyMemory(context).card = FakeDocuments.tree(CARD)
+        CopyMemory(context).ssd = FakeDocuments.tree(SSD)
+        BackupModel.analyse(context)
+        settle()
+        assertTrue(BackupModel.state.value.toString(), BackupModel.state.value.prepared != null)
+
+        CopyMemory(context).card = FakeDocuments.tree("5678-EF00")
+        BackupModel.start(context, null, "Dolly", "Mont Granier", "Drone", send = false, allowMobileData = false)
+        settle()
+        assertEquals(null, BackupModel.state.value.prepared)
+        assertEquals(null, BackupMemory(context).operation)
+        assertFalse(CopyService.isBusy)
+    }
+
+    @Test
+    fun `meme contenu envoye deux fois, ne vaut pas deux copies de tout`() {
+        val (a, b) = "a".repeat(64) to "b".repeat(64)
+        BackupMemory(context).operation = Operation(
+            target, isoInstant(0), "carte-1", send = true, olderSafe = false,
+            safety = CardSafety(complete = true, saved = 2, toSend = 2), batchAtMs = 5, hashes = setOf(a, b),
+        )
+        fun item(id: Long, sha: String, status: ItemStatus) = QueueItem(
+            id = id, batchId = 1, folderId = 1, name = "$id.MP4", location = "", parts = listOf(SourcePart("content://$id", 1)), size = 1,
+            upload = UploadState(
+                runId = "", sourceUri = "content://$id", name = "$id.MP4", mimeType = "video/mp4", parentId = "", startedAtMs = 0, size = 1,
+                lastModified = null, sha256 = sha,
+            ),
+            status = status,
+        )
+        val queue = QueueSnapshot(
+            batches = listOf(QueueBatch(1, "x", 5)),
+            items = listOf(item(1, a, ItemStatus.SENT), item(2, a, ItemStatus.SENT), item(3, b, ItemStatus.FAILED)),
+        )
+        val text = BackupMemory(context).conclude(context, queue)
+        assertEquals(1, BackupMemory(context).operation?.safety?.copies)
+        assertTrue(text, "Ne pas formater" in text.orEmpty())
+    }
+
+    @Test
+    fun `code source, rien ne peut ecrire sur la carte`() {
+        for (type in listOf(CardSource::class.java, ReadableFile::class.java, ReadChannel::class.java, VerificationChannel::class.java, SdCard::class.java)) {
+            val names = type.methods.map { it.name }
+            assertTrue("$type : $names", names.none { Regex("(?i)write|delete|create|rename|save|remove|commit|discard|append").containsMatchIn(it) })
+        }
+        val sources = File("src/main/kotlin/fr/julok/esamsauvegarde")
+        assertTrue(sources.isDirectory)
+        val modifying = Regex(
+            "createDocument|deleteDocument|renameDocument|moveDocument|copyDocument|removeDocument|openOutputStream|" +
+                "[rR]esolver\\.(delete|insert|update|bulkInsert)\\(|\"(rw|w|wt|wa|rwt)\"|RandomAccessFile|MANAGE_EXTERNAL_STORAGE",
+        )
+        val files = sources.walk().filter { it.extension == "kt" && modifying.containsMatchIn(it.readText()) }.map { it.name }.toSet()
+        // Les seuls fichiers qui modifient un support, tous côté SSD. Un ajout ici se relit avec soin.
+        assertEquals(setOf("Ssd.kt", "Supports.kt", "DescriptorChannels.kt"), files)
+        // « Supports.kt » contient aussi la carte : sa partie ne doit rien modifier.
+        val text = File(sources, "backup/Supports.kt").readText()
+        val card = text.substringAfter("internal class SdCard").substringBefore("internal class SsdStore")
+        assertTrue(card.length > 500)
+        assertFalse(modifying.containsMatchIn(card))
+        assertFalse(modifying.containsMatchIn(File(sources, "copy/Card.kt").readText()))
+    }
+
+    private companion object {
+        const val CARD = "1234-ABCD"
+        const val SSD = "SSD1-0001"
+    }
+}

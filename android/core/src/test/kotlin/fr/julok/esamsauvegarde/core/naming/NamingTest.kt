@@ -1,5 +1,7 @@
 package fr.julok.esamsauvegarde.core.naming
 
+import fr.julok.esamsauvegarde.core.copy.TEMPORARY_SUFFIX
+import fr.julok.esamsauvegarde.core.copy.temporaryName
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -337,5 +339,35 @@ class NamingTest {
                 taken += result
             }
         }
+    }
+
+    @Test
+    fun `nom tres long, suffixe et extension toujours entiers`() {
+        val long = "\u00e9".repeat(125) + ".MP4"
+        assertEquals(254, long.encodeToByteArray().size)
+        val second = resolveFileNameCollision(long, listOf(long))
+        assertTrue(second, second.endsWith("\u00e9_2.MP4") && second.encodeToByteArray().size <= MAX_NAME_BYTES)
+        assertTrue(resolveFileNameCollision(long, listOf(long, second)).endsWith("_3.MP4"))
+        for (attempt in 1..2) {
+            val temporary = temporaryName(long, attempt)
+            assertTrue(temporary, temporary.endsWith(TEMPORARY_SUFFIX) && temporary.encodeToByteArray().size <= MAX_NAME_BYTES)
+        }
+        assertEquals("a.MP4.esam-partiel", temporaryName("a.MP4", 1))
+        assertEquals("a.MP4.2.esam-partiel", temporaryName("a.MP4", 2))
+        // Un emoji n'est jamais coupé en deux.
+        assertEquals("\ud83d\udc15".repeat(62) + "_2.JPG", fitName("\ud83d\udc15".repeat(70), "_2.JPG"))
+    }
+
+    @Test
+    fun `caracteres interdits par exFAT dans l'animal ou la commune`() {
+        val date = LocalDate.of(2026, 10, 18)
+        for (c in "/\\:*?\"<>|") {
+            assertEquals("2026-10-18 Dolly Max - Mont Granier", normalizeInterventionName(date, "Dolly${c}Max", "Mont${c}Granier"))
+        }
+        assertEquals("2026-10-18 Dolly - Vif", normalizeInterventionName(date, " .Dolly. ", "Vif. . "))
+        assertEquals(null, normalizeInterventionName(date, "???", "..."))
+        assertEquals("Drone", sourceFolderName("Drone. ", 1))
+        assertEquals("Import1 - \u00e0 renommer", sourceFolderName("...", 1))
+        assertEquals("Import1 - \u00e0 renommer", sourceFolderName("..", 1))
     }
 }

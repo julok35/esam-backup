@@ -135,3 +135,12 @@ fun addEntry(index: MediaIndex, entry: IndexEntry): MediaIndex {
  */
 fun mergeIndexes(a: MediaIndex, b: MediaIndex): MediaIndex =
     MediaIndex((a.entries + b.entries).distinctBy { it.sha256 to nameKey(it.path) })
+
+/**
+ * Index sans les emplacements auxquels il donne plusieurs contenus : un seul peut être vrai, et rien ne dit
+ * lequel. Le fichier concerné sera relu au lieu d'être cru.
+ */
+fun withoutConflicts(index: MediaIndex): MediaIndex {
+    val conflicts = index.entries.groupBy { nameKey(it.path) }.filterValues { same -> same.distinctBy { it.sha256 }.size > 1 }.keys
+    return if (conflicts.isEmpty()) index else MediaIndex(index.entries.filterNot { nameKey(it.path) in conflicts })
+}

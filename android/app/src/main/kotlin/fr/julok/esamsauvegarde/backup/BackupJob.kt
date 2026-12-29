@@ -70,7 +70,9 @@ internal class BackupJob(
     /** [volumeProblem] : ce qui empêche d'utiliser ces supports, ou null. */
     private fun copy(operation: Operation, card: SdCard, ssd: SsdStore, feeder: QueueFeeder, volumeProblem: () -> String?) {
         val listener = Listener(feeder)
-        var prepared: PreparedBackup? = BackupModel.takePrepared()
+        // Analyse ancienne : la carte a pu repartir dans l'appareil et revenir avec d'autres fichiers.
+        var prepared: PreparedBackup? = BackupModel.takePrepared()?.takeIf { it.isFresh(System.currentTimeMillis()) }
+        val interruptions = HashMap<String, Int>()
         while (true) {
             val lost: String = try {
                 volumeProblem()?.let { return fail(it) }
@@ -78,14 +80,19 @@ internal class BackupJob(
                 val current = prepared ?: PreparedBackup.prepare(card, ssd, System.currentTimeMillis()) { cancel.isCancelled }
                 prepared = null
                 if (!cancel.isCancelled && current.fingerprint.id != operation.fingerprint) {
-                    return fail("Ce n'est pas la carte de départ. Remettez-la, puis appuyez sur « Reprendre ».")
+                    return fail("Ce n'est pas la carte de départ, ou son contenu a changé. Remettez la bonne carte et appuyez sur " +
+                        "« Reprendre », ou analysez celle-ci de nouveau.")
                 }
                 session.message("Sauvegarde dans « ${operation.target.intervention} »")
-                val runner = BackupRunner(card, ssd, operation.target, operation.startedAt, cancel, listener, order = operation.order)
+                val runner = BackupRunner(
+                    card, ssd, operation.target, operation.startedAt, cancel, listener,
+                    order = operation.order, interruptions = interruptions,
+                )
                 val report = runner.run(current)
                 if (report.status != BackupStatus.CARD_LOST && report.status != BackupStatus.SSD_LOST) {
                     return close(operation, current, report, feeder)
                 }
+                report.interruptedOn?.let { interruptions.merge(it, 1, Int::plus) }
                 report.message
             } catch (e: StorageException) {
                 session.log("backup_error", mapOf("side" to e.side.name, "problem" to e.problem.name, "detail" to e.message))
@@ -155,8 +162,9 @@ internal class BackupJob(
             try {
                 val plan = feeder.finish(here)
                 if (plan == null) problem = "Vous avez vidé la file d'envoi : cette carte ne sera pas envoyée."
-                safety = safety.copy(toSend = plan?.files?.size ?: 0)
                 hashes = plan?.files.orEmpty().mapNotNullTo(HashSet()) { it.sha256 }
+                // Un fichier sans empreinte ne pourra jamais être confirmé : il compte, et empêche d'annoncer deux copies.
+                safety = safety.copy(toSend = hashes.size + plan?.files.orEmpty().count { it.sha256 == null })
             } catch (_: StorageException) {
                 problem = "L'envoi n'a pas pu être préparé. Relancez « Sauvegarder et envoyer » : rien ne sera recopié."
             } catch (_: IOException) {

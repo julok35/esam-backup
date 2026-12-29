@@ -1,10 +1,15 @@
 package fr.julok.esamsauvegarde.core.copy
 
+import fr.julok.esamsauvegarde.core.naming.fitName
 import java.text.Normalizer
 import java.util.Locale
 
 /** Ajouté au nom d'une copie tant qu'elle n'est pas terminée et vérifiée. */
 const val TEMPORARY_SUFFIX = ".esam-partiel"
+
+/** Nom provisoire de [finalName] au [attempt]-ième essai, à partir de 1. Jamais trop long pour Android. */
+fun temporaryName(finalName: String, attempt: Int): String =
+    fitName(finalName, if (attempt == 1) TEMPORARY_SUFFIX else ".$attempt$TEMPORARY_SUFFIX")
 
 /** Dossier choisi par l'utilisateur, tel que décrit par Android. */
 data class PickedFolder(

@@ -1,18 +1,21 @@
 package fr.julok.esamsauvegarde.backup
 
 import android.content.Context
+import android.net.Uri
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.requireUsableVolumes
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.ExistingIntervention
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.TargetFinder
 import fr.julok.esamsauvegarde.core.backup.isoInstant
 import fr.julok.esamsauvegarde.core.card.CardStatus
+import fr.julok.esamsauvegarde.core.card.matchCard
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.PlanDecision
 import fr.julok.esamsauvegarde.core.naming.mostFrequentCaptureDate
@@ -65,6 +68,9 @@ internal object BackupModel {
     private const val PAUSE_WAIT_MS = 15_000L
     private val ready = AtomicReference<PreparedBackup?>(null)
 
+    /** Carte et SSD de l'analyse affichée. */
+    @Volatile private var analysed: Pair<Uri?, Uri?>? = null
+
     val state: StateFlow<BackupUi> = mutable.asStateFlow()
 
     fun refresh(context: Context) {
@@ -99,6 +105,7 @@ internal object BackupModel {
         val ssd = SsdStore(context, ssdTree)
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
         if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act "Cette carte ne contient aucun fichier."
+        analysed = cardTree to ssdTree
         val new = prepared.toCopy.ifEmpty { prepared.plan.files.map { it.candidate } }
         val date = mostFrequentCaptureDate(new.map { it.mtime }, System.currentTimeMillis(), ZoneId.systemDefault())
         mutable.update { it.copy(prepared = prepared, date = date, nearby = TargetFinder(ssd).nearby(date)) }
@@ -133,13 +140,21 @@ internal object BackupModel {
         allowMobileData: Boolean,
     ) = act("Démarrage...") {
         val ui = mutable.value
+        if (CopyService.isBusy) return@act CopyMessages.BUSY
         val prepared = ui.prepared ?: return@act "Analysez d'abord la carte."
-        val finder = TargetFinder(SsdStore(context, CopyMemory(context).ssd ?: return@act "Choisissez d'abord le SSD."))
+        val supports = CopyMemory(context)
+        val ssd = SsdStore(context, supports.ssd ?: return@act "Choisissez d'abord le SSD.")
+        if (analysed != supports.card to supports.ssd) {
+            mutable.update { it.copy(prepared = null) }
+            return@act "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
+        }
+        val finder = TargetFinder(ssd)
         val target: BackupTarget =
             if (existing != null) finder.attach(existing, source) else finder.create(ui.date, animals, place, source)
         BackupMemory(context).operation = Operation(
             target, isoInstant(System.currentTimeMillis()), prepared.fingerprint.id, send,
-            olderSafe = prepared.known?.status == CardStatus.ARCHIVED,
+            // Relu maintenant : une autre sauvegarde a pu changer la fiche depuis l'analyse.
+            olderSafe = matchCard(CardBook(ssd).load().orEmpty(), prepared.fingerprint)?.card?.status == CardStatus.ARCHIVED,
             // Un choix gardé d'une autre carte, et que l'écran n'a pas montré, ne compte pas.
             order = ui.order.limitedTo(prepared.toCopy.map { it.name }),
             sendWhileCopying = send && ui.sendWhileCopying,
@@ -150,6 +165,7 @@ internal object BackupModel {
     }
 
     fun resume(context: Context) = act("Reprise...") {
+        if (CopyService.isBusy) return@act CopyMessages.BUSY
         ready.set(null)
         launch(context, null, null)
     }
