@@ -60,19 +60,23 @@ fun planImport(
     /** Relit tous les fichiers, même ceux déjà connus. */
     fullVerification: Boolean = false,
     mtimeToleranceMs: Long = DEFAULT_MTIME_TOLERANCE_MS,
+    /** Copie d'un fichier dont l'empreinte a déjà été calculée sur cette carte, ou null. */
+    proven: (ImportCandidate) -> IndexEntry? = { null },
 ): ImportPlan {
-    // Une copie ne justifie qu'un seul fichier de la carte : deux fichiers de mêmes nom, taille et date, dans
-    // deux dossiers, peuvent avoir des contenus différents.
-    val claimed = HashSet<IndexEntry>()
-    val files = candidates.map { candidate ->
-        if (fullVerification) return@map PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.FULL_VERIFICATION)
+    val known = if (fullVerification) emptyList() else candidates.map(proven)
+    // Un contenu ne justifie qu'un seul fichier de la carte : deux fichiers de mêmes nom, taille et date, dans
+    // deux dossiers, peuvent avoir des contenus différents. Les fichiers vides, eux, sont tous pareils.
+    val claimed = known.mapNotNullTo(HashSet()) { it?.sha256 }
+    val files = candidates.mapIndexed { i, candidate ->
+        if (fullVerification) return@mapIndexed PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.FULL_VERIFICATION)
+        known[i]?.let { return@mapIndexed PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, it) }
         val sameNameSize = index.byNameAndSize(candidate.name, candidate.size)
-        val match = sameNameSize.filter { it !in claimed && sameMtime(it.mtime, candidate.mtime, mtimeToleranceMs) }
+        val match = sameNameSize.filter { (it.size == 0L || it.sha256 !in claimed) && sameMtime(it.mtime, candidate.mtime, mtimeToleranceMs) }
             .minByOrNull { abs(it.mtime - candidate.mtime) }
         when {
             // Sans date, le nom et la taille ne suffisent pas : l'empreinte tranchera.
             match != null && candidate.mtime > 0 -> {
-                claimed += match
+                claimed += match.sha256
                 PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
             }
             sameNameSize.isNotEmpty() -> PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.SAME_NAME_SIZE)

@@ -4,6 +4,7 @@ import fr.julok.esamsauvegarde.core.card.CardAction
 import fr.julok.esamsauvegarde.core.card.CardRecord
 import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.ImportStats
+import fr.julok.esamsauvegarde.core.card.ProvenFile
 import fr.julok.esamsauvegarde.core.card.createCardRecord
 import fr.julok.esamsauvegarde.core.card.recordImportStats
 import fr.julok.esamsauvegarde.core.card.transitionCard
@@ -23,6 +24,7 @@ import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.index.PlanDecision
 import fr.julok.esamsauvegarde.core.index.addEntry
 import fr.julok.esamsauvegarde.core.index.decideAfterHash
+import fr.julok.esamsauvegarde.core.index.planImport
 import fr.julok.esamsauvegarde.core.index.storedPaths
 import fr.julok.esamsauvegarde.core.journal.Journal
 import fr.julok.esamsauvegarde.core.metrics.Phase
@@ -204,8 +206,8 @@ class BackupRunner(
         // Entre l'analyse et le démarrage, un fichier a pu être effacé du SSD, ou le SSD changé.
         val prepared = analysed.against(ssd)
         index = prepared.index
-        record = prepared.known
-        cardId = prepared.known?.id ?: prepared.fingerprint.id
+        record = prepared.record
+        cardId = prepared.record?.id ?: prepared.fingerprint.id
         fileCount = prepared.scan.files.size
         lastSave = startMs
         val unsorted = mutableListOf<ScannedFile>()
@@ -224,8 +226,11 @@ class BackupRunner(
         if (present.isNotEmpty()) listener.onSaved(order.sort(present, { it.name }, { it.mtime }))
         // Tout le volume de l'opération, pour un pourcentage qui ne repart pas de zéro à la reprise.
         record = record?.let { card ->
-            // Fiche d'une version plus ancienne : « archivée » voulait dire que tous ses fichiers étaient aussi dans Drive.
-            if (card.onDrive == null && card.status == CardStatus.ARCHIVED) card.copy(onDrive = present.mapTo(LinkedHashSet()) { it.sha256 }) else card
+            // Fiche d'une version plus ancienne : « archivée » voulait dire que tous ses fichiers étaient aussi dans
+            // Drive. Ses fichiers à elle, et à ce moment-là : pas ceux copiés depuis, ni ceux d'une autre carte.
+            val until = listOfNotNull(card.archivedConfirmedAt, card.lastImportAt).minOrNull()
+            if (card.onDrive != null || card.status != CardStatus.ARCHIVED || until == null) card
+            else card.copy(onDrive = present.filter { it.cardId == card.id && it.importedAt <= until }.mapTo(LinkedHashSet()) { it.sha256 })
         }
         val before = copied.sumOf { it.entry.size }
         bytesTotal = before + bytesLeft
@@ -539,9 +544,24 @@ class BackupRunner(
         val card = record?.copy(fingerprint = prepared.fingerprint) ?: createCardRecord(prepared.fingerprint, at)
         val done = transitionCard(card.copy(label = target.source), CardAction.ImportDone(at, copied.size))
         val stats = ImportStats(at, copied.size, copied.sumOf { it.entry.size }, now() - startMs, prepared.scan.unreadable.size)
-        CardBook(ssd).save(recordImportStats(done, stats).copy(contents = (copied + alreadySaved).mapTo(LinkedHashSet()) { it.entry.sha256 }))
+        val contents = (copied + alreadySaved).mapTo(LinkedHashSet()) { it.entry.sha256 }
+        CardBook(ssd).save(recordImportStats(done, stats).copy(contents = contents, proven = provenFiles(prepared)))
     } catch (e: StorageException) {
         listener.log("backup_card_failed", mapOf("problem" to e.problem.name))
+    }
+
+    /**
+     * Fichiers que la prochaine analyse ne retrouverait pas seule dans l'index : le même contenu deux fois sur la
+     * carte (dossier BACKUP des caméras, copie faite dans l'appareil). Sans cette note, la carte resterait
+     * « à sauvegarder » pour toujours. Tous les fichiers d'un même contenu sont notés ensemble.
+     */
+    private fun provenFiles(prepared: PreparedBackup): List<ProvenFile> {
+        val hashes = (copied + alreadySaved).associate { it.file.relativePath to it.entry.sha256 }
+        val lost = planImport(index, prepared.scan.files.map { it.candidate }).files
+            .filter { it.match?.sha256 != hashes[it.candidate.relativePath] }
+            .mapNotNullTo(HashSet()) { hashes[it.candidate.relativePath] }
+        return prepared.scan.files.map { it.candidate }.filter { it.mtime > 0 && hashes[it.relativePath] in lost }
+            .map { ProvenFile(it.relativePath, it.size, it.mtime, hashes.getValue(it.relativePath)) }
     }
 
     private fun saveIndex() {
