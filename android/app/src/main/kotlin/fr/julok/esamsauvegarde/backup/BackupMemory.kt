@@ -11,6 +11,7 @@ import fr.julok.esamsauvegarde.core.backup.isoInstant
 import fr.julok.esamsauvegarde.core.card.CardAction
 import fr.julok.esamsauvegarde.core.card.CardTransitionException
 import fr.julok.esamsauvegarde.core.card.transitionCard
+import fr.julok.esamsauvegarde.core.naming.withRecent
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -18,7 +19,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Une sauvegarde lancée, de l'appui sur « Démarrer » jusqu'au bilan. */
+/** Une sauvegarde lancée, de l'appui sur « Sauvegarder » jusqu'au bilan. */
 internal data class Operation(
     val target: BackupTarget,
     /** Début, au format ISO : les reprises comptent dans le même bilan. */
@@ -91,6 +92,13 @@ internal class BackupMemory(context: Context) {
     var operation: Operation?
         get() = store.getString("operation", null)?.let(Operation::fromJson)
         set(value) = store.edit(commit = true) { putString("operation", value?.toJson()) }
+
+    /** Derniers appareils saisis, le plus récent d'abord. */
+    val recentSources: List<String>
+        get() = store.getString("appareils", null)?.split('\n').orEmpty()
+
+    fun rememberSource(name: String) =
+        store.edit(commit = true) { putString("appareils", withRecent(recentSources, name).joinToString("\n").ifEmpty { null }) }
 
     /** Derniers choix de Julok, proposés à la carte suivante. */
     var order: CopyOrder
