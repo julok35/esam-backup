@@ -48,6 +48,19 @@ internal object JobNetwork {
             .build()
     }
 
+    /** Ce qui empêcherait l'envoi de partir tout de suite, en une phrase, ou null. */
+    fun departureWarning(context: Context, allowMobileData: Boolean): String? {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val now = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        return when {
+            now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true ->
+                "Pas d'Internet pour le moment : l'envoi partira tout seul dès que possible."
+            !allowMobileData && !now.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                "Pas de Wi-Fi pour le moment : l'envoi l'attendra. Pour envoyer maintenant, autorisez les données mobiles."
+            else -> null
+        }
+    }
+
     fun name(context: Context, network: Network?): String? {
         val capabilities = network?.let {
             context.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(it)

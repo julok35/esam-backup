@@ -236,6 +236,26 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `vol incomplet dans Drive, la camera manquante est nommee`() {
+        val names = listOf("DJI_20261018140321_0012_W.MP4", "DJI_20261018140321_0012_Z.MP4", "DJI_20261018140321_0012_W.SRT")
+        add(*names.map { file(it, 5_000) }.toTypedArray())
+        sources.remove("ssd:${names[1]}")
+        val outcome = runner().run()
+        assertEquals(QueueStatus.FINISHED, outcome.status)
+        assertTrue(outcome.message, outcome.message.contains("Vol 0012 du 18/10/2026 à 14 h 03 : il manque ${names[1]}"))
+        assertFalse(outcome.message, outcome.message.contains(names[0]))
+    }
+
+    @Test
+    fun `beaucoup de vols incomplets, la phrase reste courte`() {
+        add(*(1..5).map { file("DJI_20261018140321_000${it}_W.MP4", 100) }.toTypedArray())
+        sources.clear()
+        val message = runner().run().message
+        assertEquals(message, 3, Regex("il manque").findAll(message).count())
+        assertTrue(message, message.contains("2 autre(s) vol(s)"))
+    }
+
+    @Test
     fun `SSD debranche, la file s'arrete et reprend sans rien renvoyer de termine`() {
         add(file("A.MP4", 5_000), file("B.MP4", 400_000))
         sources.getValue("ssd:B.MP4").apply {

@@ -14,6 +14,7 @@ import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueOutcome
 import fr.julok.esamsauvegarde.core.queue.QueueRunner
+import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.QueueStatus
 import fr.julok.esamsauvegarde.core.queue.QueueTotals
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
@@ -54,6 +55,9 @@ class SendJobService : JobService() {
         /** Android a repris la main : ne plus rien lui dire de ce travail. */
         @Volatile var stopped = false
         @Volatile var pausedByUser = false
+
+        /** SSD toujours absent : rendre la main tout de suite, Android relancera. */
+        @Volatile var ssdAway = false
         val mustEnd: Boolean get() = stopped || pausedByUser
     }
 
@@ -111,7 +115,7 @@ class SendJobService : JobService() {
         if (execution.network == null) {
             execution.http = JobNetwork.httpFor(this, null, queue.state.value.settings.allowMobileData)
         }
-        val session = waitForTurn(execution, queue) ?: return end(execution, reschedule = false)
+        val session = waitForTurn(execution, queue) ?: return end(execution, reschedule = execution.ssdAway)
         execution.session = session
         val helper = scope.launch { follow(execution, queue, session) }
         val outcome = try {
@@ -145,6 +149,12 @@ class SendJobService : JobService() {
             val copying = CopyService.isBusy
             val state = queue.state.value
             if (state.settings.paused) return null
+            if (!feeding && !copying && state.settings.blockedBy == SSD_AWAY && !ssdReturns(execution, state)) {
+                // « Reprendre » a pu être touché pendant ce contrôle : la demande passe avant.
+                if (!execution.mustEnd && queue.state.value.settings.blockedBy != SSD_AWAY) continue
+                execution.ssdAway = !execution.mustEnd
+                return null
+            }
             if (feeding || !copying) {
                 // La sauvegarde vient d'être demandée : lui laisser le temps de démarrer d'abord.
                 val expected = !feeding && BackupMemory(this).operation?.awaitsBackup == true && idleMs < BACKUP_START_MS
@@ -159,6 +169,19 @@ class SendJobService : JobService() {
             delay(FOLLOW_MS)
         }
         return null
+    }
+
+    /** Déjà signalé, et déjà longtemps attendu : un contrôle court, sans son ni nouvel essai dans l'historique. */
+    private suspend fun ssdReturns(execution: Execution, state: QueueSnapshot): Boolean {
+        val item = state.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return true
+        val support = SsdSupport(this)
+        repeat(SSD_CHECKS) {
+            if (support.isReachable(item)) return true
+            if (execution.mustEnd) return false
+            showOngoing(execution.params)
+            delay(SSD_POLL_MS)
+        }
+        return support.isReachable(item)
     }
 
     /** Relance l'envoi dès que le SSD revient, sans rien demander. */
@@ -177,7 +200,7 @@ class SendJobService : JobService() {
             var waited = 0L
             while (!support.isReachable(item)) {
                 if (execution.mustEnd) return QueueOutcome(QueueStatus.STOPPED, "Envoi arrêté. Il reprendra où il en était.")
-                if (waited >= SSD_WAIT_MS) return outcome
+                if (waited >= SSD_WAIT_MS) return outcome.copy(message = SSD_AWAY)
                 delay(SSD_POLL_MS)
                 waited += SSD_POLL_MS
             }
@@ -200,7 +223,12 @@ class SendJobService : JobService() {
             QueueStatus.BLOCKED, QueueStatus.SSD_LOST, QueueStatus.OFFLINE -> RunOutcome.INTERRUPTED
         }
         // « 84 fichiers sauvegardés et vérifiés, 84 envoyés et vérifiés, 0 échec. »
-        val summary = if (outcome.status == QueueStatus.FINISHED) BackupMemory(this).conclude(this, queue.state.value) else null
+        val summary = if (outcome.status == QueueStatus.FINISHED) {
+            BackupMemory(this).conclude(this, queue.state.value)
+                ?.let { listOfNotNull(it, QueueRunner.incompleteFlights(queue.state.value.items)).joinToString(" ") }
+        } else {
+            null
+        }
         session.finish(result, if (execution.pausedByUser) PAUSED else summary ?: outcome.message)
         val needsUser = outcome.status == QueueStatus.BLOCKED || outcome.status == QueueStatus.SSD_LOST
         try {
@@ -219,7 +247,7 @@ class SendJobService : JobService() {
         }
         // Un fichier a pu être ajouté juste après la fin.
         val late = outcome.status == QueueStatus.FINISHED && queue.state.value.hasWork
-        end(execution, reschedule = late || outcome.status == QueueStatus.OFFLINE)
+        end(execution, reschedule = late || outcome.status == QueueStatus.OFFLINE || outcome.status == QueueStatus.SSD_LOST)
     }
 
     private fun end(execution: Execution, reschedule: Boolean) {
@@ -257,6 +285,11 @@ class SendJobService : JobService() {
     companion object {
         const val JOB_ID = 1002
         private const val PAUSED = "Envoi en pause. Il reprendra où il en était."
+
+        /** Aussi la marque, gardée dans la file, d'une attente déjà signalée. */
+        internal const val SSD_AWAY = "SSD débranché depuis trop longtemps. Rebranchez-le et ouvrez l'onglet Envoi : " +
+            "l'envoi repart aussitôt. Sinon il réessaiera tout seul, de plus en plus rarement."
+        private const val SSD_CHECKS = 2
         private const val FOLLOW_MS = 1_000L
         private const val BACKUP_START_MS = 20_000L
         private const val SSD_POLL_MS = 3_000L

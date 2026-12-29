@@ -1,5 +1,6 @@
 package fr.julok.esamsauvegarde.core.queue
 
+import fr.julok.esamsauvegarde.core.backup.Flights
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveUpload
@@ -199,12 +200,13 @@ class QueueRunner(
     }
 
     private fun finished(): QueueOutcome {
-        val totals = QueueTotals.of(queue.state.value.items)
+        val items = queue.state.value.items
+        val totals = QueueTotals.of(items)
         val text = when (totals.filesFailed) {
             0 -> "Envoi terminé : ${totals.filesArrived} fichier(s) dans Drive, tous vérifiés."
             else -> "${totals.filesArrived} fichier(s) dans Drive, vérifiés. ${totals.filesFailed} en échec, à relancer."
         }
-        return QueueOutcome(QueueStatus.FINISHED, text)
+        return QueueOutcome(QueueStatus.FINISHED, listOfNotNull(text, incompleteFlights(items)).joinToString(" "))
     }
 
     private fun work(item: QueueItem, flight: Flight) {
@@ -358,6 +360,18 @@ class QueueRunner(
     }
 
     companion object {
+        /** Vols DJI dont une partie n'est pas arrivée dans Drive, en une phrase, ou null. */
+        fun incompleteFlights(items: List<QueueItem>): String? {
+            val flights = Flights.incomplete(items.filter { it.status == ItemStatus.FAILED }.map { it.name })
+            if (flights.isEmpty()) return null
+            val more = flights.size - MAX_FLIGHTS
+            return "Dans Drive : " + flights.take(MAX_FLIGHTS).joinToString(". ") +
+                if (more > 0) ". Et $more autre(s) vol(s) incomplet(s)." else "."
+        }
+
+        /** Au-delà, la notification devient illisible : la liste complète est dans la file. */
+        private const val MAX_FLIGHTS = 3
+
         const val SSD_LOST = "SSD débranché. Rebranchez-le : l'envoi reprendra où il en était."
         private const val SLOW_DRIVE = "Google ne répond pas correctement pour ce fichier."
 

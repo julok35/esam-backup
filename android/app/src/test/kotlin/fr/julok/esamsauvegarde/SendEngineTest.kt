@@ -8,18 +8,25 @@ import android.app.job.JobScheduler
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.provider.DocumentsContract
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
+import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
+import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.SendPlan
+import fr.julok.esamsauvegarde.core.queue.SendReadiness.Level
 import fr.julok.esamsauvegarde.core.queue.SourcePart
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
+import fr.julok.esamsauvegarde.drive.DriveFolder
+import fr.julok.esamsauvegarde.drive.DriveSettings
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.GoogleAuth
 import fr.julok.esamsauvegarde.drive.JobNetwork
 import fr.julok.esamsauvegarde.run.JournalStore
@@ -29,12 +36,14 @@ import fr.julok.esamsauvegarde.run.RunNotifications
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.send.QueueFeed
 import fr.julok.esamsauvegarde.send.QueueStore
+import fr.julok.esamsauvegarde.send.SendCheck
 import fr.julok.esamsauvegarde.send.SendJobService
 import fr.julok.esamsauvegarde.send.openPersistence
 import java.io.File
 import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -208,6 +217,116 @@ class SendEngineTest {
         assertEquals("Le fichier n'est pas en cause", ItemStatus.PENDING, state.items.single().status)
         assertEquals(0, state.items.single().attempts)
         onWorker { queue.clear() }
+    }
+
+    /** SSD resté débranché : ni sonnerie ni historique à chaque essai d'Android, et la relance reste demandée. */
+    @Test
+    @Config(sdk = [34], shadows = [ShadowFileCalls::class])
+    fun `SSD absent depuis longtemps, controle court et discret, puis nouvel essai demande a Android`() {
+        FakeDocuments.install()
+        val disk = temporary.newFolder("ssd")
+        FakeDocuments.volumes["SSD1-0001"] = disk
+        FakeDocuments.unplugged += "SSD1-0001"
+        val address = DocumentsContract.buildDocumentUriUsingTree(FakeDocuments.tree("SSD1-0001"), "SSD1-0001:A.MP4").toString()
+        val queue = onWorker {
+            QueueStore.get(context).also {
+                it.clear()
+                val file = PlannedFile(emptyList(), "A.MP4", listOf(SourcePart(address, 7)), 7, null, "video/mp4")
+                it.add(SendPlan("Dolly", listOf(file)), TargetFolder("annee", "2026"), 1)
+                it.updateSettings { settings -> settings.copy(blockedBy = SendJobService.SSD_AWAY) }
+            }
+        }
+        val before = RunHub.runs.value.send
+        val service = Robolectric.buildService(SendJobService::class.java).create().get()
+        service.onBind(null)
+        service.onStartJob(parameters())
+        waitUntil { !SendJobService.running.value }
+        assertTrue(shadowOf(service).isJobFinished)
+        assertTrue("Android doit relancer", shadowOf(service).isRescheduleNeeded)
+        assertEquals(before, RunHub.runs.value.send)
+        assertEquals(SendJobService.SSD_AWAY, queue.state.value.settings.blockedBy)
+        assertEquals(0, queue.state.value.items.single().attempts)
+
+        // Rebranché : le même essai d'Android suffit, sans aucun appui.
+        File(disk, "A.MP4").writeText("contenu")
+        FakeDocuments.unplugged.clear()
+        service.onStartJob(parameters())
+        waitUntil { !SendJobService.running.value }
+        assertTrue(queue.state.value.settings.blockedBy.orEmpty().contains("reconnectez-vous"))
+        onWorker { queue.clear() }
+    }
+
+    @Test
+    fun `dossier de l'intervention choisi selon son annee, meme apres un changement de dossier`() {
+        // Deux magasins neufs : ce qui est relu du disque, pas ce qui est en mémoire.
+        fun open() = DriveSettingsStore::class.java.getDeclaredConstructor(Context::class.java)
+            .apply { isAccessible = true }.newInstance(context)
+        val old = DriveFolder("d26", "2026", "drive")
+        val new = DriveFolder("d27", "2027", "drive")
+        open().update { DriveSettings(email = "a").choosing(old).choosing(new) }
+        val read = open().settings.value
+        assertEquals(new, read.folder)
+        assertEquals(old, read.folderFor(2026))
+        assertEquals(new, read.folderFor(2027))
+        assertEquals("Année jamais désignée : le dossier actuel", new, read.folderFor(2025))
+        assertEquals(listOf(new), read.choosing(old).olderFolders)
+    }
+
+    @Test
+    fun `controle avant le depart, ce qui manque est dit et le reseau absent ne bloque pas`() {
+        val store = DriveSettingsStore.get(context)
+        fun check(mobile: Boolean, tokens: AccessTokens) = runBlocking { SendCheck.run(context, mobile, 2026, tokens) }
+        val refused = tokens(DriveErrorKind.AUTHORIZATION_REQUIRED)
+        val silent = tokens(DriveErrorKind.TEMPORARY)
+        store.update { DriveSettings() }
+        assertEquals(Level.ACTION, check(true, silent).level)
+
+        store.update { it.copy(email = "a", folder = DriveFolder("d", "2027", null)) }
+        val expired = check(true, refused)
+        assertEquals(Level.ACTION, expired.level)
+        assertEquals("Reconnectez-vous.", expired.text)
+
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = ShadowNetworkCapabilities.newInstance()
+        shadowOf(capabilities).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, capabilities)
+        val wifiOnly = check(false, silent)
+        assertEquals(Level.WARNING, wifiOnly.level)
+        assertTrue(wifiOnly.text, wifiOnly.text.contains("Pas de Wi-Fi") && wifiOnly.text.contains("« 2026 »"))
+        assertFalse(check(true, silent).text.contains("Pas de Wi-Fi"))
+        shadowOf(capabilities).removeCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        assertTrue(check(true, silent).text.contains("Pas d'Internet"))
+        store.update { DriveSettings() }
+    }
+
+    private fun tokens(kind: DriveErrorKind) = object : AccessTokens {
+        override fun current(): String = throw DriveException(kind, "essai", "Reconnectez-vous.")
+        override fun invalidate(rejected: String) = Unit
+    }
+
+    /** Copie et envoi ensemble mesurent tous deux la batterie : une seule sonnerie, retirée au retour du courant. */
+    @Test
+    fun `batterie faible pendant un travail, une alerte qui part au rebranchement`() {
+        val battery = shadowOf(context.getSystemService(BatteryManager::class.java))
+        val notifications = shadowOf(context.getSystemService(NotificationManager::class.java))
+        battery.setIsCharging(false)
+        battery.setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 18)
+        val session = checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte"))
+        waitUntil { notifications.getNotification(RunNotifications.BATTERY_ID) != null }
+        val text = notifications.getNotification(RunNotifications.BATTERY_ID).extras.getCharSequence(Notification.EXTRA_TEXT)
+        assertTrue("$text", "$text".contains("18 %"))
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.cancel(RunNotifications.BATTERY_ID)
+        val send = checkNotNull(RunHub.start(context, RunKind.QUEUE, "File", alongside = true))
+        Thread.sleep(2_500)
+        assertNull("Déjà dit", notifications.getNotification(RunNotifications.BATTERY_ID))
+        battery.setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 9)
+        waitUntil { notifications.getNotification(RunNotifications.BATTERY_ID) != null }
+        battery.setIsCharging(true)
+        waitUntil { notifications.getNotification(RunNotifications.BATTERY_ID) == null }
+        send.finish(RunOutcome.CANCELLED, "")
+        session.finish(RunOutcome.CANCELLED, "")
     }
 
     private fun waitUntil(condition: () -> Boolean) {

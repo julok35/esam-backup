@@ -10,6 +10,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -89,6 +90,8 @@ data class DriveSettings(
     val email: String? = null,
     val consentAtMs: Long? = null,
     val folder: DriveFolder? = null,
+    /** Dossiers désignés avant [folder] avec le même compte, du plus récent au plus ancien. */
+    val olderFolders: List<DriveFolder> = emptyList(),
     val testFolder: DriveFolder? = null,
     val file: ChosenFile? = null,
     val foldersAccepted: Check = Check(),
@@ -101,6 +104,19 @@ data class DriveSettings(
      */
     val renewedScreenOffRunId: String? = null,
 ) {
+    /**
+     * Dossier où ranger une intervention de cette année : celui de son année s'il a déjà été désigné, même
+     * si un autre l'a remplacé depuis. À défaut le dossier actuel : un envoi mal rangé vaut mieux que pas d'envoi.
+     */
+    fun folderFor(year: Int): DriveFolder? =
+        (listOfNotNull(folder) + olderFolders).firstOrNull { it.name.trim() == year.toString() } ?: folder
+
+    /** Remplace le dossier de l'année sans oublier les précédents. */
+    fun choosing(next: DriveFolder): DriveSettings = copy(
+        folder = next,
+        olderFolders = (listOfNotNull(folder) + olderFolders).distinctBy { it.id }.filter { it.id != next.id },
+    )
+
     override fun toString() = "DriveSettings(connecté=${email != null})"
 }
 
@@ -120,6 +136,7 @@ class DriveSettingsStore private constructor(context: Context) {
         put("email", settings.email)
         put("consentAtMs", settings.consentAtMs)
         put("folder", settings.folder?.let(::encodeFolder))
+        put("olderFolders", JSONArray(settings.olderFolders.map(::encodeFolder)))
         put("testFolder", settings.testFolder?.let(::encodeFolder))
         put(
             "file",
@@ -140,6 +157,10 @@ class DriveSettingsStore private constructor(context: Context) {
             email = json.textOrNull("email"),
             consentAtMs = if (json.has("consentAtMs")) json.getLong("consentAtMs") else null,
             folder = json.optJSONObject("folder")?.let(::decodeFolder),
+            // Absent des réglages d'une version plus ancienne.
+            olderFolders = json.optJSONArray("olderFolders")?.let { list ->
+                List(list.length()) { decodeFolder(list.getJSONObject(it)) }
+            }.orEmpty(),
             testFolder = json.optJSONObject("testFolder")?.let(::decodeFolder),
             file = json.optJSONObject("file")?.let {
                 ChosenFile(it.getString("uri"), it.getString("name"), it.getString("mimeType"), it.getLong("size"))

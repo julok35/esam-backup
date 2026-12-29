@@ -166,6 +166,13 @@ class DriveOrganizerTest {
         listOf("2027", "2028", "Secours", "2026 essais").forEach { assertEquals(null, yearFolderReminder(it, 2027)) }
     }
 
+    @Test
+    fun `intervention du 31 decembre envoyee en janvier, l'autre annee est signalee`() {
+        val text = yearFolderMismatch("2027", 2026)!!
+        assertTrue(text, text.contains("« 2027 »") && text.contains("« 2026 »"))
+        listOf("2026", " 2026 ", "Secours", "2027 essais").forEach { assertEquals(null, yearFolderMismatch(it, 2026)) }
+    }
+
     private fun assertRefused(text: String, action: () -> Unit) {
         try {
             action()

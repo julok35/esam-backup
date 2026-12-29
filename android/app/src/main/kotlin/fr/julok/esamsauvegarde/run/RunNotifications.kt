@@ -22,6 +22,9 @@ object RunNotifications {
     /** À part : la fin de l'envoi n'efface pas celle d'une copie qui avançait en même temps. */
     private const val SEND_FINISHED_ID = 5
 
+    /** À part aussi : la fin d'un travail ne doit pas la cacher. */
+    const val BATTERY_ID = 6
+
     private const val ONGOING_CHANNEL = "essai_en_cours"
     private const val FINISHED_CHANNEL = "essai_termine"
 
@@ -75,6 +78,19 @@ object RunNotifications {
         // Sans l'accord de l'utilisateur, Android ignore la notification : l'écran reste la référence.
         manager(context).notify(state.kind.lane.finishedId, notification)
     }
+
+    /** Batterie faible sans alimentation : avec un son, car le travail va s'arrêter. */
+    fun batteryLow(context: Context, text: String) = manager(context).notify(
+        BATTERY_ID,
+        builder(context, FINISHED_CHANNEL)
+            .setContentTitle("Batterie faible")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build(),
+    )
+
+    fun clearBattery(context: Context) = manager(context).cancel(BATTERY_ID)
 
     /** Prévient avec un son qu'il faut faire quelque chose, sans que le travail soit terminé. */
     fun actionNeeded(context: Context, kind: RunKind, message: String) {

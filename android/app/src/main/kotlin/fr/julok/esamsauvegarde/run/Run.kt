@@ -128,6 +128,8 @@ object RunHub {
     fun start(context: Context, kind: RunKind, title: String, resumeRunId: String? = null, alongside: Boolean = false): RunSession? {
         val lane = kind.lane
         if (!take(lane, alongside)) return null
+        // Un travail repris après une coupure ne répète pas une alerte déjà donnée.
+        if (resumeRunId == null && !alongside) BatteryAlert.restart()
         try {
             return ActiveRun.open(
                 context = context.applicationContext,
