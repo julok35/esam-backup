@@ -388,6 +388,17 @@ class EngineSafetyTest {
 
     private fun hashesOf(cardId: String) = CardBook(SsdStore(context, FakeDocuments.tree(SSD))).load()!!.single { it.id == cardId }.contents!!.toTypedArray()
 
+    /** Deux lecteurs branchés : le contrôle régulier de la carte tombe pendant que l'utilisateur en choisit une autre. */
+    @Test
+    fun `carte choisie pendant un controle, le choix n'est pas ecrase`() {
+        FakeDocuments.volumes[OTHER] = temporary.newFolder().also { File(it, "GOPR0001.MP4").writeBytes(bytes(700, 8)) }
+        chooseSupports()
+        val memory = CopyMemory(context)
+        FakeDocuments.before = { _, id -> if (id.startsWith("$CARD:")) memory.card = FakeDocuments.tree(OTHER) }
+        BackupModel.presentCard(context, memory)
+        assertEquals(FakeDocuments.tree(OTHER), memory.card)
+    }
+
     @Test
     fun `carte branchee reconnue, le bilan d'une autre carte ne vaut pas pour elle`() {
         val other = File(temporary.newFolder(), "autre").apply { mkdirs() }
