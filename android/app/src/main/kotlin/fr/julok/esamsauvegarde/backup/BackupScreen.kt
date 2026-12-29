@@ -37,6 +37,7 @@ import fr.julok.esamsauvegarde.core.card.assessCardHealth
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.files.SupportsReminder
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.ui.Alert
@@ -99,6 +100,7 @@ private fun Home(ui: BackupUi, running: Boolean, free: Boolean) {
         }
     }
     ScreenTitle("Sauvegarder une carte")
+    SupportsReminder()
     if (supports.hasCard && supports.hasSsd) {
         MainAction("Analyser la carte", free && !supports.checking) { BackupModel.analyse(context) }
     }

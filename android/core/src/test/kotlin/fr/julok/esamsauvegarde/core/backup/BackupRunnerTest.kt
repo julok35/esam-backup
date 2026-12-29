@@ -39,6 +39,7 @@ class BackupRunnerTest {
     private var operation = isoInstant(clock)
     private var cancel = CancelSignal()
     private val progress = mutableListOf<BackupProgress>()
+    private val announced = mutableListOf<IndexEntry>()
 
     private val video = "DCIM/DJI_001/DJI_20261018140321_0012_W.MP4"
     private val zoom = "DCIM/DJI_001/DJI_20261018140321_0012_Z.MP4"
@@ -67,6 +68,10 @@ class BackupRunnerTest {
             override fun log(event: String, data: Map<String, Any?>) = Unit
             override fun onBackup(progress: BackupProgress) {
                 this@BackupRunnerTest.progress += progress
+            }
+
+            override fun onSaved(entry: IndexEntry) {
+                announced += entry
             }
         },
         now = { clock }, settings = CopySettings(bufferSize = block, bufferCount = 3, freeSpaceMargin = 0),
@@ -97,6 +102,9 @@ class BackupRunnerTest {
         before.forEach { (path, content) -> assertArrayEquals(content, card.files.getValue(path).bytes) }
         assertTrue(progress.last().text, progress.last().text.startsWith("100 % - 3 fichiers sur 3"))
         assertTrue(progress.zipWithNext().all { (a, b) -> a.workDone <= b.workDone })
+        assertEquals(report.copied, announced)
+        assertEquals(listOf(CopyStage.COPYING, CopyStage.CHECKING, CopyStage.DONE), progress.filter { it.path == video }.map { it.stage }.distinct())
+        assertEquals(card.files.keys, progress.map { it.path }.toSet())
     }
 
     @Test

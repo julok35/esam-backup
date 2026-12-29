@@ -65,6 +65,7 @@ internal object BackupModel {
         val memory = CopyMemory(context)
         val ssdTree = memory.ssd ?: return@act "Choisissez d'abord le SSD."
         val cardTree = presentCard(context, memory) ?: return@act "Aucune carte déjà choisie n'est branchée. Choisissez la carte."
+        CopyModel.refresh(context)
         requireUsableVolumes(context.contentResolver, cardTree, ssdTree)?.let { return@act it }
         val ssd = SsdStore(context, ssdTree)
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
@@ -76,7 +77,7 @@ internal object BackupModel {
     }
 
     /** La dernière carte choisie, ou une autre déjà autorisée en lecture seule si c'est elle qui est branchée. */
-    private fun presentCard(context: Context, memory: CopyMemory) =
+    fun presentCard(context: Context, memory: CopyMemory) =
         (listOfNotNull(memory.card) + context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission && !it.isWritePermission }.map { it.uri })
             .distinct()

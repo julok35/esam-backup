@@ -6,9 +6,10 @@ sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
 
 | Dossier | Contenu |
 |---|---|
-| `core/` | Logique sans Android, testée en JVM : `storage` (contrats), `copy` (copie et relecture), `drive` (client et envoi avec reprise), `metrics` (vitesse), `journal`, `naming`, `index` et `card` (règles de l'appli web, mêmes cas de test), `queue` (file d'envoi), `backup` (carte entière, bilan) |
+| `core/` | Logique sans Android, testée en JVM : `storage` (contrats), `copy` (copie et relecture), `drive` (client et envoi avec reprise), `metrics` (vitesse), `journal`, `naming`, `index` et `card` (règles de l'appli web, mêmes cas de test), `queue` (file d'envoi), `backup` (carte entière, bilan), `presence` (voyants SD, SSD et Cloud de chaque fichier) |
 | `app/backup` | Sauvegarde : carte et SSD vus à travers Android, déroulement, écran |
 | `app/send` | Envoi : file en base (Room), transfert lancé par l'utilisateur, écrans |
+| `app/files` | Onglet Fichiers : noms des trois supports, contenu, voyants. Lecture seule |
 | `app/copy` | Essai B, et service `dataSync` de toutes les copies : accès à la carte (lecture seule) et au SSD (ajout seulement) |
 | `app/drive` | Essai A : autorisation Google, transfert lancé par l'utilisateur |
 | `app/run`, `app/ui` | Essai en cours, notifications, état du téléphone, écrans |
@@ -38,6 +39,15 @@ dépôt, qui est public.**
 - Avant chaque copie, son nom provisoire est noté sur le téléphone (`BackupMemory`) : après une coupure, seuls
   ces fichiers-là peuvent être effacés du SSD.
 - Le format des fiches de cartes (`ESAM/_systeme/cartes.json`) est propre à l'appli Android.
+
+## Choix de l'onglet Fichiers
+
+- Le vert exige une empreinte identique (`core/presence/PresenceBook.kt`). « Même nom, même taille » reste orange
+  fixe, et un support qui ne répond pas donne un voyant gris, jamais rouge.
+- Drive est lu en une seule recherche : avec `drive.file`, elle ne rend que les fichiers de l'appli. Le SSD est lu
+  dossier par dossier, avec son index ; la carte, en entier.
+- Le nom des supports est celui du volume donné par Android, gardé sur le téléphone pour l'afficher débranché.
+- Animations coupées dans Android : un voyant qui devrait clignoter reste orange, jamais vert.
 
 ## Choix du lot 1
 

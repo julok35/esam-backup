@@ -38,6 +38,7 @@ import fr.julok.esamsauvegarde.copy.SsdStep
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
+import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
@@ -47,6 +48,7 @@ import fr.julok.esamsauvegarde.core.queue.QueueTotals
 import fr.julok.esamsauvegarde.drive.ConnectionStep
 import fr.julok.esamsauvegarde.drive.DriveEssay
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.files.supportNames
 import fr.julok.esamsauvegarde.ui.Alert
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.CheckLine
@@ -239,7 +241,7 @@ private fun BrowseHeader(ui: SendUi, free: Boolean) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Que faut-il envoyer ?")
-        Body((listOf("SSD") + ui.path.map { it.name }).joinToString(" / "), EsamColors.textSecondary)
+        Body((listOf(supportNames()[Place.SSD] ?: "SSD") + ui.path.map { it.name }).joinToString(" / "), EsamColors.textSecondary)
         Body("Cochez des dossiers complets ou des fichiers. Les sous-dossiers sont compris.")
         MainAction(
             if (ui.chosen.isEmpty()) "Continuer" else "Continuer (${ui.chosen.size} cochés)", free && ui.chosen.isNotEmpty(),
@@ -297,7 +299,7 @@ private fun Destination(ui: SendUi, mobileByDefault: Boolean, free: Boolean) {
     var creating by rememberSaveable { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Où l'envoyer ?")
-        Body(ui.drivePath.joinToString(" / ") { it.name }, EsamColors.textSecondary)
+        Body((listOf("Google Drive") + ui.drivePath.map { it.name }).joinToString(" / "), EsamColors.textSecondary)
         RadioLine("Wi-Fi seulement", !mobile) { mobile = false }
         RadioLine("Wi-Fi et données mobiles", mobile) { mobile = true }
         if (mobile) Alert("Cet envoi peut consommer jusqu'à ${formatBytes(plan.bytes)} de données mobiles, un peu plus en cas de coupure.", EsamColors.warning)

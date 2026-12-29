@@ -41,6 +41,8 @@ class AppSmokeTest {
         screen.onNodeWithText("Choisir la carte").assertExists()
         screen.onNodeWithText("Envoi").performClick()
         screen.waitUntil(30_000) { screen.onAllNodesWithText("Connexion au Drive").fetchSemanticsNodes().isNotEmpty() }
+        screen.onNodeWithText("Fichiers").performClick()
+        screen.onNodeWithText("Source originelle", useUnmergedTree = true).assertExists()
         screen.onNodeWithText("Essais").performClick()
         screen.onNodeWithText("1. Carte mémoire").assertExists()
         screen.onNodeWithText("Journaux").performClick()

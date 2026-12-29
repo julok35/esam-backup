@@ -13,12 +13,12 @@ Restent aussi à finir au [lot 1](android-lot-1-essais.md) : B4, B6, B7, A2 (poi
 
 ## Avant de commencer
 
-- [ ] Installer la version `0.4.0-lot4`, signée avec la même clé, par-dessus la précédente.
+- [ ] Installer la version `0.5.0-fichiers`, signée avec la même clé, par-dessus la précédente.
 - [ ] Utiliser une carte **dont les fichiers sont déjà copiés ailleurs**.
 - [ ] **Ne pas formater la carte sur la foi de l'appli tant que tous ces essais ne sont pas réussis**, même si
       elle annonce deux copies vérifiées.
 
-Quatre onglets : **Carte** (sauvegarde), **Envoi** (Drive), **Essais** (ceux du lot 1), **Journaux**.
+Cinq onglets : **Carte** (sauvegarde), **Envoi** (Drive), **Fichiers** (contenu des supports), **Essais** (ceux du lot 1), **Journaux**.
 
 ## Lot 3 : onglet Carte
 
@@ -76,10 +76,36 @@ Onglet **Carte**, **Sauvegarder et envoyer**, puis **Démarrer** et verrouiller 
 | T4 | Pendant un gros envoi, sauvegarder une deuxième carte | L'envoi s'arrête, la copie passe d'abord, l'envoi reprend ensuite | |
 | T5 | Retirer un fichier de la file avant la fin | « Ne pas formater » reste affiché | |
 
+## Onglet Fichiers
+
+Choisir un des trois supports en haut, puis ouvrir ses dossiers. Un appui sur un fichier explique ses trois voyants.
+
+| Voyant | Sens |
+|---|---|
+| Vert | Présent et conforme |
+| Rouge | Pas présent. Avec « ! » : présent, mais différent de l'original |
+| Orange, clignotant lent | Copie ou envoi en cours |
+| Orange et vert, en alternance | Contrôle de conformité en cours |
+| Orange fixe | Présent, mais conformité jamais contrôlée (par exemple un fichier copié à la main) |
+| Gris | Support débranché, ou Drive non lu : l'appli ne sait pas |
+
+| N° | Essai | Réussite si | Résultat et date |
+|---|---|---|---|
+| F1 | Ouvrir l'onglet, carte et SSD branchés | « Source originelle », « Stockage temporaire » et « Stockage définitif » suivis du nom de chaque support | |
+| F2 | Parcourir la carte, le SSD, puis Drive | Mêmes dossiers et fichiers que dans l'appli Fichiers du téléphone et dans Drive (envois de l'appli seulement) | |
+| F3 | Fichier sauvegardé et envoyé, vu depuis chacun des trois | Trois voyants verts | |
+| F4 | Pendant une sauvegarde, regarder la carte | Voyant SSD du fichier en cours : orange clignotant, puis orange et vert, puis vert | |
+| F5 | Pendant un envoi, regarder la carte ou le SSD | Même chose pour le voyant Cloud | |
+| F6 | Débrancher la carte, puis le SSD | Voyants gris en quelques secondes, jamais rouges. Retour à la normale au rebranchement | |
+| F7 | Mode avion, puis **Actualiser** | Voyant Cloud gris, avec un message clair | |
+| F8 | Supprimer un fichier d'essai dans Google Drive, puis **Actualiser** | Voyant Cloud rouge | |
+
 Après chaque essai raté : onglet **Journaux**, **Partager**.
 
 ## Limites connues
 
+- Onglet Fichiers : sur Drive, l'appli ne voit que ses propres envois. Un rush envoyé avec l'appli Google Drive a donc
+  un voyant Cloud rouge. De même, un fichier copié à la main sur le SSD n'est pas reconnu depuis la carte.
 - L'envoi commence une fois **toute** la carte copiée, pas en même temps que la copie : la carte et le SSD
   partagent le hub. Faire les deux à la fois se décidera d'après les mesures.
 - Un support absent plus de 30 minutes met le travail en attente : il faut alors appuyer sur **Reprendre**.

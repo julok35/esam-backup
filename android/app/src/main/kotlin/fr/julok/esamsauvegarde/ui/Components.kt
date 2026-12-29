@@ -54,8 +54,11 @@ internal fun MainAction(text: String, enabled: Boolean = true, onClick: () -> Un
     }
 
 @Composable
-internal fun SecondaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) =
-    OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled) {
+internal fun SecondaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) = SecondaryAction(text, enabled, Modifier, onClick)
+
+@Composable
+internal fun SecondaryAction(text: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    OutlinedButton(onClick, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled) {
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
 

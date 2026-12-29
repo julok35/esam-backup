@@ -20,6 +20,9 @@ object EsamColors {
     val success = Color(0xFF53C556)
     val warning = Color(0xFFFFA94D)
     val failure = Color(0xFFFF7B7B)
+
+    /** Voyant « pas présent » : plus franc que [failure], réservé aux textes. */
+    val absent = Color(0xFFFF4D4D)
 }
 
 /** Couleurs de la courbe : distinctes entre elles pour un daltonien, sans vert ni rouge. */

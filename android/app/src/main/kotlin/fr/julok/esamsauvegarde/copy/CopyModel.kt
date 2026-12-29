@@ -10,6 +10,7 @@ import fr.julok.esamsauvegarde.core.copy.VolumeRules
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.core.storage.StorageSide
+import fr.julok.esamsauvegarde.files.SupportNames
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,9 @@ import kotlinx.coroutines.launch
 internal data class CopyUiState(
     val hasCard: Boolean = false,
     val hasSsd: Boolean = false,
+    /** Noms donnés par Android aux supports choisis, si l'appli les a déjà vus branchés. */
+    val cardName: String? = null,
+    val ssdName: String? = null,
     val checking: Boolean = false,
     /** Null : carte pas encore parcourue. */
     val videos: List<CardVideo>? = null,
@@ -48,8 +52,12 @@ internal object CopyModel {
         val card = memory.card?.takeIf { app.contentResolver.canRead(it) }
         val ssd = memory.ssd?.takeIf { app.contentResolver.canRead(it) && app.contentResolver.canWrite(it) }
         val pending = if (CopyService.isBusy) null else memory.pending
+        val cardName = card?.let { SupportNames.of(app, it) }
+        val ssdName = ssd?.let { SupportNames.of(app, it) }
         mutable.update {
-            it.copy(hasCard = card != null, hasSsd = ssd != null, done = memory.done, pending = pending)
+            it.copy(
+                hasCard = card != null, hasSsd = ssd != null, cardName = cardName, ssdName = ssdName, done = memory.done, pending = pending,
+            )
         }
     }
 

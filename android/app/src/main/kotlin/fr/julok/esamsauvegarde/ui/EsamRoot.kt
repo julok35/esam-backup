@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -27,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,8 +38,11 @@ import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunState
 import fr.julok.esamsauvegarde.run.label
 
+/** Au-delà, les cinq noms d'onglets ne tiennent plus dans la largeur d'un téléphone. */
+private const val LARGEST_FITTING_FONT = 1.15f
+
 /** Onglets. Les essais du lot 1 restent accessibles tant qu'ils ne sont pas tous validés. */
-private enum class Screen(val label: String) { BACKUP("Carte"), SEND("Envoi"), ESSAYS("Essais"), JOURNALS("Journaux") }
+private enum class Screen(val label: String) { BACKUP("Carte"), SEND("Envoi"), FILES("Fichiers"), ESSAYS("Essais"), JOURNALS("Journaux") }
 
 private val RunKind.screen: Screen get() = when (this) {
         RunKind.BACKUP -> Screen.BACKUP
@@ -48,6 +54,7 @@ private val RunKind.screen: Screen get() = when (this) {
 class Screens(
     val backup: @Composable () -> Unit,
     val send: @Composable () -> Unit,
+    val files: @Composable () -> Unit,
     val copyEssay: @Composable () -> Unit,
     val driveEssay: @Composable () -> Unit,
 )
@@ -86,7 +93,7 @@ fun EsamRoot(screens: Screens, onCancel: (RunKind) -> Unit) {
 @Composable
 private fun Tabs(modifier: Modifier, screens: Screens, state: RunState?, selected: Screen, onSelect: (Screen) -> Unit) {
     Column(modifier) {
-        PrimaryTabRow(selectedTabIndex = selected.ordinal, containerColor = EsamColors.background) {
+        val tabs = @Composable {
             Screen.entries.forEach { screen ->
                 Tab(
                     selected = screen == selected,
@@ -94,13 +101,22 @@ private fun Tabs(modifier: Modifier, screens: Screens, state: RunState?, selecte
                     modifier = Modifier.heightIn(min = 56.dp),
                     selectedContentColor = EsamColors.text,
                     unselectedContentColor = EsamColors.textSecondary,
-                    text = { Text(screen.label, textAlign = TextAlign.Center, maxLines = 2) },
-                )
+                ) {
+                    // Sans la marge d'origine : cinq onglets doivent tenir sur un téléphone.
+                    Text(screen.label, textAlign = TextAlign.Center, maxLines = 1, style = MaterialTheme.typography.titleSmall)
+                }
             }
+        }
+        if (LocalDensity.current.fontScale <= LARGEST_FITTING_FONT) {
+            PrimaryTabRow(selected.ordinal, containerColor = EsamColors.background, tabs = tabs)
+        } else {
+            // Police agrandie : les onglets défilent, plutôt que d'avoir un nom coupé.
+            PrimaryScrollableTabRow(selected.ordinal, containerColor = EsamColors.background, edgePadding = 0.dp, tabs = tabs)
         }
         when (selected) {
             Screen.BACKUP -> screens.backup()
             Screen.SEND -> screens.send()
+            Screen.FILES -> screens.files()
             Screen.ESSAYS -> Essays(screens)
             Screen.JOURNALS -> JournalsScreen(state)
         }

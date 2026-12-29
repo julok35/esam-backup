@@ -10,10 +10,12 @@ import fr.julok.esamsauvegarde.core.backup.BackupReport
 import fr.julok.esamsauvegarde.core.backup.BackupRunner
 import fr.julok.esamsauvegarde.core.backup.BackupStatus
 import fr.julok.esamsauvegarde.core.backup.CardSafety
+import fr.julok.esamsauvegarde.core.backup.CopyStage
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.presence.CopyInProgress
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
@@ -32,6 +34,13 @@ import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendJobService
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** Copie en cours, et copies terminées depuis l'ouverture de l'appli : l'index du SSD n'est réécrit que de temps en temps. */
+internal data class CopyLive(val current: CopyInProgress? = null, val saved: List<IndexEntry> = emptyList())
 
 /**
  * Sauvegarde décrite par [BackupMemory], dans le fil appelant. Un support débranché met en pause :
@@ -86,10 +95,14 @@ internal class BackupJob(
         override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) = session.onProgress(phase, bytesDone, bytesTotal)
         override fun log(event: String, data: Map<String, Any?>) = session.log(event, data)
 
+        override fun onSaved(entry: IndexEntry) = mutableLive.update { it.copy(saved = it.saved + entry) }
+
         private var lastMs = 0L
 
         /** Appelé à chaque tampon : l'écran n'en a pas besoin plus de quelques fois par seconde. */
         override fun onBackup(progress: BackupProgress) {
+            val current = if (progress.stage == CopyStage.DONE) null else CopyInProgress(progress.path, progress.stage)
+            mutableLive.update { if (it.current == current) it else it.copy(current = current) }
             val now = System.nanoTime() / NANOS_PER_MS
             if (now - lastMs < SCREEN_PERIOD_MS && progress.workDone < progress.work) return
             lastMs = now
@@ -198,10 +211,14 @@ internal class BackupJob(
 
     private fun fail(message: String) = session.finish(RunOutcome.FAILED, message)
 
-    private companion object {
-        const val NANOS_PER_MS = 1_000_000L
-        const val SCREEN_PERIOD_MS = 250L
-        const val POLL_MS = 3_000L
-        val MAX_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
+    companion object {
+        private const val NANOS_PER_MS = 1_000_000L
+        private const val SCREEN_PERIOD_MS = 250L
+        private const val POLL_MS = 3_000L
+        private val MAX_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
+        private val mutableLive = MutableStateFlow(CopyLive())
+
+        /** Pour les voyants de l'onglet Fichiers. */
+        val live: StateFlow<CopyLive> = mutableLive.asStateFlow()
     }
 }
