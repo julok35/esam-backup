@@ -66,6 +66,9 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Robolectric télécharge lui-même l'image d'Android des essais, sans passer par Gradle.
+            it.systemProperty("robolectric.dependency.repo.id", "mavenMirror")
+            it.systemProperty("robolectric.dependency.repo.url", providers.gradleProperty("mavenMirror").get())
             // Sans cela, GitHub n'affiche qu'une ligne par échec.
             it.testLogging.exceptionFormat = TestExceptionFormat.FULL
             // Android simulé manipule les descripteurs de fichiers de Java.
