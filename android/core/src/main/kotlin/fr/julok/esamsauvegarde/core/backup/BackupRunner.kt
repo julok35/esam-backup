@@ -1,6 +1,8 @@
 package fr.julok.esamsauvegarde.core.backup
 
 import fr.julok.esamsauvegarde.core.card.CardAction
+import fr.julok.esamsauvegarde.core.card.CardRecord
+import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.ImportStats
 import fr.julok.esamsauvegarde.core.card.createCardRecord
 import fr.julok.esamsauvegarde.core.card.recordImportStats
@@ -29,6 +31,7 @@ import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.naming.nameKey
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
+import fr.julok.esamsauvegarde.core.naming.splitExtension
 import fr.julok.esamsauvegarde.core.storage.AppendOnlyFolder
 import fr.julok.esamsauvegarde.core.storage.ReadChannel
 import fr.julok.esamsauvegarde.core.storage.ReadableFile
@@ -103,10 +106,14 @@ class BackupReport(
     /** Fichiers non tentés. */
     val left: List<String>,
     val warnings: List<String>,
+    /** Fichier en cours quand un support s'est débranché : chemin sur la carte. */
+    val interruptedOn: String? = null,
 ) {
     /** Tout ce qui est en sécurité sur le SSD. */
     val saved: List<IndexEntry> get() = copied + alreadySaved
-    val incompleteFlights: List<String> get() = Flights.incomplete(failed.map { it.name } + unproven + left)
+    val incompleteFlights: List<String> get() = Flights.incomplete(
+            failed.map { it.name } + unproven + left + unreadable.map { it.substringAfterLast('/') },
+        )
 
     val message: String
         get() = when (status) {
@@ -141,6 +148,8 @@ class BackupReport(
  *
  * [operationStart] : début de l'opération, gardé d'une reprise à l'autre pour un bilan juste.
  * [order] : par quels fichiers commencer. Tous sont copiés dans tous les cas.
+ * [interruptions] : nombre de débranchements pendant chaque fichier, par chemin. Un fichier abîmé peut faire
+ * décrocher le lecteur à chaque essai : il passe après les autres, puis est abandonné au bout de [MAX_INTERRUPTIONS].
  */
 class BackupRunner(
     private val card: CardSource,
@@ -152,14 +161,15 @@ class BackupRunner(
     private val now: () -> Long = System::currentTimeMillis,
     settings: CopySettings = CopySettings(),
     private val order: CopyOrder = CopyOrder(),
+    private val interruptions: Map<String, Int> = emptyMap(),
 ) {
     private val engine = CopyEngine(settings)
     private val indexes = IndexStore(ssd)
     private val folderPath = target.path.joinToString("/")
 
     private var index = MediaIndex()
-    private val copied = mutableListOf<IndexEntry>()
-    private val alreadySaved = mutableListOf<IndexEntry>()
+    private val copied = mutableListOf<Kept>()
+    private val alreadySaved = mutableListOf<Kept>()
     private val failed = LinkedHashMap<String, FailedFile>()
     private val unproven = mutableListOf<String>()
     private val warnings = mutableListOf<String>()
@@ -175,12 +185,22 @@ class BackupRunner(
     private var bytesLeft = 0L
     private var lastSave = 0L
 
+    /** Fiche de la carte, si elle a déjà été sauvegardée. */
+    private var record: CardRecord? = null
+    private var current: String? = null
+
+    /** Fichier de la carte, et la copie qui le met en sécurité. */
+    private class Kept(val file: ImportCandidate, val entry: IndexEntry)
+
     private class Stop(val status: BackupStatus) : Exception()
 
     /** Lève StorageException seulement si la carte ou le SSD ne répond pas dès le départ. */
-    fun run(prepared: PreparedBackup): BackupReport {
+    fun run(analysed: PreparedBackup): BackupReport {
         val startMs = now()
+        // Entre l'analyse et le démarrage, un fichier a pu être effacé du SSD, ou le SSD changé.
+        val prepared = analysed.against(ssd)
         index = prepared.index
+        record = prepared.known
         cardId = prepared.known?.id ?: prepared.fingerprint.id
         fileCount = prepared.scan.files.size
         lastSave = startMs
@@ -188,25 +208,34 @@ class BackupRunner(
         prepared.plan.files.zip(prepared.scan.files).forEach { (planned, file) ->
             val match = planned.match
             if (planned.decision != PlanDecision.SKIP_QUICK || match == null) unsorted += file
-            else if (match.importedAt >= operationStart && match.path.startsWith("$folderPath/")) copied += match
-            else alreadySaved += match
+            else if (match.importedAt >= operationStart && match.path.startsWith("$folderPath/")) copied += Kept(file.candidate, match)
+            else alreadySaved += Kept(file.candidate, match)
         }
-        val todo = inOrder(unsorted)
+        val (abandoned, wanted) = unsorted.partition { times(it) >= MAX_INTERRUPTIONS }
+        for (file in abandoned) failed[file.candidate.relativePath] = FailedFile(file.candidate.name, file.candidate.relativePath, UNPLUGS)
+        val todo = inOrder(wanted)
         filesLeft = todo.size
         bytesLeft = todo.sumOf { it.candidate.size }
-        val present = copied + alreadySaved
+        val present = (copied + alreadySaved).map { it.entry }
         if (present.isNotEmpty()) listener.onSaved(order.sort(present, { it.name }, { it.mtime }))
         // Tout le volume de l'opération, pour un pourcentage qui ne repart pas de zéro à la reprise.
-        val before = copied.sumOf { it.size }
+        val before = copied.sumOf { it.entry.size }
         bytesTotal = before + bytesLeft
         bytesCopied = before
         bytesVerified = before
         listener.log("backup_plan", mapOf("files" to fileCount, "todo" to todo.size, "bytes" to bytesTotal, "unreadable" to prepared.scan.unreadable.size))
 
         var stopped: BackupStatus? = null
-        if (todo.isNotEmpty()) {
+        if (cancel.isCancelled) stopped = BackupStatus.CANCELLED
+        else {
             try {
-                ssd.cleanLeftovers()
+                cleanLeftovers()
+            } catch (stop: Stop) {
+                stopped = stop.status
+            }
+        }
+        if (stopped == null && todo.isNotEmpty()) {
+            try {
                 val folder = ssd.folder(target.path)
                 ssd.list(target.path).forEach { reserve(it.name, it) }
                 process(todo) {
@@ -216,8 +245,12 @@ class BackupRunner(
                     publish(it.candidate, CopyStage.DONE)
                 }
                 // Second passage : un contact qui bouge ou une relecture ratée passent souvent mieux ensuite.
-                val again = inOrder(prepared.scan.files.filter { it.candidate.relativePath in failed })
-                if (again.isNotEmpty()) listener.log("backup_last_pass", mapOf("files" to again.size))
+                val again = inOrder(wanted.filter { it.candidate.relativePath in failed })
+                if (again.isNotEmpty()) {
+                    listener.log("backup_last_pass", mapOf("files" to again.size))
+                    // Un nom définitif a pu être donné sans que le SSD ne le confirme : la copie est alors déjà là.
+                    refreshNames()
+                }
                 process(again) { file ->
                     val before = failed.remove(file.candidate.relativePath)
                     try {
@@ -227,6 +260,7 @@ class BackupRunner(
                         throw stop
                     }
                 }
+                if (again.isNotEmpty()) cleanLeftovers()
             } catch (stop: Stop) {
                 stopped = stop.status
             } catch (e: StorageException) {
@@ -236,7 +270,44 @@ class BackupRunner(
         return close(prepared, todo.map { it.candidate.name }, stopped, startMs)
     }
 
-    private fun inOrder(files: List<ScannedFile>) = ArrayDeque(order.sort(files, { it.candidate.name }, { it.candidate.mtime }))
+    private fun inOrder(files: List<ScannedFile>) =
+        ArrayDeque(order.sort(files, { it.candidate.name }, { it.candidate.mtime }).sortedBy(::times))
+
+    private fun times(file: ScannedFile) = interruptions[file.candidate.relativePath] ?: 0
+
+    /** Un reste impossible à effacer n'empêche pas de sauvegarder. */
+    private fun cleanLeftovers() {
+        try {
+            ssd.cleanLeftovers()
+        } catch (e: StorageException) {
+            listener.log("backup_leftover_kept", mapOf("problem" to e.problem.name))
+            lostSupport()?.let { throw Stop(it) }
+        }
+    }
+
+    private fun refreshNames() {
+        try {
+            ssd.list(target.path).forEach { reserve(it.name, it) }
+        } catch (e: StorageException) {
+            listener.log("backup_names_failed", mapOf("problem" to e.problem.name))
+            lostSupport()?.let { throw Stop(it) }
+        }
+    }
+
+    /**
+     * De nouveaux fichiers rejoignent le SSD : la carte n'a plus deux copies de tout. Noté dès maintenant, car
+     * une sauvegarde interrompue ne mettrait plus sa fiche à jour. Un échec est retenté au fichier suivant.
+     */
+    private fun noteNewContent() {
+        val card = record?.takeIf { it.status != CardStatus.SAVED } ?: return
+        try {
+            val noted = transitionCard(card, CardAction.NewContentSeen(isoInstant(now())))
+            CardBook(ssd).save(noted)
+            record = noted
+        } catch (e: StorageException) {
+            listener.log("backup_card_failed", mapOf("problem" to e.problem.name))
+        }
+    }
 
     /** Un fichier n'est retiré de [files] qu'une fois traité : le reste est « non traité ». */
     private fun process(files: ArrayDeque<ScannedFile>, action: (ScannedFile) -> Unit) {
@@ -244,6 +315,7 @@ class BackupRunner(
             if (cancel.isCancelled) throw Stop(BackupStatus.CANCELLED)
             action(files.first())
             files.removeFirst()
+            current = null
             if (now() - lastSave >= SAVE_EVERY_MS) saveIndex()
         }
     }
@@ -251,34 +323,32 @@ class BackupRunner(
     private fun save(file: ScannedFile, folder: AppendOnlyFolder) {
         val candidate = file.candidate
         val source = card.file(file.entry)
+        current = candidate.relativePath
         publish(candidate, CopyStage.COPYING)
         val startCopied = bytesCopied
         val startVerified = bytesVerified
         try {
             // Même taille qu'un contenu connu, ou même nom et même taille sur place : l'empreinte
             // tranche avant toute écriture. Rare, donc sans effet sur la vitesse.
-            val twin = names[nameKey(candidate.name)]?.takeIf { it.size == candidate.size && candidate.size > 0 }
-            if (twin != null || (candidate.size > 0 && index.entries.any { it.size == candidate.size })) {
+            val twins = twins(candidate)
+            if (candidate.size == 0L) {
+                // Rien à comparer : un fichier vide du même nom est le même fichier.
+                twins.firstOrNull()?.let { return adopt(candidate, it, EMPTY_SHA256) }
+            } else if (twins.isNotEmpty() || index.entries.any { it.size == candidate.size }) {
                 val sha256 = source.open().use(::hash)
                 val decision = decideAfterHash(index, candidate.name, sha256, emptyList())
                 if (decision is HashDecision.Duplicate) {
-                    alreadySaved += decision.existing
+                    if (decision.existing.cardId != cardId) noteNewContent()
+                    alreadySaved += Kept(candidate, decision.existing)
                     listener.onSaved(listOf(decision.existing))
                     return
                 }
                 // Copie terminée juste avant une coupure, que l'index ne connaît pas encore.
-                val proven = twin?.let { sameOnSsd(it, sha256) }
-                if (proven == false) {
+                for (twin in twins) {
+                    val proven = sameOnSsd(twin, sha256) ?: continue
+                    if (proven) return adopt(candidate, twin, sha256)
                     listener.log("backup_adopt_unproven")
                     unproven += candidate.name
-                    return
-                }
-                if (proven == true) {
-                    listener.log("backup_adopted")
-                    val entry = entry(candidate.name, candidate.size, candidate.mtime, twin.name, sha256)
-                    index = addEntry(index, entry)
-                    alreadySaved += entry
-                    listener.onSaved(listOf(entry))
                     return
                 }
             }
@@ -294,6 +364,31 @@ class BackupRunner(
         }
     }
 
+    /** Copies déjà en place qui pourraient être ce fichier : même taille, même nom, avec ou sans suffixe « _2 ». */
+    private fun twins(file: ImportCandidate): List<StoredEntry> {
+        val (base, extension) = splitExtension(nameKey(file.name))
+        return names.values.filterNotNull().filter { stored ->
+            if (stored.isFolder || stored.size != file.size) return@filter false
+            val key = nameKey(stored.name)
+            key == base + extension || key.startsWith(base) && key.endsWith(extension) && key.length > base.length + extension.length &&
+                COLLISION_SUFFIX.matches(key.substring(base.length, key.length - extension.length))
+        }
+    }
+
+    private fun adopt(file: ImportCandidate, twin: StoredEntry, sha256: String) {
+        listener.log("backup_adopted")
+        noteNewContent()
+        val entry = entry(file.name, file.size, file.mtime, twin.name, sha256)
+        record(entry)
+        alreadySaved += Kept(file, entry)
+        listener.onSaved(listOf(entry))
+    }
+
+    /** Ce que l'index disait de cet emplacement est périmé : le fichier vient d'y être lu. */
+    private fun record(entry: IndexEntry) {
+        index = addEntry(MediaIndex(index.entries.filterNot { it.sha256 != entry.sha256 && it.path.equals(entry.path, ignoreCase = true) }), entry)
+    }
+
     private fun copy(
         file: ScannedFile,
         source: ReadableFile,
@@ -302,6 +397,7 @@ class BackupRunner(
         startVerified: Long,
     ) {
         val candidate = file.candidate
+        noteNewContent()
         val name = resolveFileNameCollision(candidate.name, names.values.mapNotNull { it?.name } + partOwners())
         val progress = object : CopyListener {
             override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) {
@@ -318,8 +414,8 @@ class BackupRunner(
             is CopyResult.Verified -> {
                 logCopy(result.report, "verified")
                 val entry = entry(candidate.name, candidate.size, candidate.mtime, result.finalName, result.sha256)
-                index = addEntry(index, entry)
-                copied += entry
+                record(entry)
+                copied += Kept(candidate, entry)
                 reserve(result.finalName, StoredEntry(result.finalName, false, candidate.size))
                 listener.onSaved(listOf(entry))
             }
@@ -359,9 +455,10 @@ class BackupRunner(
 
     private fun close(prepared: PreparedBackup, left: List<String>, stopped: BackupStatus?, startMs: Long): BackupReport {
         var status = stopped
+        var checked = false
         if (status == null || status == BackupStatus.CANCELLED || status == BackupStatus.CARD_LOST || status == BackupStatus.NO_SPACE) {
             try {
-                dropLost(prepared)
+                checked = dropLost()
                 if (copied.isNotEmpty() || alreadySaved.isNotEmpty()) indexes.save(index)
             } catch (e: StorageException) {
                 listener.log("backup_index_failed", mapOf("problem" to e.problem.name))
@@ -369,10 +466,12 @@ class BackupRunner(
                 else warnings += "Le SSD n'a pas pu noter ce qui vient d'être copié : à la prochaine sauvegarde, ces fichiers seront relus."
             }
         }
-        val complete = failed.isEmpty() && unproven.isEmpty() && left.isEmpty() && prepared.scan.unreadable.isEmpty()
+        val complete = checked && !prepared.scan.isPartial && failed.isEmpty() && unproven.isEmpty() && left.isEmpty() && prepared.scan.unreadable.isEmpty()
         val report = BackupReport(
             status ?: if (complete) BackupStatus.COMPLETE else BackupStatus.INCOMPLETE,
-            copied, alreadySaved, failed.values.toList(), unproven, prepared.scan.unreadable, left, listOfNotNull(prepared.warning) + warnings,
+            copied.map { it.entry }, alreadySaved.map { it.entry }, failed.values.toList(), unproven, prepared.scan.unreadable, left,
+            listOfNotNull(prepared.warning) + warnings,
+            interruptedOn = current?.takeIf { status == BackupStatus.CARD_LOST || status == BackupStatus.SSD_LOST },
         )
         if (report.status == BackupStatus.COMPLETE) rememberCard(prepared, startMs)
         listener.log(
@@ -385,26 +484,50 @@ class BackupRunner(
         return report
     }
 
-    /** Contrôle final : ce qui a été copié est bien listé sur le SSD, à la bonne taille. */
-    private fun dropLost(prepared: PreparedBackup) {
-        val sizes = ssd.list(target.path).associate { "$folderPath/${it.name}" to it.size }
-        val lost = copied.filter { entry -> storedPaths(entry).sumOf { sizes[it] ?: 0 } != entry.size }
-        if (lost.isEmpty()) return
-        listener.log("backup_lost", mapOf("files" to lost.size))
-        copied -= lost.toSet()
-        index = MediaIndex(index.entries - lost.toSet())
-        for (entry in lost) {
-            val path = prepared.scan.files.firstOrNull { it.candidate.name == entry.name }?.candidate?.relativePath ?: entry.name
-            failed[path] = FailedFile(entry.name, path, "Introuvable sur le SSD au contrôle final.")
+    /**
+     * Contrôle final : chaque copie annoncée est bien listée sur le SSD, à la bonne taille, y compris celles
+     * d'une sauvegarde précédente. Faux si un dossier n'a pas pu être relu : rien n'est alors annoncé terminé.
+     */
+    private fun dropLost(): Boolean {
+        val folders = HashMap<String, Map<String, Long>?>()
+        var checked = true
+        fun sizes(folder: String) = folders.getOrPut(folder) {
+            try {
+                ssd.list(folder.split('/')).filterNot { it.isFolder }.associate { it.name to it.size }
+            } catch (e: StorageException) {
+                if (!ssd.isReachable()) throw e
+                listener.log("backup_check_failed", mapOf("problem" to e.problem.name))
+                null
+            }
         }
+        val lost = (copied + alreadySaved).filter { kept ->
+            val found = storedPaths(kept.entry).map { path ->
+                val folder = sizes(path.substringBeforeLast('/', ""))
+                if (folder == null) checked = false
+                if (folder == null) null else folder[path.substringAfterLast('/')] ?: -1L
+            }
+            null !in found && (-1L in found || found.sumOf { it ?: 0 } != kept.entry.size)
+        }.toSet()
+        if (!checked) warnings += "Le SSD n'a pas pu être relu au contrôle final : débranchez-le, rebranchez-le, puis relancez."
+        if (lost.isEmpty()) return checked
+        listener.log("backup_lost", mapOf("files" to lost.size))
+        copied -= lost
+        alreadySaved -= lost
+        val entries = lost.mapTo(HashSet()) { it.entry }
+        index = MediaIndex(index.entries.filterNot { it in entries })
+        for (kept in lost) {
+            val path = kept.file.relativePath
+            failed[path] = FailedFile(kept.file.name, path, "Introuvable sur le SSD au contrôle final. Relancez la sauvegarde.")
+        }
+        return checked
     }
 
     /** Une fiche de carte non écrite ne remet pas la sauvegarde en cause. */
     private fun rememberCard(prepared: PreparedBackup, startMs: Long) = try {
         val at = isoInstant(now())
-        val card = prepared.known?.copy(fingerprint = prepared.fingerprint) ?: createCardRecord(prepared.fingerprint, at)
+        val card = record?.copy(fingerprint = prepared.fingerprint) ?: createCardRecord(prepared.fingerprint, at)
         val done = transitionCard(card.copy(label = target.source), CardAction.ImportDone(at, copied.size))
-        val stats = ImportStats(at, copied.size, copied.sumOf { it.size }, now() - startMs, prepared.scan.unreadable.size)
+        val stats = ImportStats(at, copied.size, copied.sumOf { it.entry.size }, now() - startMs, prepared.scan.unreadable.size)
         CardBook(ssd).save(recordImportStats(done, stats))
     } catch (e: StorageException) {
         listener.log("backup_card_failed", mapOf("problem" to e.problem.name))
@@ -435,8 +558,15 @@ class BackupRunner(
      * Null si le contenu diffère. Sinon, vrai seulement si la relecture vient bien du SSD : juste après
      * une copie, elle peut encore venir de la mémoire du téléphone.
      */
-    private fun sameOnSsd(twin: StoredEntry, sha256: String): Boolean? = ssd.reread(target.path + twin.name).use {
-        if (hash(it) == sha256) ReadProof.isFromDevice(it.size, it.bytesFromDevice()) else null
+    private fun sameOnSsd(twin: StoredEntry, sha256: String): Boolean? = try {
+        ssd.reread(target.path + twin.name).use {
+            if (hash(it) == sha256) ReadProof.isFromDevice(it.size, it.bytesFromDevice()) else null
+        }
+    } catch (e: StorageException) {
+        // Un fichier du SSD qui ne se relit pas ne vaut pas une copie : l'original est copié à côté.
+        if (!ssd.isReachable()) throw e
+        listener.log("backup_twin_unreadable", mapOf("problem" to e.problem.name))
+        null
     }
 
     private fun hash(input: ReadChannel): String {
@@ -466,11 +596,17 @@ class BackupRunner(
         ),
     )
 
-    private companion object {
-        const val SAVE_EVERY_MS = 30_000L
-        const val HASH_BUFFER = 1 shl 20
-        val PART = Regex("\\.\\d{3,}$")
-        const val UNREADABLE = "Illisible sur la carte. Nettoyez les contacts de la carte, puis relancez."
-        const val NOT_WRITTEN = "Le téléphone n'a pas réussi à l'écrire sur le SSD."
+    companion object {
+        /** Débranchements pendant un même fichier avant de l'abandonner. */
+        const val MAX_INTERRUPTIONS = 3
+
+        private const val SAVE_EVERY_MS = 30_000L
+        private const val HASH_BUFFER = 1 shl 20
+        private val PART = Regex("\\.\\d{3,}$")
+        private const val UNREADABLE = "Illisible sur la carte. Nettoyez les contacts de la carte, puis relancez."
+        private const val NOT_WRITTEN = "Le téléphone n'a pas réussi à l'écrire sur le SSD."
+        private const val UNPLUGS = "Un support se débranche à chaque essai de ce fichier. Vérifiez le câble et le lecteur, puis relancez."
+        private const val EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        private val COLLISION_SUFFIX = Regex("_[0-9]+")
     }
 }

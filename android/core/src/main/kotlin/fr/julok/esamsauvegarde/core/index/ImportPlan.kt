@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.core.index
 
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
+import kotlin.math.abs
 
 /** Fichier vu sur la carte, avant toute lecture du contenu. */
 data class ImportCandidate(
@@ -60,13 +61,20 @@ fun planImport(
     fullVerification: Boolean = false,
     mtimeToleranceMs: Long = DEFAULT_MTIME_TOLERANCE_MS,
 ): ImportPlan {
+    // Une copie ne justifie qu'un seul fichier de la carte : deux fichiers de mêmes nom, taille et date, dans
+    // deux dossiers, peuvent avoir des contenus différents.
+    val claimed = HashSet<IndexEntry>()
     val files = candidates.map { candidate ->
         if (fullVerification) return@map PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.FULL_VERIFICATION)
         val sameNameSize = index.byNameAndSize(candidate.name, candidate.size)
-        val match = sameNameSize.find { sameMtime(it.mtime, candidate.mtime, mtimeToleranceMs) }
+        val match = sameNameSize.filter { it !in claimed && sameMtime(it.mtime, candidate.mtime, mtimeToleranceMs) }
+            .minByOrNull { abs(it.mtime - candidate.mtime) }
         when {
             // Sans date, le nom et la taille ne suffisent pas : l'empreinte tranchera.
-            match != null && candidate.mtime > 0 -> PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
+            match != null && candidate.mtime > 0 -> {
+                claimed += match
+                PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
+            }
             sameNameSize.isNotEmpty() -> PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.SAME_NAME_SIZE)
             else -> PlannedFile(candidate, PlanDecision.COPY, PlanReason.NEW)
         }

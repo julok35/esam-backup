@@ -277,5 +277,17 @@ fun resolveFileNameCollision(name: String, existingNames: Iterable<String>): Str
     val taken = existingNames.mapTo(HashSet(), ::nameKey)
     if (nameKey(name) !in taken) return name
     val (base, extension) = splitExtension(name)
-    return generateSequence(2) { it + 1 }.map { "${base}_$it$extension" }.first { nameKey(it) !in taken }
+    return generateSequence(2) { it + 1 }.map { fitName(base, "_$it$extension") }.first { nameKey(it) !in taken }
+}
+
+/** Longueur maximale d'un nom pour Android, en octets UTF-8. Au-delà, il le raccourcit sans le dire. */
+const val MAX_NAME_BYTES = 255
+
+/** [base] suivi de [ending], qui reste entier : seul [base] est raccourci si l'ensemble est trop long. */
+fun fitName(base: String, ending: String): String {
+    var kept = base
+    while (kept.isNotEmpty() && (kept + ending).encodeToByteArray().size > MAX_NAME_BYTES) {
+        kept = kept.substring(0, kept.offsetByCodePoints(kept.length, -1))
+    }
+    return kept + ending
 }
