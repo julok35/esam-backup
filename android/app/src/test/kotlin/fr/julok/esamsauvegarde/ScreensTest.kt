@@ -79,7 +79,6 @@ import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.send.QueueFeed
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.ReviewScreen
-import fr.julok.esamsauvegarde.send.SendModel
 import fr.julok.esamsauvegarde.send.SendStep
 import fr.julok.esamsauvegarde.send.SendUi
 import fr.julok.esamsauvegarde.ui.EsamTheme
@@ -91,7 +90,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -143,10 +141,13 @@ private fun plannedFile(name: String, size: Long, folder: String = "2026-10-18 D
 
 /** Supports simulés, branchés et déjà choisis. */
 abstract class PluggedScreens {
-    @get:Rule
+    @get:Rule(order = 0)
     val temporary = TemporaryFolder()
 
-    @get:Rule
+    @get:Rule(order = 1)
+    val fresh = FreshApp()
+
+    @get:Rule(order = 2)
     val screen = createAndroidComposeRule<MainActivity>()
 
     protected val context: Context get() = RuntimeEnvironment.getApplication()
@@ -174,10 +175,8 @@ abstract class PluggedScreens {
             this.card = FakeDocuments.tree("1234-ABCD")
             this.ssd = FakeDocuments.tree("SSD1-0001")
         }
-        BackupModel.leave()
         // Le vrai contrôle interrogerait Google.
         BackupModel.askDrive = { _, _, _ -> SendReadiness(SendReadiness.Level.READY, "Prêt : l'envoi ira dans « 2026 ».") }
-        SendModel.close()
     }
 
     private fun store() = SsdStore(context, FakeDocuments.tree("SSD1-0001"))
@@ -218,14 +217,6 @@ abstract class PluggedScreens {
         FakeDocuments.volumes[volume] = other
         context.contentResolver.takePersistableUriPermission(FakeDocuments.tree(volume), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         CopyMemory(context).card = FakeDocuments.tree(volume)
-    }
-
-    @After
-    fun forgetScreens() {
-        // Gardé tant que l'appli vit, donc d'un test à l'autre.
-        BackupModel.leave()
-        BackupModel.forget(context)
-        BackupModel.askDrive = { _, _, _ -> SendReadiness(SendReadiness.Level.READY, "") }
     }
 
     protected fun connectDrive() = DriveSettingsStore.get(context).update {
@@ -509,13 +500,6 @@ class HardScreensTest : PluggedScreens() {
         queue.updateSettings { it.copy(paused = true) }
     }
 
-    @After
-    fun clear() {
-        runBlocking(Dispatchers.IO) { QueueStore.get(context).clear() }
-        CopyModel.error(null)
-        CopyModel.forgetSsdQuestion()
-    }
-
     @Test
     fun `carte incomplete, rien ne laisse croire a une reussite`() {
         showBackup(
@@ -660,7 +644,8 @@ class HardScreensTest : PluggedScreens() {
     fun `police doublee`() {
         connectDrive()
         showBackup(target, oneCopy, RunOutcome.VERIFIED, success)
-        waitFor("Ne pas formater la carte")
+        // Écrit seulement une fois la carte lue. La consigne, elle, est aussi plus bas, dans le bilan de la dernière sauvegarde.
+        waitFor("Carte branchée : Drone M30T")
         // La réponse et l'action restent atteignables.
         screen.onAllNodes(contains("Ne pas formater la carte")).onFirst().assertIsDisplayed()
         screen.onNodeWithText("Analyser la carte").assertIsDisplayed()
@@ -715,12 +700,13 @@ class HardScreensTest : PluggedScreens() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = PHONE)
 class PreparedScreensTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val fresh = FreshApp()
+
+    @get:Rule(order = 1)
     val screen = createComposeRule()
 
     private fun show(count: Int, saved: Boolean = false, freeBytes: Long? = 800_000_000_000, unreadable: List<String> = emptyList(), known: CardRecord? = null) {
-        // Gardé tant que l'appli vit, donc d'une classe de test à l'autre.
-        DriveSettingsStore.get(RuntimeEnvironment.getApplication()).update { it.copy(folder = null) }
         val files = (1..count).map { ImportCandidate("DJI_20261018_%05d_W.MP4".format(it), 480_000_000, 1_000L * it, "DCIM/$it") }
         val index = if (!saved) MediaIndex() else MediaIndex(
             files.map { IndexEntry("%064x".format(it.mtime), it.size, it.name, it.mtime, "01 - Secours/2026/x/${it.name}", "Drone", "x", "2026-10-18T10:00:00Z") },

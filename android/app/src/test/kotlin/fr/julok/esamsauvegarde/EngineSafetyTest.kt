@@ -73,8 +73,11 @@ import org.robolectric.shadows.StorageVolumeBuilder
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [ShadowFileCalls::class])
 class EngineSafetyTest {
-    @get:Rule
+    @get:Rule(order = 0)
     val temporary = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val fresh = FreshApp()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val target = BackupTarget("2026", "2026-10-18 Dolly - Mont Granier", "Drone")

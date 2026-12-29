@@ -26,7 +26,6 @@ import fr.julok.esamsauvegarde.send.QueueStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,11 +45,6 @@ class CardScreensTest : PluggedScreens() {
     private val target = BackupTarget("2026", "2026-10-18 Dolly et Max - Mont Granier", "Drone M30T")
     private val twoCopies = CardSafety(complete = true, saved = 3, toSend = 3, sent = 3)
     private val finished = "Sauvegarde terminée. 3 fichiers copiés et vérifiés, 0 déjà sauvegardé, 0 échec."
-
-    @After
-    fun clear() {
-        runBlocking(Dispatchers.IO) { QueueStore.get(context).clear() }
-    }
 
     private fun assertNever(text: String) = screen.onAllNodes(contains(text)).assertCountEquals(0)
 

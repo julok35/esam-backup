@@ -29,7 +29,6 @@ import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
-import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
@@ -44,7 +43,6 @@ import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -111,14 +109,6 @@ class SendScreensTest : PluggedScreens() {
         val node = screen.onNode(contains(text))
         node.assertIsDisplayed()
         assertTrue("« $text » passe sous « $above »", node.getUnclippedBoundsInRoot().bottom <= screen.onNodeWithText(above).getUnclippedBoundsInRoot().top)
-    }
-
-    @After
-    fun clear() {
-        scheduler.cancelAll()
-        queue { it.clear() }
-        // Réglages gardés en mémoire d'une classe de tests à l'autre.
-        DriveSettingsStore.get(context).update { it.copy(email = null, folder = null) }
     }
 
     private fun threeCauses() = fill(
@@ -349,7 +339,10 @@ class SendScreensTest : PluggedScreens() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = S24)
 class DestinationScreensTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val fresh = FreshApp()
+
+    @get:Rule(order = 1)
     val screen = createComposeRule()
 
     private fun folder(name: String) = DriveItem(name, name, DriveClient.FOLDER_TYPE, null, true, null, null, false)

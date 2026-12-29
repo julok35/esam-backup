@@ -36,7 +36,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppSmokeTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val fresh = FreshApp()
+
+    @get:Rule(order = 1)
     val screen = createAndroidComposeRule<MainActivity>()
 
     @Test

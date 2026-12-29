@@ -71,15 +71,17 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SendEngineTest {
-    @get:Rule
+    @get:Rule(order = 0)
     val temporary = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val fresh = FreshApp()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val worker = Executors.newSingleThreadExecutor()
 
     @After
     fun stop() {
-        QueueFeed.set(null)
         worker.shutdown()
     }
 
