@@ -55,8 +55,8 @@ internal data class FilesUi(
     val path: List<SeenFolder> = emptyList(),
     val folders: List<SeenFolder> = emptyList(),
     val rows: List<SeenRow> = emptyList(),
-    /** Supports en cours de lecture. */
-    val loading: Set<Place> = emptySet(),
+    /** Supports en cours de lecture, ou pas encore lus : l'écran ne doit pas les dire vides. */
+    val loading: Set<Place> = Place.entries.toSet(),
     /** Pourquoi un support n'est pas lu, en français simple. */
     val problems: Map<Place, String> = emptyMap(),
     /** Dossiers et fichiers que la carte refuse de donner. */
@@ -202,7 +202,7 @@ internal object FilesModel {
         val problems = sides.mapNotNull { (place, side) -> side.problem?.let { place to it } }.toMap()
         val ui = FilesUi(
             position.place, position.path,
-            loading = sides.filterValues { it.loading }.keys, problems = problems,
+            loading = sides.filterValues { it.loading || (it.content == null && it.problem == null) }.keys, problems = problems,
             unreadable = if (position.place == Place.CARD) sources.card.content?.unreadable.orEmpty() else emptyList(),
         )
         val level = try {

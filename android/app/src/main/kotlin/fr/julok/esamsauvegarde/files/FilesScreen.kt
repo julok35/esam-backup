@@ -135,6 +135,7 @@ private fun Messages(ui: FilesUi, name: String) = Column(verticalArrangement = A
         Detail("Google ne montre ici que ce que l'appli a envoyé ou créé. Un fichier envoyé autrement n'apparaît pas.")
     }
     if (ui.isEmpty && ui.place !in ui.loading && problem == null) Body("Aucun fichier ici.")
+    if (ui.isEmpty && ui.place in ui.loading && problem == null) Body("Lecture en cours...")
 }
 
 /** Même fond pour un dossier et un fichier : les deux se touchent. */
