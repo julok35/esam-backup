@@ -90,7 +90,7 @@ class UploadQueue(private val persistence: QueuePersistence) {
                     old.status.isArrived -> Unit
                     old.status == ItemStatus.FAILED -> joined += old.relaunched().copy(
                         batchId = batch.id, parts = file.parts, size = file.size,
-                        upload = old.relaunched().upload.copy(expectedSha256 = file.sha256),
+                        upload = old.relaunched().upload.copy(expectedSha256 = file.sha256 ?: old.upload.expectedSha256),
                     )
                     old.batchId != batch.id -> joined += old.copy(batchId = batch.id)
                 }

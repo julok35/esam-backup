@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import java.net.InetAddress
+import java.net.UnknownHostException
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -20,10 +22,24 @@ internal object JobNetwork {
         .apply { if (!allowMobileData) addTransportType(NetworkCapabilities.TRANSPORT_WIFI) }
         .build()
 
-    /** Toutes les connexions passent par le réseau donné par Android pour ce travail. */
-    fun httpFor(network: Network?): OkHttpClient {
+    /**
+     * Toutes les connexions passent par le réseau donné par Android pour ce travail. S'il n'en donne pas, le
+     * réseau du moment sert, sauf s'il ne respecte pas le choix « Wi-Fi uniquement ».
+     */
+    fun httpFor(context: Context, network: Network?, allowMobileData: Boolean): OkHttpClient {
         val base = DriveClient.newHttpClient()
-        if (network == null) return base
+        if (network == null) {
+            if (allowMobileData) return base
+            val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+            return base.newBuilder().dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    val wifi = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                    if (!wifi) throw UnknownHostException("Pas de Wi-Fi")
+                    return Dns.SYSTEM.lookup(hostname)
+                }
+            }).build()
+        }
         return base.newBuilder()
             .socketFactory(network.socketFactory)
             .dns(object : Dns {

@@ -61,12 +61,20 @@ class SendJobService : JobService() {
         RunNotifications.ensureChannels(this)
         // Obligatoire dans les 10 secondes, sinon Android arrête l'appli.
         showOngoing(params)
-        val execution = Execution(params, JobNetwork.httpFor(params.network))
+        val execution = Execution(params, JobNetwork.httpFor(this, params.network, allowMobileData = false))
         current = execution
         mutableRunning.value = true
         scope.launch {
             // La précédente doit avoir vraiment fini : deux envois mélangeraient leurs octets.
-            turn.withLock { work(execution) }
+            turn.withLock {
+                try {
+                    work(execution)
+                } catch (e: Exception) {
+                    // Base illisible, téléphone plein : sans ceci l'appli se fermerait, et une copie avec elle.
+                    execution.session?.finish(RunOutcome.INTERRUPTED, "Erreur imprévue (${e.javaClass.simpleName}). Nouvel essai automatique.")
+                    end(execution, reschedule = true)
+                }
+            }
             if (current === execution) mutableRunning.value = false
         }
         return true
@@ -78,7 +86,7 @@ class SendJobService : JobService() {
         // Même réseau, qualité différente : couper renverrait des données déjà parties.
         if (network == null || network == execution.network) return
         execution.network = network
-        val next = JobNetwork.httpFor(network)
+        val next = JobNetwork.httpFor(this, network, allowMobileData = false)
         execution.session?.log("network_changed", mapOf("network" to JobNetwork.name(this, network)))
         val runner = execution.runner
         if (runner == null) execution.http = next else runner.restartConnections { execution.http = next }
@@ -99,6 +107,10 @@ class SendJobService : JobService() {
 
     private suspend fun work(execution: Execution) {
         val queue = QueueStore.get(this)
+        // Seulement si Android n'a donné aucun réseau : il n'en donne jamais un qui contredise le choix.
+        if (execution.network == null) {
+            execution.http = JobNetwork.httpFor(this, null, queue.state.value.settings.allowMobileData)
+        }
         val session = waitForTurn(execution, queue) ?: return end(execution, reschedule = false)
         execution.session = session
         val helper = scope.launch { follow(execution, queue, session) }
@@ -164,11 +176,13 @@ class SendJobService : JobService() {
             val item = queue.state.value.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return outcome
             var waited = 0L
             while (!support.isReachable(item)) {
-                if (execution.mustEnd || waited >= SSD_WAIT_MS) return outcome
+                if (execution.mustEnd) return QueueOutcome(QueueStatus.STOPPED, "Envoi arrêté. Il reprendra où il en était.")
+                if (waited >= SSD_WAIT_MS) return outcome
                 delay(SSD_POLL_MS)
                 waited += SSD_POLL_MS
             }
             session.log("ssd_back", mapOf("waited_ms" to waited))
+            queue.retryNow()
             RunNotifications.clearFinished(this, Lane.SEND)
         }
     }
@@ -247,7 +261,12 @@ class SendJobService : JobService() {
         private const val BACKUP_START_MS = 20_000L
         private const val SSD_POLL_MS = 3_000L
         private val SSD_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
-        private val BACKOFF_MS = TimeUnit.SECONDS.toMillis(30)
+
+        /**
+         * Le minimum d'Android. Il double l'attente à chaque relance, jusqu'à 5 h : partir de plus
+         * haut laisserait l'envoi dormir longtemps après une série de coupures en montagne.
+         */
+        private val BACKOFF_MS = TimeUnit.SECONDS.toMillis(10)
         private const val DOWNLOAD_ESTIMATE = 1L shl 20
 
         /** Au-delà de la vie du service : une fin d'envoi doit pouvoir s'enregistrer. */

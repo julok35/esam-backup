@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import fr.julok.esamsauvegarde.core.journal.Redactor
 import fr.julok.esamsauvegarde.MainActivity
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.percentDone
@@ -63,6 +64,7 @@ object RunNotifications {
     fun finished(context: Context, state: RunState) {
         val outcome = state.outcome
         val text = listOfNotNull(state.message.takeIf(String::isNotBlank), outcome?.let(::outcomeGap)).distinct().joinToString("\n")
+            .let(Redactor::text)
         val notification = builder(context, FINISHED_CHANNEL)
             .setContentTitle(if (outcome == null) "Action nécessaire" else outcomeLabel(outcome))
             .setContentText(text)
@@ -75,7 +77,9 @@ object RunNotifications {
     }
 
     /** Prévient avec un son qu'il faut faire quelque chose, sans que le travail soit terminé. */
-    fun actionNeeded(context: Context, kind: RunKind, text: String) {
+    fun actionNeeded(context: Context, kind: RunKind, message: String) {
+        // Lisible écran verrouillé : mêmes règles que le journal.
+        val text = Redactor.text(message)
         val notification = builder(context, FINISHED_CHANNEL)
             .setContentTitle("Action nécessaire")
             .setContentText(text)
