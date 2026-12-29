@@ -19,6 +19,8 @@ internal data class FailureGroup(
     /** Faux : relancer l'envoi ne peut pas réussir. */
     val canRetry: Boolean,
     val items: List<QueueItem>,
+    /** Vrai : le bon fichier est déjà dans Drive, il n'y a plus rien à réparer. */
+    val settled: Boolean = false,
 )
 
 /** Même début que la phrase du moteur (DriveUpload), dont la file ne garde que le texte. Un test vérifie qu'elle n'a pas changé. */
@@ -29,19 +31,29 @@ internal val QueueItem.needsRecopy: Boolean
     get() = status == ItemStatus.FAILED && problem?.startsWith(NOT_THE_CARD_COPY) == true
 
 /** Une ligne par cause : cent fichiers refusés pour la même raison ne demandent qu'un geste. Les fichiers à recopier d'abord. */
-internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> = items.filter { it.status == ItemStatus.FAILED }
-    .groupBy { it.problem.orEmpty() }
-    .map { (problem, files) -> failureGroup(problem, files) }
-    .sortedBy { it.canRetry }
+internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
+    // La nouvelle copie porte un autre nom sur le SSD, donc une autre ligne de la file : l'empreinte les relie. Arrivée
+    // d'un envoi plus ancien, elle ne prouverait pas que le SSD a de nouveau le bon fichier.
+    val arrivedAt = items.filter { it.status.isArrived }.groupBy({ it.upload.sha256 }, { it.upload.startedAtMs }).mapValues { it.value.max() }
+    val (replaced, failed) = items.filter { it.status == ItemStatus.FAILED }.partition {
+        it.needsRecopy && it.upload.expectedSha256 != null && (arrivedAt[it.upload.expectedSha256] ?: 0) > it.upload.startedAtMs
+    }
+    val groups = failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
+    if (replaced.isEmpty()) return groups
+    return groups + FailureGroup(
+        "Copie abîmée sur le SSD, refaite depuis : le fichier de la carte est arrivé dans Drive.",
+        "Rien à refaire. Vous pouvez retirer cette ligne de la file.",
+        canRetry = false, items = replaced, settled = true,
+    )
+}
 
 private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup {
     fun group(cause: String, advice: String, canRetry: Boolean = true) = FailureGroup(cause, advice, canRetry, items)
     return when {
-        // La sauvegarde écarte un fichier de mêmes nom, taille et date sans le relire : il faut d'abord libérer son nom.
+        // L'envoi l'a retiré de l'index du SSD (BackupMemory.distrustChanged) : la sauvegarde le recopie donc, à côté.
         problem.startsWith(NOT_THE_CARD_COPY) -> group(
             "Le contenu sur le SSD n'est plus identique à celui de la carte. Rien n'est envoyé.",
-            "Gardez la carte : relancer l'envoi ne sert à rien, il faut recopier. Dans l'appli « Mes fichiers » du téléphone, " +
-                "renommez ce fichier sur le SSD, puis refaites la sauvegarde dans l'onglet Carte.",
+            "Gardez la carte : relancer l'envoi ne sert à rien. Refaites la sauvegarde de cette carte dans l'onglet Carte.",
             canRetry = false,
         )
         problem.startsWith("Le fichier reçu par Drive était différent") -> group(

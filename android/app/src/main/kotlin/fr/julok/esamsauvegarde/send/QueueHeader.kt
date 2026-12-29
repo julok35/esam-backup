@@ -40,6 +40,7 @@ import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.icon
 import fr.julok.esamsauvegarde.ui.notice
+import fr.julok.esamsauvegarde.ui.of
 import fr.julok.esamsauvegarde.ui.readable
 import fr.julok.esamsauvegarde.ui.tabular
 
@@ -88,15 +89,18 @@ private fun step(phase: Phase) = if (phase == Phase.HASH) "Lecture du SSD" else 
 
 /** Cause entière, puis ce qu'il faut faire : jamais coupées. Les fichiers viennent en dessous. */
 @Composable
-internal fun FailureNotice(group: FailureGroup) = Row(
-    Modifier.fillMaxWidth().notice(Tone.FAILURE).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-) {
-    Ico(Tone.FAILURE.icon, tint = EsamColors.failure)
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val count = if (group.items.size > 1) "${files(group.items.size)} : " else ""
-        Text(readable(count + group.cause), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
-        Text(readable(group.advice), color = EsamColors.text, style = MaterialTheme.typography.bodyMedium)
+internal fun FailureNotice(group: FailureGroup) {
+    val tone = if (group.settled) Tone.INFO else Tone.FAILURE
+    Row(
+        Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Ico(tone.icon, tint = EsamColors.of(tone))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val count = if (group.items.size > 1) "${files(group.items.size)} : " else ""
+            Text(readable(count + group.cause), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+            Text(readable(group.advice), color = EsamColors.text, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

@@ -58,6 +58,18 @@ class SendStatusTest {
     }
 
     @Test
+    fun `copie abimee, reglee seulement si le meme contenu est arrive d'un envoi plus recent`() {
+        fun file(sha: String, at: Long, problem: String?) = item(problem, if (problem == null) ItemStatus.SENT else ItemStatus.FAILED)
+            .let { it.copy(upload = it.upload.copy(sha256 = sha, expectedSha256 = sha, startedAtMs = at)) }
+        val damaged = file("aa", 5, "Ce fichier du SSD n'est plus identique à celui de la carte. Il n'est pas envoyé : gardez la carte.")
+        assertTrue(failureGroups(listOf(damaged, file("aa", 9, null))).single().settled)
+        for (other in listOf(file("aa", 1, null), file("bb", 9, null))) {
+            val group = failureGroups(listOf(damaged, other)).single()
+            assertTrue(group.advice, !group.settled && "Gardez la carte" in group.advice)
+        }
+    }
+
+    @Test
     fun `chaque echec dit quoi faire, meme inconnu`() {
         for (problem in listOf("", "Erreur imprévue (X).", "Accès refusé au dossier", "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")) {
             val group = failureGroups(listOf(item(problem))).single()

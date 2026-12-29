@@ -29,7 +29,7 @@ interface QueuePersistence {
  * File d'envoi : copie en mémoire de ce qui est enregistré. Toute modification est enregistrée avant
  * d'être visible, donc l'écran ne montre jamais plus que ce qui survivrait à un arrêt brutal.
  */
-class UploadQueue(private val persistence: QueuePersistence) {
+class UploadQueue(private val persistence: QueuePersistence, private val now: () -> Long = System::currentTimeMillis) {
     private val mutable = MutableStateFlow(persistence.load())
     val state: StateFlow<QueueSnapshot> = mutable.asStateFlow()
 
@@ -54,6 +54,9 @@ class UploadQueue(private val persistence: QueuePersistence) {
         require(plan.files.isNotEmpty()) { "Rien à envoyer" }
         val before = mutable.value
         val existing = into?.takeIf { it in before.batches }
+        // Pas la date du lot : il s'ouvre au premier fichier copié, et les suivants le rejoignent bien plus tard. Cette
+        // date dit quelle copie du SSD l'envoi a relue, donc laquelle ne plus croire s'il la trouve abîmée.
+        val addedAtMs = maxOf(nowMs, now())
         val batch = existing ?: QueueBatch(lastBatch + 1, plan.title, nowMs)
         var nextFolder = lastFolder + 1
         var nextItem = lastItem + 1
@@ -90,7 +93,9 @@ class UploadQueue(private val persistence: QueuePersistence) {
                     old.status.isArrived -> Unit
                     old.status == ItemStatus.FAILED -> joined += old.relaunched().copy(
                         batchId = batch.id, parts = file.parts, size = file.size,
-                        upload = old.relaunched().upload.copy(expectedSha256 = file.sha256 ?: old.upload.expectedSha256),
+                        upload = old.relaunched().upload.copy(
+                            startedAtMs = addedAtMs, expectedSha256 = file.sha256 ?: old.upload.expectedSha256,
+                        ),
                     )
                     old.batchId != batch.id -> joined += old.copy(batchId = batch.id)
                 }
@@ -106,7 +111,7 @@ class UploadQueue(private val persistence: QueuePersistence) {
                 size = file.size,
                 upload = UploadState(
                     runId = "", sourceUri = file.parts.first().uri, name = file.name, mimeType = file.mimeType,
-                    parentId = "", startedAtMs = nowMs, size = file.size, lastModified = file.lastModified,
+                    parentId = "", startedAtMs = addedAtMs, size = file.size, lastModified = file.lastModified,
                     sha256 = file.sha256, expectedSha256 = file.sha256,
                 ),
             )

@@ -444,6 +444,23 @@ class QueueRunnerTest {
         source.content = source.content.copyOf().also { it[0] = (it[0] + 1).toByte() }
     }
 
+    /** Sans cela, une copie abîmée qui a rejoint un lot déjà ouvert passerait pour plus récente que son envoi. */
+    @Test
+    fun `fichier ajoute a un lot deja ouvert ou relance, date de son ajout et non du lot`() {
+        var clock = 1_000L
+        val queue = UploadQueue(MemoryPersistence()) { clock }
+        fun add(name: String, into: QueueBatch?) = queue.add(SendPlan("Dolly", listOf(fromCard(name, 10))), target, 1_000, into)
+        val batch = add("A.MP4", null)
+        clock = 5_000
+        assertEquals(batch, add("B.MP4", batch))
+        assertEquals(listOf(1_000L, 5_000L), queue.state.value.items.map { it.upload.startedAtMs })
+        assertEquals("Le lot garde sa date : elle sert à le retrouver", 1_000, queue.state.value.batches.single().createdAtMs)
+        queue.modify(1) { it.copy(status = ItemStatus.FAILED) }
+        clock = 9_000
+        add("A.MP4", null)
+        assertEquals(listOf(9_000L, 5_000L), queue.state.value.items.map { it.upload.startedAtMs })
+    }
+
     @Test
     fun `copie abimee sur le SSD, jamais annoncee envoyee`() {
         add(fromCard("A.MP4", 5_000), fromCard("B.MP4", 5_000))
