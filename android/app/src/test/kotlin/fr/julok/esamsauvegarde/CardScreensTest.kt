@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performScrollTo
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.Departure
+import fr.julok.esamsauvegarde.backup.PluggedCard
+import fr.julok.esamsauvegarde.backup.Watched
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardSafety
@@ -28,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -114,6 +117,7 @@ class CardScreensTest : PluggedScreens() {
         screen.onNodeWithText("Historique").performClick()
         // Retiré de l'écran, le bilan est oublié : la carte peut resservir.
         waitFor("Rien pour l'instant")
+        assertEquals(PluggedCard.Unchecked, BackupModel.state.value.plugged)
         File(FakeDocuments.volumes.getValue("1234-ABCD"), "DCIM/DJI_001/DJI_20261019100000_0002_W.MP4").writeBytes(ByteArray(500))
         screen.onNodeWithText("Carte").performClick()
         waitFor("1 fichier de cette carte n'est pas sauvegardé.")
@@ -150,6 +154,69 @@ class CardScreensTest : PluggedScreens() {
         screen.onNodeWithText("Sauvegarder et envoyer").performClick()
         waitFor("La carte ou le SSD a changé depuis l'analyse.")
         assertFalse(CopyService.isBusy)
+    }
+
+    @Test
+    fun `carte retiree puis remise, l'analyse d'avant est jetee`() {
+        analyse()
+        waitFor("3 fichiers à copier")
+        val card = checkNotNull(FakeDocuments.volumes.remove("1234-ABCD"))
+        waitFor("La carte ou le SSD a changé depuis l'analyse.")
+        FakeDocuments.volumes["1234-ABCD"] = card
+        waitFor("Branchée")
+        assertNever("3 fichiers à copier")
+        assertNull(BackupModel.state.value.prepared)
+    }
+
+    @Test
+    fun `carte reutilisee pendant que l'ecran etait cache, l'analyse d'avant est jetee`() {
+        analyse()
+        waitFor("3 fichiers à copier")
+        BackupModel.stopWatching()
+        File(FakeDocuments.volumes.getValue("1234-ABCD"), "DCIM/DJI_001/DJI_20261019100000_0002_W.MP4").writeBytes(ByteArray(500))
+        runBlocking { BackupModel.watchCard(context, fresh = true) }
+        waitFor("La carte ou le SSD a changé depuis l'analyse.")
+        assertNull(BackupModel.state.value.prepared)
+    }
+
+    @Test
+    fun `ecran cache depuis l'analyse, la sauvegarde relit la carte`() {
+        fun startAfter(hidden: Boolean): Boolean {
+            analyse()
+            waitFor("3 fichiers à copier")
+            if (hidden) BackupModel.stopWatching()
+            screen.onNodeWithText("Sauvegarder").performClick()
+            screen.waitUntil(20_000) { BackupModel.state.value.run { prepared == null && busy == null } }
+            BackupModel.forget(context)
+            return BackupModel.takePrepared() == null
+        }
+        DriveSettingsStore.get(context).update { it.copy(folder = null) }
+        assertFalse("Analyse à l'écran : elle sert", startAfter(hidden = false))
+        assertTrue("Écran caché : la carte est relue", startAfter(hidden = true))
+    }
+
+    @Test
+    fun `envoi de nombreux petits fichiers, la carte n'est pas relue a chaque fois`() {
+        val read = Watched("carte", "ssd", "sauvegarde", arrived = 10, atMs = 100_000)
+        assertTrue(read.covers(read.copy(arrived = 14, atMs = 103_000)))
+        assertFalse(read.covers(read.copy(arrived = 14, atMs = 131_000)))
+        assertTrue(read.covers(read.copy(atMs = 131_000)))
+        assertFalse(read.covers(read.copy(atMs = 161_000)))
+        // Un changement de support ou de sauvegarde n'attend jamais.
+        assertFalse(read.covers(read.copy(card = "autre", atMs = 100_001)))
+        assertFalse(read.covers(read.copy(ssd = null, atMs = 100_001)))
+        assertFalse(read.covers(read.copy(operation = "autre", atMs = 100_001)))
+    }
+
+    @Test
+    fun `carte deja dans Drive puis resservie, l'analyse n'annonce pas deux copies`() {
+        connectDrive()
+        recordCard(count = 2, onDrive = true)
+        refresh()
+        analyse()
+        waitFor("1 fichier à copier")
+        assertNever("eux copies vérifiées")
+        assertNever("peut être formatée")
     }
 
     @Test

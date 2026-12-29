@@ -63,7 +63,7 @@ class QueueFeederTest {
         }
     }
     private val target = BackupTarget("2026", "2026-10-18 Dolly - Mont Granier", "Drone")
-    private val early = Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false, sendWhileCopying = true)
+    private val early = Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, sendWhileCopying = true)
     private lateinit var folder: File
     private lateinit var queue: UploadQueue
 

@@ -30,8 +30,6 @@ internal data class Operation(
     val fingerprint: String,
     /** Envoyer aussi vers Drive. */
     val send: Boolean,
-    /** Les fichiers des sauvegardes précédentes de cette carte ont déjà deux copies vérifiées. */
-    val olderSafe: Boolean,
     /** Fiche de la carte sur le SSD, une fois la sauvegarde terminée. */
     val cardId: String? = null,
     /** Bilan de la sauvegarde. Null tant qu'elle n'est pas finie. */
@@ -49,7 +47,7 @@ internal data class Operation(
 
     fun toJson(): String = JSONObject().apply {
         put("year", target.year).put("intervention", target.intervention).put("source", target.source)
-        put("startedAt", startedAt).put("fingerprint", fingerprint).put("send", send).put("olderSafe", olderSafe)
+        put("startedAt", startedAt).put("fingerprint", fingerprint).put("send", send)
         put("cardId", cardId).put("batchAtMs", batchAtMs).put("hashes", JSONArray(hashes))
         put("order", order.toText()).put("sendWhileCopying", sendWhileCopying)
         safety?.let {
@@ -63,7 +61,7 @@ internal data class Operation(
             val json = JSONObject(text)
             Operation(
                 BackupTarget(json.getString("year"), json.getString("intervention"), json.getString("source")),
-                json.getString("startedAt"), json.getString("fingerprint"), json.getBoolean("send"), json.getBoolean("olderSafe"),
+                json.getString("startedAt"), json.getString("fingerprint"), json.getBoolean("send"),
                 json.optString("cardId").ifEmpty { null },
                 if (json.has("complete")) {
                     CardSafety(

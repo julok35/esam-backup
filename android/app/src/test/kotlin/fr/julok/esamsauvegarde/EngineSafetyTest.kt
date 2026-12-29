@@ -259,7 +259,7 @@ class EngineSafetyTest {
         override fun log(event: String, data: Map<String, Any?>) = Unit
     }
 
-    private fun startJob(session: Session, send: Boolean = false, olderSafe: Boolean = false) {
+    private fun startJob(session: Session, send: Boolean = false) {
         val (card, ssd) = FakeDocuments.tree(CARD) to FakeDocuments.tree(SSD)
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         context.contentResolver.takePersistableUriPermission(card, read)
@@ -267,7 +267,7 @@ class EngineSafetyTest {
         CopyMemory(context).card = card
         CopyMemory(context).ssd = ssd
         val fingerprint = PreparedBackup.prepare(SdCard(context, card), SsdStore(context, ssd), 0).fingerprint.id
-        BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), fingerprint, send, olderSafe)
+        BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), fingerprint, send)
         BackupJob(context, session, CancelSignal()) { false }.run()
     }
 
@@ -402,7 +402,7 @@ class EngineSafetyTest {
         val hashes = hashesOf(cardId)
         BackupMemory(context).follow(proof(cardId, 7, *hashes))
         BackupMemory(context).operation = Operation(
-            target, isoInstant(0), cardId, send = true, olderSafe = false, cardId = cardId,
+            target, isoInstant(0), cardId, send = true, cardId = cardId,
             safety = CardSafety(complete = true, saved = 3, toSend = 3), batchAtMs = 7, hashes = hashes.toSet(),
         )
         assertEquals(1, (watch() as PluggedCard.Known).balance.copies)
@@ -457,7 +457,7 @@ class EngineSafetyTest {
         val memory = BackupMemory(context)
         memory.follow(proof(cardId, 7, *hashes))
         // Une autre sauvegarde a commencé : l'opération n'est plus celle de cette carte.
-        memory.operation = Operation(target, isoInstant(0), "carte-autre", send = true, olderSafe = false)
+        memory.operation = Operation(target, isoInstant(0), "carte-autre", send = true)
 
         // SSD débranché à la fin de l'envoi, puis file vidée : la preuve est gardée.
         FakeDocuments.unplugged += SSD
@@ -485,7 +485,7 @@ class EngineSafetyTest {
         val memory = BackupMemory(context)
         memory.follow(proof(cardId, 7, *hashes))
         memory.operation = Operation(
-            target, isoInstant(0), cardId, send = true, olderSafe = false, cardId = cardId,
+            target, isoInstant(0), cardId, send = true, cardId = cardId,
             safety = CardSafety(complete = true, saved = 3, toSend = 3), batchAtMs = 7, hashes = hashes.toSet(),
         )
         // Un fichier envoyé avec la carte, les deux autres passés dans le lot suivant, comme le fait la file.
@@ -513,7 +513,7 @@ class EngineSafetyTest {
         // Ce SSD connaît les fichiers, mais pas la carte : rien n'y prouve un envoi.
         for (name in listOf("cartes.json", "cartes.copie.json")) assertTrue(File(disk, "ESAM/_systeme/$name").delete())
         val session = Session { }
-        startJob(session, olderSafe = true)
+        startJob(session)
         assertEquals(session.text, RunOutcome.VERIFIED, session.outcome)
         assertEquals(3, BackupMemory(context).operation?.safety?.older)
     }
@@ -585,7 +585,7 @@ class EngineSafetyTest {
     fun `meme contenu envoye deux fois, ne vaut pas deux copies de tout`() {
         val (a, b) = "a".repeat(64) to "b".repeat(64)
         BackupMemory(context).operation = Operation(
-            target, isoInstant(0), "carte-1", send = true, olderSafe = false,
+            target, isoInstant(0), "carte-1", send = true,
             safety = CardSafety(complete = true, saved = 2, toSend = 2), batchAtMs = 5, hashes = setOf(a, b),
         )
         val queue = QueueSnapshot(
