@@ -35,14 +35,14 @@ import fr.julok.esamsauvegarde.core.presence.Signal
 import fr.julok.esamsauvegarde.core.presence.Tint
 import fr.julok.esamsauvegarde.core.presence.lamp
 import fr.julok.esamsauvegarde.ui.EsamColors
+import fr.julok.esamsauvegarde.ui.EsamPalette
 
-private val Tint.color: Color
-    get() = when (this) {
-        Tint.GREEN -> EsamColors.success
-        Tint.RED -> EsamColors.absent
-        Tint.ORANGE -> EsamColors.warning
-        Tint.GREY -> EsamColors.textSecondary
-    }
+private fun EsamPalette.of(tint: Tint): Color = when (tint) {
+    Tint.GREEN -> success
+    Tint.RED -> absent
+    Tint.ORANGE -> warning
+    Tint.GREY -> textSecondary
+}
 
 /** Doublé d'un signe : la couleur seule ne suffit pas à tout le monde, ni en plein soleil. */
 private val Signal.sign: Sign
@@ -78,22 +78,26 @@ internal fun blinkPhase(moving: Boolean): State<Float> =
     }
 
 @Composable
-private fun Light(signal: Signal, phase: State<Float>) = Spacer(
-    Modifier.size(24.dp).drawBehind {
-        val lamp = lamp(signal, phase.value)
-        // Le contour reste : un voyant qui clignote ne disparaît jamais tout à fait.
-        val line = 2.dp.toPx()
-        drawCircle(lamp.tint.color, radius = (size.minDimension - line) / 2, style = Stroke(line))
-        // Un support non lu ne donne aucun résultat : voyant creux, plus discret que les autres.
-        if (signal == Signal.UNKNOWN) {
-            signal.sign.draw(this, lamp.tint.color)
-        } else {
-            drawCircle(lamp.tint.color.copy(alpha = lamp.strength))
-            // Fond éteint : un signe noir ne s'y verrait pas.
-            signal.sign.draw(this, if (lamp.strength < 0.5f) lamp.tint.color else Color.Black)
-        }
-    },
-)
+private fun Light(signal: Signal, phase: State<Float>) {
+    val palette = EsamColors
+    Spacer(
+        Modifier.size(24.dp).drawBehind {
+            val lamp = lamp(signal, phase.value)
+            val color = palette.of(lamp.tint)
+            // Le contour reste : un voyant qui clignote ne disparaît jamais tout à fait.
+            val line = 2.dp.toPx()
+            drawCircle(color, radius = (size.minDimension - line) / 2, style = Stroke(line))
+            // Un support non lu ne donne aucun résultat : voyant creux, plus discret que les autres.
+            if (signal == Signal.UNKNOWN) {
+                signal.sign.draw(this, color)
+            } else {
+                drawCircle(color.copy(alpha = lamp.strength))
+                // Fond éteint : le signe prend la couleur du contour, sinon il ne s'y verrait pas.
+                signal.sign.draw(this, if (lamp.strength < 0.5f) color else palette.onLamp)
+            }
+        },
+    )
+}
 
 @Composable
 internal fun PresenceLights(presences: Map<Place, Presence>, phase: State<Float>, modifier: Modifier = Modifier) =

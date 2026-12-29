@@ -4,8 +4,6 @@ package fr.julok.esamsauvegarde.backup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,6 +25,7 @@ import fr.julok.esamsauvegarde.core.naming.nameKey
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.ChoiceChip
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.Field
@@ -39,9 +37,11 @@ import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.SectionTitle
+import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
+import fr.julok.esamsauvegarde.ui.number
 
 @Composable
 internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
@@ -61,9 +61,9 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
         prepared.known?.label?.let { "Carte reconnue : $it" } ?: "Carte analysée",
         onBack = { BackupModel.leave() },
         action = {
-            Text(
-                unbreakable(folder?.let { "Dossier : $it" } ?: "Sans animal ni commune, le dossier sera nommé « à renommer »."),
-                color = if (folder == null) EsamColors.warning else EsamColors.text,
+            if (folder == null) StatusLine("Sans animal ni commune, le dossier sera nommé « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+            else Text(
+                unbreakable("Dossier : $folder"), color = EsamColors.text,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             MainAction(if (send) "Sauvegarder et envoyer" else "Sauvegarder", free && prepared.hasRoom, ui.busy) {
@@ -130,11 +130,11 @@ private fun Summary(prepared: PreparedBackup) {
         Notice("Rien de nouveau : les ${files(prepared.scan.files.size)} sont déjà sur le SSD. Pour cette carte : $copies.", Tone.SUCCESS)
     } else {
         Panel {
-            Text("${files(toCopy.count)} à copier, ${formatBytes(toCopy.bytes)}", style = MaterialTheme.typography.headlineSmall)
+            Text("${files(toCopy.count)} à copier, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
             // Rien de déjà copié : le total de la carte est le nombre du dessus.
             if (summary.skipQuick.count > 0) Detail(
                 "Sur la carte : ${files(prepared.scan.files.size)}, ${formatBytes(prepared.scan.bytes)}. " +
-                    "Déjà sur le SSD : ${summary.skipQuick.count}.",
+                    "Déjà sur le SSD : ${number(summary.skipQuick.count)}.",
             )
         }
     }
@@ -151,12 +151,9 @@ private fun Summary(prepared: PreparedBackup) {
 @Composable
 private fun RecentSources(recent: List<String>, current: String, onChoose: (String) -> Unit) {
     if (recent.isEmpty()) return
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         recent.forEach { name ->
-            FilterChip(
-                selected = nameKey(name) == nameKey(current.trim()), onClick = { onChoose(name) },
-                label = { Text(name, style = MaterialTheme.typography.bodyMedium) }, modifier = Modifier.heightIn(min = 48.dp),
-            )
+            ChoiceChip(name, nameKey(name) == nameKey(current.trim())) { onChoose(name) }
         }
     }
 }

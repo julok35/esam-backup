@@ -29,7 +29,6 @@ import fr.julok.esamsauvegarde.drive.GoogleAuth
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendJobService
 import fr.julok.esamsauvegarde.send.SendModel
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +45,7 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 internal data class SeenRow(val file: SeenFile, val presences: Map<Place, Presence>)
 

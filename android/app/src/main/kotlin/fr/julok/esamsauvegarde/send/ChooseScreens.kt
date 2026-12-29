@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +45,7 @@ import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
+import fr.julok.esamsauvegarde.ui.number
 
 @Composable
 internal fun BrowseScreen(ui: SendUi) {
@@ -55,12 +55,13 @@ internal fun BrowseScreen(ui: SendUi) {
     ScreenFrame(
         ui.path.lastOrNull()?.name ?: ssd,
         onBack = { SendModel.back(context) },
+        name = true,
         action = {
             MainAction(
                 when (ui.chosen.size) {
                     0 -> "Cochez ce qu'il faut envoyer"
                     1 -> "Continuer avec 1 élément"
-                    else -> "Continuer avec ${ui.chosen.size} éléments"
+                    else -> "Continuer avec ${number(ui.chosen.size)} éléments"
                 },
                 free && ui.chosen.isNotEmpty(), ui.busy,
             ) { SendModel.review(context) }
@@ -123,7 +124,7 @@ internal fun ReviewScreen(ui: SendUi) {
     ) {
         ListBody {
             ui.error?.let { item { Notice(it) } }
-            item { Body(plan.title) }
+            item { Text(plan.title, color = EsamColors.text, style = MaterialTheme.typography.titleLarge) }
             item { Text("${files(final.files.size)}, ${formatBytes(final.bytes)}", style = MaterialTheme.typography.headlineMedium) }
             if (plan.incomplete.isNotEmpty()) {
                 item {
@@ -149,7 +150,7 @@ internal fun ReviewScreen(ui: SendUi) {
                 }
             }
             item(key = "liste") {
-                FoldLine(if (plan.files.size > 1) "Voir les ${plan.files.size} fichiers" else "Voir le fichier", showFiles) { showFiles = !showFiles }
+                FoldLine(if (plan.files.size > 1) "Voir les ${files(plan.files.size)}" else "Voir le fichier", showFiles) { showFiles = !showFiles }
             }
             if (showFiles) {
                 item(key = "tout") {

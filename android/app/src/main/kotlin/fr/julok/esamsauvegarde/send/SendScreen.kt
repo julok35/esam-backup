@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -56,6 +58,7 @@ import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.ListBody
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.Percent
 import fr.julok.esamsauvegarde.ui.ProgressBar
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.RunDetails
@@ -63,8 +66,10 @@ import fr.julok.esamsauvegarde.ui.RunProgress
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.SecondaryAction
+import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
+import fr.julok.esamsauvegarde.ui.number
 import fr.julok.esamsauvegarde.ui.tabular
 
 @Composable
@@ -157,7 +162,7 @@ private fun ColumnScope.QueueActions(queue: QueueSnapshot, coming: Coming?, runn
             SecondaryAction("Ajouter", free, Modifier.weight(1f), add)
         }
         failures > 0 -> {
-            MainAction(if (failures > 1) "Relancer les $failures échecs" else "Relancer l'échec", free) { SendModel.retry(context) }
+            MainAction(if (failures > 1) "Relancer les ${number(failures)} échecs" else "Relancer l'échec", free) { SendModel.retry(context) }
             QuietAction("Envoyer autre chose", free, Modifier.fillMaxWidth(), add)
         }
         else -> MainAction("Choisir quoi envoyer", free, onClick = add)
@@ -187,7 +192,7 @@ private fun QueueList(
         if (failed.isNotEmpty()) {
             item(key = "echecs") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("En échec : ${failed.size}", Modifier.weight(1f), color = EsamColors.failure, style = MaterialTheme.typography.titleMedium)
+                    StatusLine("En échec : ${number(failed.size)}", Tone.FAILURE, Modifier.weight(1f), MaterialTheme.typography.titleMedium)
                     // Le grand bouton du bas s'en charge quand plus rien n'est en cours.
                     if (queue.hasWork) QuietAction("Tout relancer", free) { SendModel.retry(context) }
                 }
@@ -195,15 +200,15 @@ private fun QueueList(
             lines(failed, live, free)
         }
         if (busy.isNotEmpty()) {
-            item(key = "en-cours") { Text("En cours : ${busy.size}", style = MaterialTheme.typography.titleMedium) }
+            item(key = "en-cours") { Text("En cours : ${number(busy.size)}", style = MaterialTheme.typography.titleMedium) }
             lines(busy, live, free)
         }
         if (pending.isNotEmpty()) {
-            item(key = "attente") { FoldLine("En attente : ${pending.size}", showPending) { showPending = !showPending } }
+            item(key = "attente") { FoldLine("En attente : ${number(pending.size)}", showPending) { showPending = !showPending } }
             if (showPending) lines(pending, live, free)
         }
         if (arrived.isNotEmpty()) {
-            item(key = "arrives") { FoldLine("Arrivés dans Drive : ${arrived.size}", showArrived) { showArrived = !showArrived } }
+            item(key = "arrives") { FoldLine("Arrivés dans Drive : ${number(arrived.size)}", showArrived) { showArrived = !showArrived } }
             if (showArrived) lines(arrived, live, free)
         }
         if (queue.items.isNotEmpty()) item(key = "vider") { ClearQueue(queue.hasWork, coming != null, free) }
@@ -243,7 +248,7 @@ private fun QueueSummary(queue: QueueSnapshot, coming: Coming?, live: Map<Long, 
                     QuietAction("Relancer maintenant", free) { SendModel.resume(context) }
                 }
             }
-            if (active) Text("${percent ?: 0} %", style = MaterialTheme.typography.displayLarge)
+            if (active) Percent(percent ?: 0)
             if (active) ProgressBar(percent ?: 0)
             Text(totals.detail, style = MaterialTheme.typography.titleMedium.tabular())
         }
@@ -264,6 +269,11 @@ private fun QueueSummary(queue: QueueSnapshot, coming: Coming?, live: Map<Long, 
 private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean) {
     val context = LocalContext.current
     val percent = progress?.let { percentDone(it.bytesDone, item.size) ?: 0 }
+    // Police agrandie : à côté du nom, le bouton ne lui laisserait que quelques lettres.
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val retry: @Composable () -> Unit = {
+        if (item.status == ItemStatus.FAILED) QuietAction("Relancer", free) { SendModel.retry(context, item.id) }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Le début et la fin distinguent deux vidéos DJI : date, puis numéro et caméra.
@@ -271,16 +281,18 @@ private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean) {
             val (state, color) = stateOf(item, progress, percent)
             Detail(listOfNotNull(formatBytes(item.size), state).joinToString(", "), color)
             Text(
-                item.location, color = EsamColors.textSecondary, style = MaterialTheme.typography.labelMedium,
+                item.location, color = EsamColors.textSecondary, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.StartEllipsis,
             )
             if (percent != null) ProgressBar(percent)
+            if (stacked) retry()
         }
-        if (item.status == ItemStatus.FAILED) QuietAction("Relancer", free) { SendModel.retry(context, item.id) }
+        if (!stacked) retry()
         if (!item.status.isArrived) LineMenu(item, free)
     }
 }
 
+@Composable
 private fun stateOf(item: QueueItem, progress: FileProgress?, percent: Int?) = when {
     progress != null -> when (progress.stage) {
         FileProgress.Stage.PREPARING -> "lecture $percent %"
@@ -299,7 +311,7 @@ private fun LineMenu(item: QueueItem, free: Boolean) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }) { Ico(R.drawable.ic_more, "Autres actions pour ${item.name}", EsamColors.textSecondary) }
+        IconButton({ open = true }, Modifier.size(56.dp)) { Ico(R.drawable.ic_more, "Autres actions pour ${item.name}", EsamColors.textSecondary) }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem(
                 text = { Body("Retirer de la file") }, enabled = free,

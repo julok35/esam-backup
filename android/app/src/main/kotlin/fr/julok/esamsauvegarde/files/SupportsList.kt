@@ -32,6 +32,7 @@ import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.PanelShape
+import fr.julok.esamsauvegarde.ui.panel
 
 /** Nom de chaque support choisi. Absent : pas encore choisi. */
 @Composable
@@ -56,13 +57,13 @@ private fun notChosen(place: Place): String = when (place) {
 @Composable
 internal fun SupportsChoice(selected: Place, note: (Place) -> String?, onSelect: (Place) -> Unit) {
     val names = supportNames()
-    Column(Modifier.selectableGroup().clip(PanelShape).background(EsamColors.surface)) {
+    Column(Modifier.selectableGroup().clip(PanelShape).panel()) {
         for (place in Place.entries) {
             val chosen = place == selected
             if (place.ordinal > 0) HorizontalDivider(color = EsamColors.grid)
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                    .background(if (chosen) EsamColors.accentContainer else Color.Transparent)
+                    .background(if (chosen) EsamColors.selected else Color.Transparent)
                     .selectable(chosen, role = Role.RadioButton) { onSelect(place) }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

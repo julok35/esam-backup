@@ -32,7 +32,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.metrics.Sample
 import fr.julok.esamsauvegarde.core.metrics.formatDecimal
@@ -44,7 +43,8 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
-private val LABEL = TextStyle(color = EsamColors.textSecondary, fontSize = 11.sp)
+/** Couleurs et texte du thème : le dessin, hors de Compose, ne peut pas les demander lui-même. */
+private class Look(val colors: EsamPalette, val label: TextStyle)
 
 /**
  * Vitesse dans le temps, avec dessous l'état thermique et, pour un envoi, le réseau : on voit d'un
@@ -58,11 +58,12 @@ fun SpeedChart(samples: List<Sample>, showNetwork: Boolean, modifier: Modifier =
     }
     val measurer = rememberTextMeasurer()
     val summary = remember(samples) { describe(samples) }
+    val look = Look(EsamColors, MaterialTheme.typography.labelSmall.copy(color = EsamColors.textSecondary))
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Vitesse (Mo/s) dans le temps", color = EsamColors.textSecondary, style = MaterialTheme.typography.labelMedium)
         Canvas(
             Modifier.fillMaxWidth().height(if (showNetwork) 210.dp else 185.dp).semantics { contentDescription = summary },
-        ) { drawChart(samples, showNetwork, measurer) }
+        ) { drawChart(samples, showNetwork, measurer, look) }
         Legend(samples)
     }
 }
@@ -74,13 +75,13 @@ private fun describe(samples: List<Sample>): String {
         "État thermique le plus élevé : ${thermalLabel(hottest)}."
 }
 
-private fun DrawScope.drawChart(samples: List<Sample>, showNetwork: Boolean, measurer: TextMeasurer) {
-    val labelHeight = measurer.measure("0", LABEL).size.height.toFloat()
+private fun DrawScope.drawChart(samples: List<Sample>, showNetwork: Boolean, measurer: TextMeasurer, look: Look) {
+    val labelHeight = measurer.measure("0", look.label).size.height.toFloat()
     val bandHeight = labelHeight + 2.dp.toPx()
     val bandGap = 4.dp.toPx()
     val step = niceStep(samples.maxOf { it.bytesPerSecond } / 1_000_000)
     val top = step * 3
-    val left = measurer.measure(formatDecimal(top, 1), LABEL).size.width + 6.dp.toPx()
+    val left = measurer.measure(formatDecimal(top, 1), look.label).size.width + 6.dp.toPx()
     val bands = if (showNetwork) 2 else 1
     val plot = Size(size.width - left, size.height - labelHeight * 1.5f - bands * (bandHeight + bandGap) - labelHeight / 2)
     if (plot.width <= 0 || plot.height <= 0) return
@@ -94,38 +95,38 @@ private fun DrawScope.drawChart(samples: List<Sample>, showNetwork: Boolean, mea
     for (i in 0..3) {
         val value = step * i
         val lineY = y(value * 1_000_000)
-        drawLine(if (i == 0) EsamColors.outline else EsamColors.grid, Offset(left, lineY), Offset(size.width, lineY))
-        val text = measurer.measure(formatDecimal(value, 1), LABEL)
+        drawLine(if (i == 0) look.colors.outline else look.colors.grid, Offset(left, lineY), Offset(size.width, lineY))
+        val text = measurer.measure(formatDecimal(value, 1), look.label)
         drawText(text, topLeft = Offset(left - 6.dp.toPx() - text.size.width, lineY - text.size.height / 2f))
     }
 
-    drawSpeed(samples, ::x, ::y, origin.y, bottom)
+    drawSpeed(samples, ::x, ::y, origin.y, bottom, look.colors)
 
     var bandTop = bottom + bandGap
-    drawBand(samples, ::x, bandTop, bandHeight, measurer, { thermalLabel(it.device.thermalStatus) }) {
+    drawBand(samples, ::x, bandTop, bandHeight, measurer, look, { thermalLabel(it.device.thermalStatus) }) {
         thermalColor(it.device.thermalStatus)
     }
     if (showNetwork) {
         bandTop += bandHeight + bandGap
-        drawBand(samples, ::x, bandTop, bandHeight, measurer, { it.device.network ?: "Aucun réseau" }) {
+        drawBand(samples, ::x, bandTop, bandHeight, measurer, look, { it.device.network ?: "Aucun réseau" }) {
             when (it.device.network) {
                 "Wi-Fi" -> Color(0xFF0F4A96)
-                null -> EsamColors.surface
+                null -> Color(0xFF6B6B6B)
                 else -> Color(0xFF4B4B4B)
             }
         }
     }
 
     val axisTop = bandTop + bandHeight + 2.dp.toPx()
-    drawText(measurer.measure("0", LABEL), topLeft = Offset(left, axisTop))
-    val middle = measurer.measure(formatDuration(span / 2), LABEL)
+    drawText(measurer.measure("0", look.label), topLeft = Offset(left, axisTop))
+    val middle = measurer.measure(formatDuration(span / 2), look.label)
     drawText(middle, topLeft = Offset(left + (plot.width - middle.size.width) / 2, axisTop))
-    val end = measurer.measure(formatDuration(span), LABEL)
+    val end = measurer.measure(formatDuration(span), look.label)
     drawText(end, topLeft = Offset(size.width - end.size.width, axisTop))
 }
 
 /** Chaque mesure est un palier sur la durée qu'elle couvre ; une attente est une zone grise à zéro. */
-private fun DrawScope.drawSpeed(samples: List<Sample>, x: (Long) -> Float, y: (Double) -> Float, top: Float, bottom: Float) {
+private fun DrawScope.drawSpeed(samples: List<Sample>, x: (Long) -> Float, y: (Double) -> Float, top: Float, bottom: Float, colors: EsamPalette) {
     val paths = LinkedHashMap<Phase, Path>()
     val minimum = 2.dp.toPx()
     var start = 0L
@@ -136,8 +137,8 @@ private fun DrawScope.drawSpeed(samples: List<Sample>, x: (Long) -> Float, y: (D
         if (sample.phase == Phase.WAITING) {
             // Au moins 2 dp de large : une coupure d'une seconde se voit encore après des heures.
             val width = maxOf(to - from, minimum)
-            drawRect(Phase.WAITING.color.copy(alpha = 0.22f), Offset(from, top), Size(width, bottom - top))
-            drawLine(Phase.WAITING.color, Offset(from, bottom), Offset(from + width, bottom), 3.dp.toPx())
+            drawRect(colors.waiting.copy(alpha = 0.22f), Offset(from, top), Size(width, bottom - top))
+            drawLine(colors.waiting, Offset(from, bottom), Offset(from + width, bottom), 3.dp.toPx())
         } else {
             val path = paths.getOrPut(sample.phase) { Path() }
             val level = y(sample.bytesPerSecond)
@@ -148,7 +149,7 @@ private fun DrawScope.drawSpeed(samples: List<Sample>, x: (Long) -> Float, y: (D
         previous = sample.phase
     }
     for ((phase, path) in paths) {
-        drawPath(path, phase.color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, colors.of(phase), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -159,6 +160,7 @@ private fun DrawScope.drawBand(
     top: Float,
     height: Float,
     measurer: TextMeasurer,
+    look: Look,
     label: (Sample) -> String,
     color: (Sample) -> Color,
 ) {
@@ -172,7 +174,7 @@ private fun DrawScope.drawBand(
         val width = x(end) - x(start)
         drawRect(fill, Offset(x(start), top), Size(width, height))
         val onLight = fill.red > 0.85f
-        val text = measurer.measure(name, LABEL.copy(color = if (onLight) Color.Black else EsamColors.text))
+        val text = measurer.measure(name, look.label.copy(color = if (onLight) Color.Black else Color.White))
         if (text.size.width + 8.dp.toPx() <= width) {
             drawText(text, topLeft = Offset(x(start) + 4.dp.toPx(), top + (height - text.size.height) / 2))
         }
@@ -193,7 +195,7 @@ private fun Legend(samples: List<Sample>) {
     val phases = Phase.entries.filter { phase -> samples.any { it.phase == phase } }
     val hottest = samples.mapNotNull { it.device.thermalStatus }.maxOrNull()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (phase in phases) LegendItem(phase.color, phaseLabel(phase))
+        for (phase in phases) LegendItem(EsamColors.of(phase), phaseLabel(phase))
         LegendItem(thermalColor(hottest), "Chauffe la plus forte : ${thermalLabel(hottest)}")
     }
 }

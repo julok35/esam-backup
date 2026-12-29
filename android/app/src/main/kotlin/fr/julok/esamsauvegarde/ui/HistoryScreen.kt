@@ -6,7 +6,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,10 +25,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.formatRate
 import fr.julok.esamsauvegarde.run.JournalEntry
@@ -41,12 +42,12 @@ import fr.julok.esamsauvegarde.run.label
 import fr.julok.esamsauvegarde.run.mainPhase
 import fr.julok.esamsauvegarde.run.outcomeGap
 import fr.julok.esamsauvegarde.run.outcomeLabel
-import java.io.IOException
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun HistoryScreen(runs: Runs) {
@@ -103,23 +104,24 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
     val tone = if (running) Tone.INFO else outcome.tone
     val stats = kind?.let { summary.phases.find { stats -> stats.phase == it.mainPhase } }
     Column(
-        Modifier.fillMaxWidth().clip(PanelShape).background(EsamColors.surface)
+        Modifier.fillMaxWidth().clip(PanelShape).panel()
             .clickable(role = Role.Button, onClickLabel = if (open) "Cacher le détail" else "Voir le détail", onClick = onToggle).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Ico(tone.icon, tint = tone.color)
+            Ico(tone.icon, tint = EsamColors.of(tone))
             Column(Modifier.weight(1f)) {
                 Text(kind?.label ?: "Travail", style = MaterialTheme.typography.titleMedium)
-                Text(if (running) "En cours" else outcomeLabel(outcome), color = tone.color, style = MaterialTheme.typography.bodyLarge)
+                Text(if (running) "En cours" else outcomeLabel(outcome), color = EsamColors.of(tone), style = MaterialTheme.typography.bodyLarge)
                 Detail(listOfNotNull(displayDate(summary.startedAt), stats?.let { formatBytes(it.bytes) }).joinToString(", "))
             }
+            Ico(R.drawable.ic_expand_more, tint = EsamColors.textSecondary, modifier = Modifier.rotate(if (open) 180f else 0f))
         }
         if (open) {
             if (summary.title.isNotBlank()) Detail(summary.title)
             if (!running) {
                 outcomeGap(outcome)?.let { Body(it) }
-                summary.message.lines().filter { it.isNotBlank() }.forEach { Body(it) }
+                MessageLines(summary.message.lines())
             }
             if (stats != null) Detail("Vitesse moyenne : ${formatRate(stats.averageSpeed)}, maximum : ${formatRate(stats.maxSpeed)}")
             SecondaryAction("Partager le journal", onClick = onShare)

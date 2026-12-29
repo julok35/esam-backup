@@ -7,15 +7,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
@@ -23,12 +26,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,9 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
@@ -102,25 +106,30 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
 
     EsamTheme {
         Surface(Modifier.fillMaxSize(), color = EsamColors.background) {
-            BoxWithConstraints(
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
-            ) {
-                CompositionLocalProvider(LocalOpenSettings provides { go(Place.SETTINGS) }) {
-                    if (maxWidth >= RAIL_WIDTH) {
-                        Row(Modifier.navigationBarsPadding().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
-                            Rail(place, go)
-                            Column(Modifier.weight(1f)) {
-                                Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
-                                reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
+            Column {
+                // Le bandeau se prolonge derrière la barre d'état du téléphone, dont les signes sont toujours noirs.
+                Spacer(Modifier.fillMaxWidth().background(EsamBrand.glacier).windowInsetsTopHeight(WindowInsets.safeDrawing))
+                BoxWithConstraints(
+                    Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                ) {
+                    CompositionLocalProvider(LocalOpenSettings provides { go(Place.SETTINGS) }) {
+                        if (maxWidth >= RAIL_WIDTH) {
+                            Row(Modifier.navigationBarsPadding().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
+                                Rail(place, go)
+                                Column(Modifier.weight(1f)) {
+                                    Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
+                                    reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
+                                }
                             }
-                        }
-                    } else {
-                        Column(Modifier.imePadding()) {
-                            Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
-                            // Pendant une saisie, toute la hauteur va au formulaire et à son bouton.
-                            if (!WindowInsets.isImeVisible) {
-                                reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
-                                Bar(place, go)
+                        } else {
+                            Column(Modifier.imePadding()) {
+                                Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
+                                // Pendant une saisie, toute la hauteur va au formulaire et à son bouton.
+                                if (!WindowInsets.isImeVisible) {
+                                    reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
+                                    Bar(place, go)
+                                }
                             }
                         }
                     }
@@ -142,33 +151,40 @@ private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: 
 
 /** Agrandi moins que le reste : au-delà, « Historique » se couperait en deux dans un quart d'écran. */
 @Composable
-private fun TabLabel(text: String) {
-    val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(LARGEST_TAB_FONT))) {
-        Text(text, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-    }
+private fun TabLabel(text: String) = LimitedFont(LARGEST_TAB_FONT) {
+    Text(text, maxLines = 1, style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable
 private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColor = EsamColors.surface) {
+    val colors = NavigationBarItemDefaults.colors(
+        selectedIconColor = EsamBrand.black, indicatorColor = EsamBrand.glacier, selectedTextColor = EsamColors.text,
+        unselectedIconColor = EsamColors.textSecondary, unselectedTextColor = EsamColors.textSecondary,
+    )
     Place.entries.filter { it.isTab }.forEach { item ->
         NavigationBarItem(
             selected = item == place,
             onClick = { go(item) },
             icon = { Icon(painterResource(item.icon), contentDescription = null) },
             label = { TabLabel(item.label) },
+            colors = colors,
         )
     }
 }
 
 @Composable
 private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerColor = EsamColors.surface, windowInsets = WindowInsets(0)) {
+    val colors = NavigationRailItemDefaults.colors(
+        selectedIconColor = EsamBrand.black, indicatorColor = EsamBrand.glacier, selectedTextColor = EsamColors.text,
+        unselectedIconColor = EsamColors.textSecondary, unselectedTextColor = EsamColors.textSecondary,
+    )
     Place.entries.filter { it.isTab }.forEach { item ->
         NavigationRailItem(
             selected = item == place,
             onClick = { go(item) },
             icon = { Icon(painterResource(item.icon), contentDescription = null) },
             label = { TabLabel(item.label) },
+            colors = colors,
         )
     }
 }
@@ -204,4 +220,4 @@ private fun AskNotificationsOnce() {
 
 /** Largeur d'un téléphone couché : les onglets passent sur le côté. */
 private val RAIL_WIDTH = 600.dp
-private const val LARGEST_TAB_FONT = 1.2f
+private const val LARGEST_TAB_FONT = 1.15f

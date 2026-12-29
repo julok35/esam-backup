@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seulement ce qu'Android dessine sans l'appli : icône et fond au démarrage. Le reste est dans ui/Theme.kt. -->
+<resources>
+    <!-- Bleu du logo ESAM, pour que le disque se fonde dans l'icône. -->
+    <color name="logo_blue">#ACC7ED</color>
+    <color name="window_background">#F5F7FA</color>
+</resources>
