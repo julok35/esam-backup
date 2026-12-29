@@ -24,6 +24,7 @@ internal class ActiveRun private constructor(
     private val journal: JournalWriter,
     private val probe: DeviceProbe,
     private val wakeLock: PowerManager.WakeLock?,
+    private val battery: BatteryAlerts,
     private val update: (String, (RunState) -> RunState) -> Unit,
     private val release: () -> Unit,
 ) : RunSession {
@@ -100,6 +101,7 @@ internal class ActiveRun private constructor(
     private fun measure() {
         val sample = tracker.tick(probe.state()) ?: return
         history.add(sample)
+        battery.check(sample.device)
         val progress = tracker.progress()
         if (progress.phase != lastPhase) {
             lastPhase = progress.phase
@@ -151,9 +153,10 @@ internal class ActiveRun private constructor(
             val wakeLock = context.getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "esam:essai")
                 ?.apply { setReferenceCounted(false) }
+            val probe = DeviceProbe(context)
             val run = ActiveRun(
                 runId, tracker, history, JournalWriter(store.file(runId), tracker::elapsedMs),
-                DeviceProbe(context), wakeLock, update, release,
+                probe, wakeLock, BatteryAlerts(context, fresh = RunHub.runs.value.active.isEmpty()), update, release,
             )
             publish(RunState(runId, kind, title, samples = history.toList(), phases = resumed?.phases.orEmpty()))
             run.journal.log(
@@ -166,6 +169,7 @@ internal class ActiveRun private constructor(
                     "phone" to "${Build.MANUFACTURER} ${Build.MODEL}",
                     "android" to Build.VERSION.RELEASE,
                     "sdk" to Build.VERSION.SDK_INT,
+                    "usb" to probe.hardware(),
                 ),
             )
             run.begin()

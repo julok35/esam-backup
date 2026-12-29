@@ -44,6 +44,7 @@ import fr.julok.esamsauvegarde.core.queue.QueueTotals
 import fr.julok.esamsauvegarde.drive.DriveEssay
 import fr.julok.esamsauvegarde.drive.DriveFeedback
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.drive.YearReminder
 import fr.julok.esamsauvegarde.drive.rememberDriveConnect
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
@@ -54,6 +55,7 @@ import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldLine
 import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.ListBody
+import fr.julok.esamsauvegarde.ui.LocalOpenDesk
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.ProgressBar
@@ -126,13 +128,17 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
                     },
                 )
                 if (connected && supports.hasSsd) {
+                    YearReminder()
                     Detail("Choisissez une intervention sur le SSD, ou lancez « Sauvegarder et envoyer » dans l'onglet Carte : l'envoi suivra la copie.")
                 }
+                if (connected) SecondaryAction("Ranger dans Drive", onClick = LocalOpenDesk.current)
             }
         } else {
             QueueList(ui, queue, coming, live, running, free) {
                 if (!connected) DriveFeedback()
                 SupportQuestion(free, pickSsd)
+                YearReminder()
+                if (connected) SecondaryAction("Ranger dans Drive", onClick = LocalOpenDesk.current)
             }
         }
     }

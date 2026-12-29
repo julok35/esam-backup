@@ -117,6 +117,16 @@ object RunHub {
         if (lane in busy || (busy.isNotEmpty() && !alongside)) false else busy.add(lane)
     }
 
+    /** Exécute [action] sans qu'aucun travail puisse commencer entre-temps. Null si l'un d'eux est en cours. */
+    internal fun <T : Any> whileIdle(action: () -> T): T? {
+        synchronized(busy) { if (busy.isNotEmpty()) return null else busy.addAll(Lane.entries) }
+        try {
+            return action()
+        } finally {
+            synchronized(busy) { busy.clear() }
+        }
+    }
+
     private fun release(lane: Lane) {
         synchronized(busy) { busy.remove(lane) }
     }

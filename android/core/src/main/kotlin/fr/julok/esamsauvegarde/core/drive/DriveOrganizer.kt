@@ -22,6 +22,7 @@ class SentFile internal constructor(
     val name: String,
     /** En minuscules. Null tant que Drive ne l'a pas calculée. */
     val sha256: String?,
+    internal val driveId: String?,
     internal val parents: List<String>,
     internal val refusal: String?,
     internal val trashed: Boolean,
@@ -31,6 +32,11 @@ class SentFile internal constructor(
 ) {
     // Ni nom ni identifiant de Drive dans un journal.
     override fun toString() = "SentFile"
+}
+
+/** Élément montré dans l'écran de rangement. [sent] : envoyé par l'appli, donc modifiable par elle. */
+class DriveEntry(val id: String, val name: String, val isFolder: Boolean, val size: Long?, val sent: Boolean) {
+    override fun toString() = "DriveEntry(dossier=$isFolder)"
 }
 
 /** Résultat d'un rangement portant sur plusieurs fichiers. [problems] : phrases affichées telles quelles. */
@@ -46,8 +52,47 @@ class DriveOrganizer(
     private val baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
     private val http: () -> OkHttpClient,
 ) {
-    /** Vrai pour chaque fichier de [ids] envoyé par l'appli, donc rangeable. */
-    fun sentAmong(ids: Collection<String>): Set<String> = ids.filterTo(LinkedHashSet()) { read(it).refusal == null }
+    /** Dossiers puis fichiers de [folder] visibles par l'appli, les interventions récentes d'abord. */
+    fun browse(folderId: String, driveId: String?): List<DriveEntry> {
+        require(ITEM_ID.matches(folderId)) { "Identifiant incorrect" }
+        return list("'$folderId' in parents and trashed = false", driveId)
+    }
+
+    /** Éléments visibles par l'appli dont le nom contient les mots de [text]. [driveId] : Drive partagé où chercher. */
+    fun search(text: String, driveId: String?): List<DriveEntry> {
+        val words = text.trim().replace("\\", "\\\\").replace("'", "\\'")
+        return if (words.isEmpty()) emptyList() else list("name contains '$words' and trashed = false", driveId)
+    }
+
+    private fun list(query: String, driveId: String?): List<DriveEntry> {
+        val found = mutableListOf<DriveEntry>()
+        var page: String? = null
+        do {
+            val answer = call(null, {
+                addQueryParameter("q", query)
+                addQueryParameter("corpora", if (driveId == null) "user" else "drive")
+                if (driveId != null) addQueryParameter("driveId", driveId)
+                addQueryParameter("includeItemsFromAllDrives", "true")
+                addQueryParameter("pageSize", "1000")
+                addQueryParameter("fields", "nextPageToken,files(id,name,mimeType,size,appProperties)")
+                page?.let { addQueryParameter("pageToken", it) }
+            }) { get() }
+            (answer["files"] as? JsonArray).orEmpty().mapNotNullTo(found) { (it as? JsonObject)?.let(::entry) }
+            page = answer.text("nextPageToken")
+        } while (page != null)
+        val (folders, files) = found.partition { it.isFolder }
+        return folders.sortedByDescending { nameKey(it.name) } + files.sortedBy { nameKey(it.name) }
+    }
+
+    private fun entry(json: JsonObject): DriveEntry? {
+        val folder = json.text("mimeType") == DriveClient.FOLDER_TYPE
+        return DriveEntry(
+            json.text("id") ?: return null, json.text("name").orEmpty(), folder, json.text("size")?.toLongOrNull(),
+            sent = !folder && json.isSent(),
+        )
+    }
+
+    private fun JsonObject.isSent() = (get("appProperties") as? JsonObject)?.text(DriveClient.ATTEMPT_KEY) != null
 
     /** Retourne le nom réellement donné. L'extension d'origine est gardée : sans elle, la vidéo ne s'ouvrirait plus. */
     fun rename(id: String, input: String): String {
@@ -71,6 +116,7 @@ class DriveOrganizer(
         val taken = client.listChildren(folder).associateTo(HashMap()) { nameKey(it.name) to it.id }
         return each(ids) { file ->
             if (file.parents == listOf(folder.id)) return@each
+            if (file.driveId != folder.driveId) throw refused("« ${folder.name} » est dans un autre Drive. Déplacez-le avec Google Drive.")
             if (!file.canMove) throw refused("votre compte n'a pas le droit de le déplacer. $MANAGER_NEEDED")
             if (nameKey(file.name) in taken) throw refused("un élément du même nom est déjà dans « ${folder.name} ».")
             patch(file.id, JsonObject(emptyMap())) {
@@ -133,16 +179,16 @@ class DriveOrganizer(
     private fun read(id: String): SentFile {
         val json = call(id, { addQueryParameter("fields", FIELDS) }) { get() }
         fun allowed(key: String) = ((json["capabilities"] as? JsonObject)?.get(key) as? JsonPrimitive)?.booleanOrNull
-        val sent = (json["appProperties"] as? JsonObject)?.text(DriveClient.ATTEMPT_KEY) != null
         val shared = json.text("driveId") != null
         return SentFile(
             id = json.text("id") ?: throw unreadable(),
             name = json.text("name").orEmpty(),
             sha256 = json.text("sha256Checksum")?.lowercase(),
+            driveId = json.text("driveId"),
             parents = (json["parents"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
             refusal = when {
                 json.text("mimeType") == DriveClient.FOLDER_TYPE -> "c'est un dossier. Ouvrez Google Drive pour le modifier."
-                !sent -> "pas envoyé par l'appli. Ouvrez Google Drive pour le modifier."
+                !json.isSent() -> "pas envoyé par l'appli. Ouvrez Google Drive pour le modifier."
                 else -> null
             },
             trashed = (json["trashed"] as? JsonPrimitive)?.booleanOrNull == true,
@@ -160,9 +206,10 @@ class DriveOrganizer(
         }) { patch(change.toString().toRequestBody(DriveClient.JSON)) }
     }
 
-    private fun call(id: String, query: HttpUrl.Builder.() -> Unit, prepare: Request.Builder.() -> Unit): JsonObject {
-        require(ITEM_ID.matches(id)) { "Identifiant incorrect" }
-        val url = baseUrl.newBuilder().addPathSegments("drive/v3/files").addPathSegment(id)
+    /** [id] null : liste de fichiers. */
+    private fun call(id: String?, query: HttpUrl.Builder.() -> Unit, prepare: Request.Builder.() -> Unit): JsonObject {
+        require(id == null || ITEM_ID.matches(id)) { "Identifiant incorrect" }
+        val url = baseUrl.newBuilder().addPathSegments("drive/v3/files").apply { if (id != null) addPathSegment(id) }
             .addQueryParameter("supportsAllDrives", "true").apply(query).build()
         return withFreshToken(tokens) { token ->
             http().newCall(Request.Builder().url(url).apply(prepare).authorize(token, baseUrl)).execute().use { response ->
@@ -190,7 +237,7 @@ class DriveOrganizer(
         }
 
         /** Adresse à ouvrir dans l'appli Google Drive, pour tout ce que l'appli ne fait pas. */
-        fun webAddress(item: DriveItem): String =
-            if (item.isFolder) "https://drive.google.com/drive/folders/${item.id}" else "https://drive.google.com/file/d/${item.id}/view"
+        fun webAddress(id: String, isFolder: Boolean): String =
+            if (isFolder) "https://drive.google.com/drive/folders/$id" else "https://drive.google.com/file/d/$id/view"
     }
 }

@@ -15,6 +15,7 @@ import fr.julok.esamsauvegarde.core.naming.withRecent
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.storage.StorageException
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -38,6 +39,8 @@ internal data class Operation(
     val batchAtMs: Long? = null,
     /** Empreintes calculées à la lecture de la carte : seules celles-là comptent comme deuxième copie. */
     val hashes: Set<String> = emptySet(),
+    /** Empreintes des fichiers de la carte déjà sauvegardés dans d'autres interventions. */
+    val elsewhere: Set<String> = emptySet(),
     /** Par quels fichiers commencer, pour la copie comme pour l'envoi. */
     val order: CopyOrder = CopyOrder(),
     /** Envoyer chaque fichier dès sa vérification sur le SSD, sans attendre la fin de la copie. */
@@ -49,6 +52,7 @@ internal data class Operation(
         put("year", target.year).put("intervention", target.intervention).put("source", target.source)
         put("startedAt", startedAt).put("fingerprint", fingerprint).put("send", send).put("olderSafe", olderSafe)
         put("cardId", cardId).put("batchAtMs", batchAtMs).put("hashes", JSONArray(hashes))
+        put("elsewhere", JSONArray(elsewhere))
         put("order", order.toText()).put("sendWhileCopying", sendWhileCopying)
         safety?.let {
             put("complete", it.complete).put("saved", it.saved).put("older", it.older)
@@ -72,13 +76,16 @@ internal data class Operation(
                     null
                 },
                 if (json.has("batchAtMs")) json.getLong("batchAtMs") else null,
-                json.getJSONArray("hashes").let { list -> List(list.length(), list::getString).toSet() },
+                json.getJSONArray("hashes").toSet(),
+                json.optJSONArray("elsewhere")?.toSet().orEmpty(),
                 // Absents d'une sauvegarde lancée par une version plus ancienne.
                 CopyOrder.parse(json.optString("order")), json.optBoolean("sendWhileCopying"),
             )
         } catch (_: JSONException) {
             null
         }
+
+        private fun JSONArray.toSet() = List(length(), ::getString).toSet()
     }
 }
 
@@ -130,6 +137,11 @@ internal class BackupMemory(context: Context) {
      * ne vient pas d'une sauvegarde.
      */
     fun conclude(context: Context, queue: QueueSnapshot): String? {
+        try {
+            WithdrawnStore(context).restore(queue.items.filter { it.status.isArrived }.mapNotNull { it.upload.sha256 })
+        } catch (_: IOException) {
+            // Ces copies resteront décomptées : le doute profite à la carte.
+        }
         val current = operation ?: return null
         // Bilan déjà donné : la file a servi à autre chose depuis.
         val safety = current.safety?.takeIf { it.toSend > 0 && it.sent < it.toSend } ?: return null

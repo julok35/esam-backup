@@ -10,6 +10,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -82,6 +83,8 @@ data class DriveFolder(val id: String, val name: String, val driveId: String?)
 
 data class ChosenFile(val uri: String, val name: String, val mimeType: String, val size: Long)
 
+private const val MAX_RECENTS = 5
+
 internal const val RENEWAL_FAILED = "échec:"
 
 data class DriveSettings(
@@ -100,7 +103,19 @@ data class DriveSettings(
      * Google a demandé une action : cet envoi ne pourra plus jamais valider le point 4.
      */
     val renewedScreenOffRunId: String? = null,
+    /** Dossiers gardés par Julok, dont ceux créés par un autre bénévole et désignés une fois. */
+    val favorites: List<DriveFolder> = emptyList(),
+    /** Derniers dossiers ouverts, le plus récent d'abord. */
+    val recents: List<DriveFolder> = emptyList(),
 ) {
+    fun withRecent(folder: DriveFolder) =
+        if (folder.id == this.folder?.id) this else copy(recents = (listOf(folder) + recents.filter { it.id != folder.id }).take(MAX_RECENTS))
+
+    /** Remplace aussi l'ancien nom d'un dossier déjà en favori. */
+    fun withFavorite(folder: DriveFolder) = copy(favorites = favorites.filter { it.id != folder.id } + folder)
+
+    fun withoutFavorite(id: String) = copy(favorites = favorites.filter { it.id != id })
+
     override fun toString() = "DriveSettings(connecté=${email != null})"
 }
 
@@ -132,6 +147,8 @@ class DriveSettingsStore private constructor(context: Context) {
         put("lastsSevenDays", encodeCheck(settings.lastsSevenDays))
         put("renewsAlone", encodeCheck(settings.renewsAlone))
         put("renewedScreenOffRunId", settings.renewedScreenOffRunId)
+        put("favorites", JSONArray(settings.favorites.map(::encodeFolder)))
+        put("recents", JSONArray(settings.recents.map(::encodeFolder)))
     }.toString()
 
     private fun decode(text: String): DriveSettings? = try {
@@ -149,6 +166,8 @@ class DriveSettingsStore private constructor(context: Context) {
             lastsSevenDays = decodeCheck(json.optJSONObject("lastsSevenDays")),
             renewsAlone = decodeCheck(json.optJSONObject("renewsAlone")),
             renewedScreenOffRunId = json.textOrNull("renewedScreenOffRunId"),
+            favorites = decodeFolders(json.optJSONArray("favorites")),
+            recents = decodeFolders(json.optJSONArray("recents")),
         )
     } catch (_: JSONException) {
         null
@@ -159,6 +178,8 @@ class DriveSettingsStore private constructor(context: Context) {
 
     private fun decodeFolder(json: JSONObject) =
         DriveFolder(json.getString("id"), json.getString("name"), json.textOrNull("driveId"))
+
+    private fun decodeFolders(json: JSONArray?) = List(json?.length() ?: 0) { decodeFolder(checkNotNull(json).getJSONObject(it)) }
 
     private fun encodeCheck(check: Check) = JSONObject().put("status", check.status.name).put("detail", check.detail)
 

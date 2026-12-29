@@ -11,8 +11,10 @@ import fr.julok.esamsauvegarde.core.backup.BackupRunner
 import fr.julok.esamsauvegarde.core.backup.BackupStatus
 import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
+import fr.julok.esamsauvegarde.core.backup.olderWithOneCopy
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.index.IndexEntry
+import fr.julok.esamsauvegarde.core.journal.JournalEvents
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
@@ -49,6 +51,7 @@ internal class BackupJob(
         val ssdTree = supports.ssd ?: return fail("Choisissez d'abord le SSD.")
         val card = SdCard(context, cardTree)
         val ssd = SsdStore(context, ssdTree)
+        session.log(JournalEvents.CARD, mapOf("source" to operation.target.source))
         val feeder = QueueFeeder(context, operation, ssd, session)
         try {
             feeder.open()
@@ -131,9 +134,10 @@ internal class BackupJob(
     private fun close(operation: Operation, prepared: PreparedBackup, report: BackupReport, feeder: QueueFeeder) {
         val finished = report.status == BackupStatus.COMPLETE || report.status == BackupStatus.INCOMPLETE
         val (here, elsewhere) = report.saved.partition(feeder::isHere)
+        val older = elsewhere.mapTo(HashSet()) { it.sha256 }
         var safety = CardSafety(
             complete = report.status == BackupStatus.COMPLETE, saved = report.saved.size,
-            older = if (operation.olderSafe) 0 else elsewhere.distinctBy { it.sha256 }.size,
+            older = olderWithOneCopy(older, operation.olderSafe, WithdrawnStore(context).hashes),
         )
         var problem: String? = null
         var hashes = emptySet<String>()
@@ -151,7 +155,7 @@ internal class BackupJob(
         }
         if (finished) {
             memory.operation = operation.copy(
-                cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes,
+                cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes, elsewhere = older,
             )
             // Tout est peut-être déjà arrivé pendant la copie : aucun envoi ne viendrait alors compléter le bilan.
             if (feeder.allSent && memory.conclude(context, QueueStore.get(context).state.value) != null) {

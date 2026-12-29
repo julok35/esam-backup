@@ -13,17 +13,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.core.queue.FolderMode
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
@@ -57,6 +60,8 @@ internal fun DestinationScreen(ui: SendUi, mobileByDefault: Boolean) {
 private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, onCreate: (Creation) -> Unit) {
     val context = LocalContext.current
     val plan = ui.finalPlan ?: return
+    val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
+    val favorites = drive.favorites.filter { favorite -> ui.driveFolders.none { it.id == favorite.id } }
     val here = ui.drivePath.lastOrNull()?.name.orEmpty()
     val free = ui.busy == null
     val recreated = plan.files.firstOrNull()?.path?.firstOrNull()?.takeIf { ui.mode == FolderMode.KEEP_FOLDER && ui.hasFolders }
@@ -83,13 +88,16 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
             }
             item { Text(ui.drivePath.joinToString(" / ") { it.name }, style = MaterialTheme.typography.titleLarge) }
             if (ui.drivePath.size == 1) {
+                items(favorites, key = { "favori ${it.id}" }) { folder ->
+                    FolderLine(R.drawable.ic_folder, "${folder.name} (favori)", free) { SendModel.openFavorite(context, folder.id) }
+                }
                 item { FolderLine(R.drawable.ic_create_folder, "Nouvelle intervention", free) { onCreate(Creation.INTERVENTION) } }
             }
             item { FolderLine(R.drawable.ic_create_folder, "Nouveau dossier", free) { onCreate(Creation.FOLDER) } }
             items(ui.sortedDriveFolders, key = { it.id }) { folder: DriveItem ->
                 FolderLine(R.drawable.ic_folder, folder.name, free) { SendModel.openDriveFolder(context, folder) }
             }
-            item { Detail("Seuls les dossiers créés par l'appli apparaissent ici.") }
+            item { Detail("Seuls les dossiers créés par l'appli et vos favoris apparaissent ici. Les favoris se choisissent dans « Ranger dans Drive ».") }
         }
     }
 }

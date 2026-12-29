@@ -9,13 +9,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.julok.esamsauvegarde.core.drive.yearFolderReminder
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.Tone
+import java.time.LocalDate
 
 /** Ouvre les écrans de Google pour choisir le compte et le dossier de l'année. */
 @Composable
@@ -43,9 +46,18 @@ internal fun DriveConnection(enabled: Boolean) {
         } else {
             Body("Dossier de l'année : ${folder.name}")
             Detail("Compte : ${drive.email.orEmpty()}")
+            YearReminder()
             SecondaryAction(busy ?: "Changer de compte ou de dossier", enabled && busy == null, onClick = connect)
         }
     }
+}
+
+/** En janvier, les envois iraient sinon dans le dossier de l'année passée sans que rien ne le montre. */
+@Composable
+internal fun YearReminder() {
+    val context = LocalContext.current
+    val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
+    drive.folder?.let { yearFolderReminder(it.name, LocalDate.now().year) }?.let { Detail(it, EsamColors.warning) }
 }
 
 /** Résultat de la dernière demande faite à Google. */

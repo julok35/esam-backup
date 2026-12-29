@@ -70,6 +70,13 @@ class JournalStore(context: Context) {
         .mapNotNull { file -> runCatching { JournalEntry(file.nameWithoutExtension, summarize(file)) }.getOrNull() }
         .sortedByDescending { it.summary.startedAt.orEmpty() }
 
+    /** Courbe d'un travail passé. À appeler hors du fil de l'écran. */
+    fun samples(runId: String): List<Sample> {
+        if (!isValidId(runId)) return emptyList()
+        val history = SampleHistory()
+        return runCatching { JournalReader.summarize(file(runId), history::add) }.fold({ history.toList() }, { emptyList() })
+    }
+
     /** Prépare les deux fichiers à partager, dans le seul dossier ouvert aux autres applis. */
     fun prepareExport(runId: String): List<File> {
         require(isValidId(runId))

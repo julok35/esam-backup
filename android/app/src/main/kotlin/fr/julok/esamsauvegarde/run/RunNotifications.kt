@@ -20,6 +20,7 @@ object RunNotifications {
 
     /** À part : la fin de l'envoi n'efface pas celle d'une copie qui avançait en même temps. */
     private const val SEND_FINISHED_ID = 5
+    private const val BATTERY_ID = 6
 
     private const val ONGOING_CHANNEL = "essai_en_cours"
     private const val FINISHED_CHANNEL = "essai_termine"
@@ -75,16 +76,20 @@ object RunNotifications {
     }
 
     /** Prévient avec un son qu'il faut faire quelque chose, sans que le travail soit terminé. */
-    fun actionNeeded(context: Context, kind: RunKind, text: String) {
-        val notification = builder(context, FINISHED_CHANNEL)
-            .setContentTitle("Action nécessaire")
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSubText(kind.label)
-            .setAutoCancel(true)
-            .build()
-        manager(context).notify(kind.lane.finishedId, notification)
-    }
+    fun actionNeeded(context: Context, kind: RunKind, text: String) =
+        manager(context).notify(kind.lane.finishedId, alert(context, "Action nécessaire", text).setSubText(kind.label).build())
+
+    /** À part : elle ne remplace ni la fin d'un travail ni une autre demande. */
+    fun batteryLow(context: Context, text: String) =
+        manager(context).notify(BATTERY_ID, alert(context, "Batterie faible", text).build())
+
+    fun clearBattery(context: Context) = manager(context).cancel(BATTERY_ID)
+
+    private fun alert(context: Context, title: String, text: String) = builder(context, FINISHED_CHANNEL)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setStyle(Notification.BigTextStyle().bigText(text))
+        .setAutoCancel(true)
 
     /** [lane] : ne retire que ce qui la concerne, quand l'autre travaille aussi. */
     fun clearFinished(context: Context, lane: Lane? = null) =

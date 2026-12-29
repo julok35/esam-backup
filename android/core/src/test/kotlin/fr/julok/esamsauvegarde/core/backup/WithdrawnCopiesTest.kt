@@ -10,10 +10,12 @@ class WithdrawnCopiesTest {
     fun `une copie retiree interdit de nouveau de formater`() {
         val safe = CardSafety(complete = true, saved = 84, toSend = 84, sent = 84)
         assertEquals(2, safe.copies)
-        val after = safe.withoutSent(1)
+        val after = safe.withdrawn(1)
         assertEquals(1, after.copies)
         assertTrue(after.advice.startsWith("Ne pas formater"))
-        assertEquals(0, safe.withoutSent(100).sent)
+        assertEquals(0, safe.withdrawn(100).sent)
+        assertEquals(1, safe.withdrawn(0, older = 1).copies)
+        assertEquals(3, safe.copy(older = 3).withdrawn(0, older = 1).older)
     }
 
     @Test

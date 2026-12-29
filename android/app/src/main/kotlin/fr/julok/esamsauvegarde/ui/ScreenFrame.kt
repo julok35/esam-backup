@@ -35,6 +35,9 @@ import fr.julok.esamsauvegarde.R
 /** Ouvre les réglages. Null là où ils n'ont pas de sens. */
 internal val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** Ouvre le rangement du Drive. */
+internal val LocalOpenDesk = staticCompositionLocalOf<() -> Unit> { {} }
+
 /** Au-delà, les lignes deviennent trop longues à lire, téléphone couché. */
 private val CONTENT_WIDTH = 640.dp
 

@@ -24,6 +24,7 @@ class DriveOrganizerTest {
 
     private val entries = Collections.synchronizedMap(linkedMapOf<String, Entry>())
     private val writes = Collections.synchronizedList(mutableListOf<RecordedRequest>())
+    private val queries = Collections.synchronizedList(mutableListOf<String>())
     @Volatile private var onPatch: (Entry) -> MockResponse? = { null }
 
     private val server = MockWebServer().apply {
@@ -31,8 +32,10 @@ class DriveOrganizerTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.pathSegments.last()
                 if (path == "files") {
-                    val parent = Regex("'([^']+)' in parents").find(request.url.queryParameter("q")!!)!!.groupValues[1]
-                    return json("""{"files":[${entries.values.filter { it.parent == parent && !it.trashed }.joinToString(",") { describe(it) }}]}""")
+                    val query = request.url.queryParameter("q")!!.also { queries += it }
+                    val parent = Regex("'([^']+)' in parents").find(query)?.groupValues?.get(1)
+                    val found = entries.values.filter { (parent == null || it.parent == parent) && !it.trashed }
+                    return json("""{"files":[${found.joinToString(",") { describe(it) }}]}""")
                 }
                 val entry = entries[path] ?: return error(404, "notFound")
                 if (request.method != "PATCH") return json(describe(entry))
@@ -71,6 +74,18 @@ class DriveOrganizerTest {
     fun close() = server.close()
 
     @Test
+    fun `parcourir montre les dossiers d'abord et ce qui est modifiable`() {
+        entries["sous"] = Entry("sous", "Jour 2", "a", folder = true, sent = false)
+        val shown = organizer.browse("a", "d")
+        assertEquals(listOf("Jour 2", "Collegue.MP4", "DJI_1.MP4", "DJI_2.MP4"), shown.map { it.name })
+        assertEquals(listOf("f1", "f2"), shown.filter { it.sent }.map { it.id })
+        organizer.search(" l'Alpe ", "d")
+        assertEquals("name contains 'l\\'Alpe' and trashed = false", queries.last())
+        assertTrue(organizer.search("  ", "d").isEmpty())
+        assertEquals(2, queries.size)
+    }
+
+    @Test
     fun `renommer garde l'extension et nettoie le nom`() {
         assertEquals("Dolly treuil.MP4", organizer.rename("f1", " Dolly  treuil "))
         assertEquals("Dolly.MP4", organizer.rename("f1", "Dolly.mp4"))
@@ -98,7 +113,6 @@ class DriveOrganizerTest {
         assertEquals(2, report.problems.size)
         assertEquals(0, warned)
         assertTrue(writes.isEmpty())
-        assertEquals(setOf("f1"), organizer.sentAmong(listOf("a", "autre", "f1")))
     }
 
     @Test

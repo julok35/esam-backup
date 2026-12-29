@@ -45,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.desk.DeskScreen
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.Runs
@@ -57,6 +58,7 @@ private enum class Place(val label: String, @param:DrawableRes val icon: Int) {
 
     /** Hors de la barre : ouverts depuis le haut de l'écran, puis depuis les réglages. */
     SETTINGS("Réglages", R.drawable.ic_settings),
+    DESK("Ranger dans Drive", R.drawable.ic_folder),
     ESSAYS("Essais techniques", R.drawable.ic_info),
     ;
 
@@ -92,7 +94,13 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
         place = it
     }
     BackHandler(place != Place.BACKUP) {
-        go(if (place == Place.ESSAYS) Place.SETTINGS else if (place == Place.SETTINGS) tab else Place.BACKUP)
+        go(
+            when (place) {
+                Place.ESSAYS -> Place.SETTINGS
+                Place.SETTINGS, Place.DESK -> tab
+                else -> Place.BACKUP
+            },
+        )
     }
     val reminders = runs.active.filter { it.kind.place != place }
 
@@ -101,7 +109,7 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
             BoxWithConstraints(
                 Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
             ) {
-                CompositionLocalProvider(LocalOpenSettings provides { go(Place.SETTINGS) }) {
+                CompositionLocalProvider(LocalOpenSettings provides { go(Place.SETTINGS) }, LocalOpenDesk provides { go(Place.DESK) }) {
                     if (maxWidth >= RAIL_WIDTH) {
                         Row(Modifier.navigationBarsPadding().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
                             Rail(place, go)
@@ -132,6 +140,7 @@ private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: 
     Place.SEND -> screens.send()
     Place.HISTORY -> HistoryScreen(runs)
     Place.SETTINGS -> SettingsScreen(onBack = { go(tab) }, onEssays = { go(Place.ESSAYS) })
+    Place.DESK -> DeskScreen(onClose = { go(tab) })
     Place.ESSAYS -> Essays(screens, runs, onBack = { go(Place.SETTINGS) }, onCancelEssay)
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
+import fr.julok.esamsauvegarde.core.backup.hasLostCopy
 import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.assessCardHealth
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
@@ -126,7 +127,10 @@ private fun Summary(prepared: PreparedBackup) {
     val known = prepared.known
     val toCopy = summary.copy + summary.hashThenDecide
     if (prepared.plan.nothingNew) {
-        val copies = if (known?.status == CardStatus.ARCHIVED) "deux copies vérifiées, SSD et Drive" else "une copie vérifiée, sur le SSD"
+        val context = LocalContext.current
+        val lost = remember(prepared) { hasLostCopy(prepared.plan.files.mapNotNull { it.match?.sha256 }, WithdrawnStore(context).hashes) }
+        val copies = if (lost) "une copie vérifiée, sur le SSD, car un de ses fichiers a été mis à la corbeille de Drive"
+        else if (known?.status == CardStatus.ARCHIVED) "deux copies vérifiées, SSD et Drive" else "une copie vérifiée, sur le SSD"
         Notice("Rien de nouveau : les ${files(prepared.scan.files.size)} sont déjà sur le SSD. Pour cette carte : $copies.", Tone.SUCCESS)
     } else {
         Panel {

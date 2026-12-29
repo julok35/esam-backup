@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,7 +32,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.metrics.Sample
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.metrics.formatDuration
 import fr.julok.esamsauvegarde.core.metrics.formatRate
 import fr.julok.esamsauvegarde.run.JournalEntry
 import fr.julok.esamsauvegarde.run.JournalStore
@@ -56,6 +61,7 @@ internal fun HistoryScreen(runs: Runs) {
     var entries by remember { mutableStateOf<List<JournalEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    var comparing by rememberSaveable { mutableStateOf(false) }
     val active = runs.active.map { it.runId }
 
     // Relu à l'ouverture de l'écran, au début et à la fin d'un travail.
@@ -75,6 +81,11 @@ internal fun HistoryScreen(runs: Runs) {
         }
     }
 
+    if (comparing) {
+        BackHandler { comparing = false }
+        CompareScreen(entries.orEmpty(), onBack = { comparing = false })
+        return
+    }
     ScreenFrame("Historique") {
         ListBody {
             error?.let { item { Notice(it) } }
@@ -82,11 +93,14 @@ internal fun HistoryScreen(runs: Runs) {
             when {
                 list == null -> item { Detail("Lecture de l'historique...") }
                 list.isEmpty() -> item { Body("Rien pour l'instant. Chaque sauvegarde et chaque envoi apparaîtra ici, avec son résultat.") }
-                else -> items(list, key = { it.runId }) { entry ->
+                else -> {
+                    item(key = "comparer") { SecondaryAction("Comparer les vitesses") { comparing = true } }
+                    items(list, key = { it.runId }) { entry ->
                     HistoryLine(
                         entry, running = entry.runId in active, open = entry.runId == opened,
                         onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
                     )
+                    }
                 }
             }
         }
@@ -122,9 +136,26 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
                 summary.message.lines().filter { it.isNotBlank() }.forEach { Body(it) }
             }
             if (stats != null) Detail("Vitesse moyenne : ${formatRate(stats.averageSpeed)}, maximum : ${formatRate(stats.maxSpeed)}")
+            Detail(
+                listOfNotNull(
+                    "Durée : ${formatDuration(summary.lastElapsedMs)}", summary.source?.let { "Appareil : $it" },
+                    summary.networks.takeIf { it.isNotEmpty() }?.let { "Réseau : ${it.joinToString(" et ")}" }, summary.hardware?.let { "Matériel : $it" },
+                ).joinToString("\n"),
+            )
+            // Celle d'un travail en cours est dans son écran, à jour.
+            if (!running) SavedChart(entry.runId, showNetwork = kind?.mainPhase == Phase.UPLOAD)
             SecondaryAction("Partager le journal", onClick = onShare)
         }
     }
+}
+
+@Composable
+private fun SavedChart(runId: String, showNetwork: Boolean) {
+    val context = LocalContext.current
+    val samples by produceState<List<Sample>>(emptyList(), runId) {
+        value = withContext(Dispatchers.IO) { JournalStore(context.applicationContext).samples(runId) }
+    }
+    if (samples.isNotEmpty()) SpeedChart(samples, showNetwork = showNetwork)
 }
 
 private fun displayDate(iso: String?): String = runCatching {
