@@ -7,16 +7,20 @@ import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.naming.ParsedInterventionName
 import fr.julok.esamsauvegarde.core.naming.cleanText
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
 import fr.julok.esamsauvegarde.core.naming.mostFrequentCaptureDate
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
+import fr.julok.esamsauvegarde.core.naming.parseInterventionName
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
+import fr.julok.esamsauvegarde.core.queue.browseOrder
+import fr.julok.esamsauvegarde.core.queue.interventionsPath
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
@@ -61,6 +65,10 @@ internal data class SendUi(
     val finalPlan: SendPlan? get() = plan?.without(unticked)
     val hasFolders: Boolean get() = entries.any { it.id in chosen && it.isFolder }
 
+    /** Intervention d'où viennent les fichiers, lue dans les noms de dossiers du SSD : évite de la ressaisir. */
+    val interventionGuess: ParsedInterventionName?
+        get() = (entries.filter { it.id in chosen } + path.reversed()).firstNotNullOfOrNull { parseInterventionName(it.name) }
+
     /** Interventions de la même date ou des trois jours précédents d'abord, puis les plus récentes. */
     val sortedDriveFolders: List<DriveItem>
         get() {
@@ -89,10 +97,12 @@ internal object SendModel {
         if (openedQueue.value == null) scope.launch { openedQueue.value = QueueStore.get(context) }
     }
 
-    /** Recommence le choix, à la racine du SSD. */
+    /** Recommence le choix, directement dans les interventions de l'année si le SSD est rangé par l'appli. */
     fun startChoosing(context: Context) = act("Lecture du SSD...") {
         val tree = ssd(context) ?: return@act "Choisissez d'abord le SSD."
-        mutable.update { SendUi(SendStep.BROWSE, it.busy, entries = sorted(tree.children(tree.rootId))) }
+        val path = interventionsPath(tree.rootId, tree)
+        val entries = browseOrder(tree.children(path.lastOrNull()?.id ?: tree.rootId))
+        mutable.update { SendUi(SendStep.BROWSE, it.busy, path = path, entries = entries) }
         null
     }
 
@@ -116,7 +126,7 @@ internal object SendModel {
     private fun browse(context: Context, move: (List<LocalEntry>) -> List<LocalEntry>) = act("Lecture du dossier...") {
         val tree = ssd(context) ?: return@act "Choisissez d'abord le SSD."
         val path = move(mutable.value.path)
-        val entries = sorted(tree.children(path.lastOrNull()?.id ?: tree.rootId))
+        val entries = browseOrder(tree.children(path.lastOrNull()?.id ?: tree.rootId))
         mutable.update { it.copy(path = path, entries = entries, chosen = emptySet()) }
         null
     }
@@ -257,10 +267,6 @@ internal object SendModel {
     private fun ssd(context: Context) = CopyMemory(context).ssd?.let { SsdTree(context.contentResolver, it) }
 
     private fun client(context: Context) = DriveClient(GoogleAuth(context)) { http }
-
-    /** Dossiers d'abord, puis fichiers. Les fichiers techniques ne sont pas montrés. */
-    private fun sorted(entries: List<LocalEntry>) = entries.filterNot { SendPlan.isIgnored(it.name) }
-        .sortedWith(compareByDescending<LocalEntry> { it.isFolder }.thenBy { it.name.lowercase(Locale.ROOT) })
 
     /** Une action à la fois. [action] retourne un message d'erreur, ou null. */
     private fun act(label: String, action: suspend () -> String?) {

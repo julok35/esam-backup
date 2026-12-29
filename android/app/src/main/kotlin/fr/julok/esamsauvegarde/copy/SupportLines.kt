@@ -1,0 +1,214 @@
+/* Carte, SSD et Drive vus par l'écran : leur nom, leur choix, leur présence, et la question posée au moindre doute. */
+package fr.julok.esamsauvegarde.copy
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.backup.BackupModel
+import fr.julok.esamsauvegarde.backup.SdCard
+import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.presence.Place
+import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.files.SupportNames
+import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.EsamColors
+import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.MainAction
+import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.QuietAction
+import fr.julok.esamsauvegarde.ui.SecondaryAction
+import fr.julok.esamsauvegarde.ui.Tone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** Ce qui est branché en ce moment. Null : pas encore regardé. */
+internal data class Presence(
+    val card: Boolean? = null,
+    val cardName: String? = null,
+    val ssd: Boolean? = null,
+    val ssdFreeBytes: Long? = null,
+)
+
+/** Ce qu'il reste à brancher parmi ce qui est déjà choisi, ou null. */
+internal val Presence.toPlug: String?
+    get() = when {
+        card == false && ssd == false -> "Branchez la carte et le SSD"
+        card == false -> "Branchez la carte"
+        ssd == false -> "Branchez le SSD"
+        else -> null
+    }
+
+/** Regarde toutes les 3 secondes ce qui est branché, tant que l'écran est visible et que rien ne travaille ([active]). */
+@Composable
+internal fun rememberPresence(active: Boolean): Presence {
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val chosen by CopyModel.state.collectAsStateWithLifecycle()
+    var presence by remember { mutableStateOf(Presence()) }
+    // [checking] : un support qui vient d'être choisi est regardé tout de suite.
+    LaunchedEffect(lifecycle, active, chosen.hasCard, chosen.hasSsd, chosen.checking) {
+        if (!active) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                presence = withContext(Dispatchers.IO) { look(context, presence) }
+                delay(PERIOD_MS)
+            }
+        }
+    }
+    return presence
+}
+
+private fun look(context: Context, before: Presence): Presence {
+    val memory = CopyMemory(context)
+    val chosen = memory.card
+    val card = if (memory.card == null) null else BackupModel.presentCard(context, memory)?.let { SdCard(context, it) }
+    val ssd = memory.ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() }
+    // Le nom d'un support se lit quand il est branché, et la carte branchée peut être une autre.
+    if (memory.card != chosen || before.card != (card != null) || before.ssd != (ssd != null)) CopyModel.refresh(context)
+    return Presence(
+        card = card != null,
+        cardName = card?.let { orNull { it.label } },
+        ssd = ssd != null,
+        // La place ne change pas toute seule : mesurée une fois par branchement.
+        ssdFreeBytes = ssd?.let { if (before.ssd == true) before.ssdFreeBytes else orNull { it.freeBytes() } },
+    )
+}
+
+/** Un support retiré entre deux lectures n'est pas une erreur ici. */
+private fun <T> orNull(read: () -> T): T? = try {
+    read()
+} catch (_: StorageException) {
+    null
+}
+
+@Composable
+internal fun rememberCardPicker(): () -> Unit {
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) CopyModel.pickCard(context, uri)
+    }
+    return { picker.launch(null) }
+}
+
+@Composable
+internal fun rememberSsdPicker(): () -> Unit {
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) CopyModel.pickSsd(context, uri)
+    }
+    return {
+        CopyModel.forgetSsdQuestion()
+        picker.launch(null)
+    }
+}
+
+@Composable
+internal fun CardLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
+    val state by CopyModel.state.collectAsStateWithLifecycle()
+    SupportLine(
+        R.drawable.ic_sd_card, Place.CARD, state.cardName ?: presence.cardName, state.hasCard, presence.card,
+        present = "Branchée",
+        missing = "Pas branchée. Une autre carte ? Touchez « Changer ».", none = "À choisir. Rien ne sera écrit dessus.",
+        enabled = enabled && !state.checking, onPick = onPick,
+    )
+}
+
+@Composable
+internal fun SsdLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
+    val state by CopyModel.state.collectAsStateWithLifecycle()
+    SupportLine(
+        R.drawable.ic_storage, Place.SSD, state.ssdName, state.hasSsd, presence.ssd,
+        present = listOfNotNull("Branché", presence.ssdFreeBytes?.let { "${formatBytes(it)} libres" }).joinToString(" : "),
+        missing = "Pas branché", none = "À choisir. Aucun fichier existant ne sera modifié.",
+        enabled = enabled && !state.checking, onPick = onPick,
+    )
+}
+
+/** Rappel du stockage définitif. Il se connecte dans l'onglet Envoi ou dans les réglages. */
+@Composable
+internal fun DriveLine() {
+    val context = LocalContext.current
+    val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
+    val folder = drive.folder
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Ico(R.drawable.ic_cloud_upload, tint = if (folder != null) EsamColors.accent else EsamColors.textSecondary)
+        Column(Modifier.weight(1f)) {
+            Detail(Place.DRIVE.role)
+            Body("« ${SupportNames.fallback(Place.DRIVE)} »")
+            Detail(folder?.let { "Dossier de l'année : ${it.name}" } ?: "Pas encore connecté : voir l'onglet Envoi.")
+        }
+    }
+}
+
+/** Refus du dernier choix, ou question quand rien ne prouve que le support est bien le SSD. */
+@Composable
+internal fun SupportQuestion(enabled: Boolean, onPickSsd: () -> Unit) {
+    val context = LocalContext.current
+    val state by CopyModel.state.collectAsStateWithLifecycle()
+    val free = enabled && !state.checking
+    state.error?.let { Notice(it) }
+    state.ssdQuestion?.let { (question, tree) ->
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Notice(question, Tone.WARNING)
+            MainAction("Oui, c'est le SSD", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
+            SecondaryAction("Non, choisir un autre support", free, onClick = onPickSsd)
+        }
+    }
+}
+
+@Composable
+private fun SupportLine(
+    icon: Int, place: Place, name: String?, chosen: Boolean, plugged: Boolean?,
+    present: String, missing: String, none: String,
+    enabled: Boolean, onPick: () -> Unit,
+) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    val (text, color) = when {
+        !chosen -> none to EsamColors.textSecondary
+        plugged == null -> "Recherche..." to EsamColors.textSecondary
+        plugged -> present to EsamColors.text
+        else -> missing to EsamColors.warning
+    }
+    Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
+    Column(Modifier.weight(1f)) {
+        Detail(place.role)
+        Body(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
+        Detail(text, color)
+    }
+    QuietAction(if (chosen) "Changer" else "Choisir", enabled, onClick = onPick)
+}
+
+private const val PERIOD_MS = 3_000L

@@ -44,9 +44,9 @@ internal class ActiveRun private constructor(
         if (!finished.get()) journal.log(event, data)
     }
 
-    override fun message(text: String) {
+    override fun message(text: String, needsAction: Boolean) {
         if (finished.get()) return
-        update(runId) { it.copy(message = text) }
+        update(runId) { it.copy(message = text, needsAction = needsAction) }
         journal.log("message", mapOf("text" to text))
     }
 
@@ -73,7 +73,7 @@ internal class ActiveRun private constructor(
                 // Écrit avant d'être affiché : pas d'issue à l'écran absente du journal.
                 journal.close()
                 publishProgress()
-                update(runId) { it.copy(outcome = outcome, message = message, currentSpeed = 0.0) }
+                update(runId) { it.copy(outcome = outcome, message = message, needsAction = false, currentSpeed = 0.0) }
             }
         } finally {
             runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }

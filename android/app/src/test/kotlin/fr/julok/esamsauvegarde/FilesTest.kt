@@ -2,12 +2,15 @@ package fr.julok.esamsauvegarde
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Environment
 import android.os.Process
 import android.os.storage.StorageManager
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,12 +39,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.StorageVolumeBuilder
 
 /** Onglet Fichiers, avec une vraie carte et un vrai SSD simulés. Drive n'est pas connecté. */
 @RunWith(RobolectricTestRunner::class)
-// Écran très haut : une liste ne compose que ce qui se voit.
-@Config(sdk = [34], shadows = [ShadowFileCalls::class], qualifiers = "w384dp-h2000dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+// Largeur et hauteur utiles du Galaxy S24 Ultra.
+@Config(sdk = [34], shadows = [ShadowFileCalls::class], qualifiers = "w412dp-h915dp-xhdpi")
 class FilesTest {
     @get:Rule(order = 0)
     val temporary = TemporaryFolder()
@@ -145,24 +151,53 @@ class FilesTest {
         assertEquals("SSD débranché : plus rien à montrer", true, ui { Place.SSD in it.problems }.isEmpty)
     }
 
-    @Test
-    fun `ecran, noms des supports et voyants lisibles`() {
-        FilesModel.show(Place.CARD)
-        screen.onNodeWithText("Fichiers").performClick()
-        fun waitFor(text: String) = screen.waitUntil(20_000) { screen.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-        waitFor("« Carte SD Julien »")
-        for (text in listOf("Source originelle", "Stockage temporaire", "« SSD Julien »", "Stockage définitif", "Pas encore connecté")) {
-            screen.onNodeWithText(text, substring = true, useUnmergedTree = true).assertExists()
-        }
-        waitFor("DCIM")
-        screen.onNodeWithText("DCIM").performClick()
-        waitFor("DJI_001")
-        screen.onNodeWithText("DJI_001").performClick()
-        waitFor("a.MP4")
-        screen.onNodeWithText("a.MP4").performScrollTo().assertIsDisplayed()
-        screen.onNodeWithContentDescription("SSD : pas présent", substring = true, useUnmergedTree = true).assertExists()
-        screen.onNodeWithText("a.MP4").performClick()
-        waitFor("a.MP4")
-        screen.onNodeWithText("SSD Julien : Copie présente et vérifiée.", useUnmergedTree = true).assertExists()
+    /** L'écran met des espaces insécables : le test écrit des espaces simples. */
+    private fun shows(text: String) = SemanticsMatcher("contient « $text »") { node ->
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text in it.text.replace('\u00A0', ' ') }
     }
+
+    private fun shot(name: String) {
+        screen.waitForIdle()
+        val folder = File(System.getProperty("esam.captures") ?: return).apply { mkdirs() }
+        // Une fenêtre ouverte par-dessus l'écran se dessine à part.
+        val view = (ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window ?: screen.activity.window).decorView
+        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        screen.runOnUiThread { view.draw(Canvas(image)) }
+        File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun walk(prefix: String) {
+        FilesModel.show(Place.CARD)
+        fun waitFor(text: String) = screen.waitUntil(20_000) { screen.onAllNodes(shows(text)).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("« Carte SD Julien »")
+        waitFor("« SSD Julien »")
+        waitFor("« Google Drive »")
+        shot("$prefix-0-carte")
+        screen.onNodeWithText("Fichiers").performClick()
+        for (text in listOf("Source originelle", "« Carte SD Julien »", "Stockage temporaire", "« SSD Julien »", "Stockage définitif", "Pas encore connecté")) waitFor(text)
+        waitFor("DCIM")
+        shot("$prefix-1-racine")
+        screen.onNodeWithText("DCIM").performScrollTo().performClick()
+        waitFor("DJI_001")
+        screen.onNodeWithText("DJI_001").performScrollTo().performClick()
+        waitFor("a.MP4")
+        screen.onNodeWithContentDescription("SSD : pas présent", substring = true, useUnmergedTree = true).assertExists()
+        shot("$prefix-2-voyants")
+        screen.onNodeWithText("a.MP4", substring = true).performClick()
+        waitFor("SSD Julien : Copie présente et vérifiée.")
+        shot("$prefix-3-detail")
+        screen.onNodeWithText("Légende").performClick()
+        waitFor("Présent et conforme")
+        shot("$prefix-4-legende")
+        screen.onNodeWithText("Fermer").performClick()
+        screen.onNodeWithContentDescription("Retour").performClick()
+        waitFor("Emplacement : Carte SD Julien / DCIM")
+    }
+
+    @Test
+    fun `ecran, noms des supports et voyants lisibles`() = walk("fichiers")
+
+    @Test
+    @Config(fontScale = 1.5f)
+    fun `ecran en grands caracteres`() = walk("fichiers-grands")
 }

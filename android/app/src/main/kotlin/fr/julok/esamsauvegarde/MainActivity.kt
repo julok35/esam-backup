@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
                     backup = { BackupScreen() }, send = { SendScreen() }, files = { FilesScreen() },
                     copyEssay = { CopyScreen() }, driveEssay = { DriveScreen() },
                 ),
-                onCancel = { kind ->
+                onCancelEssay = { kind ->
                     when (kind) {
                         RunKind.COPY, RunKind.BACKUP -> CopyEssay.cancel(this)
                         RunKind.UPLOAD -> DriveEssay.cancel(this)

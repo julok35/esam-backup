@@ -35,6 +35,10 @@ import kotlinx.coroutines.flow.update
 /** Copie en cours, et copies terminées depuis l'ouverture de l'appli : l'index du SSD n'est réécrit que de temps en temps. */
 internal data class CopyLive(val current: CopyInProgress? = null, val saved: List<IndexEntry> = emptyList())
 
+/** Où en est l'envoi à la fin de la copie. Le bilan à l'écran le dit autrement, car cela change ensuite. */
+internal const val SEND_STARTS = "L'envoi vers Drive commence : gardez le SSD branché."
+internal const val SEND_CONTINUES = "L'envoi vers Drive continue : gardez le SSD branché."
+
 /**
  * Sauvegarde décrite par [BackupMemory], dans le fil appelant. Un support débranché met en pause :
  * la suite repart toute seule à son retour, sans recopier ce qui est terminé.
@@ -116,13 +120,13 @@ internal class BackupJob(
             if (now - lastMs < SCREEN_PERIOD_MS && progress.workDone < progress.work) return
             lastMs = now
             feeder.onProgress(progress)
-            session.overall(Overall(progress.workDone, progress.work, progress.text))
+            session.overall(Overall(progress.workDone, progress.work, progress.text, progress.detail))
         }
     }
 
     /** Vrai quand la carte et le SSD répondent de nouveau. */
     private fun waitForSupports(reason: String, card: SdCard, ssd: SsdStore): Boolean {
-        session.message(reason)
+        session.message(reason, needsAction = true)
         session.onProgress(Phase.WAITING, 0, 0)
         RunNotifications.actionNeeded(context, RunKind.BACKUP, reason)
         var waited = 0L
@@ -176,13 +180,13 @@ internal class BackupJob(
             if (report.status == BackupStatus.COMPLETE) "Vous pouvez retirer la carte, à l'arrêt." else null,
             when {
                 !feeder.hasWork -> null
-                !operation.sendWhileCopying -> "L'envoi vers Drive commence : gardez le SSD branché."
-                finished -> "L'envoi vers Drive continue : gardez le SSD branché."
+                !operation.sendWhileCopying -> SEND_STARTS
+                finished -> SEND_CONTINUES
                 else -> "Les fichiers déjà copiés continuent d'être envoyés vers Drive."
             },
             problem,
             safety.advice,
-        ).joinToString(" ")
+        ).joinToString("\n")
         val outcome = when {
             report.status == BackupStatus.COMPLETE -> RunOutcome.VERIFIED
             report.status == BackupStatus.CANCELLED -> if (timedOut()) RunOutcome.INTERRUPTED else RunOutcome.CANCELLED

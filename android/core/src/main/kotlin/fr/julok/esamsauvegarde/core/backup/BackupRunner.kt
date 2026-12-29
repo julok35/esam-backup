@@ -56,7 +56,11 @@ data class BackupProgress(
     val bytesLeft: Long = 0,
 ) {
     val text: String
-        get() = "${percentDone(workDone, work) ?: 100} % - $filesDone ${if (files > 1) "fichiers" else "fichier"} sur $files - " +
+        get() = "${percentDone(workDone, work) ?: 100} % - $detail"
+
+    /** Le même avancement, sans le pourcentage. */
+    val detail: String
+        get() = "$filesDone ${if (files > 1) "fichiers" else "fichier"} sur $files - " +
             "${formatBytes(workDone / 2)} sur ${formatBytes(work / 2)}"
 }
 

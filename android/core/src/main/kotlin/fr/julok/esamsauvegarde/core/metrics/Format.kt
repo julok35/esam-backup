@@ -31,6 +31,18 @@ fun formatBytes(bytes: Long): String {
     return "${formatDecimal(value, if (value < 100) 1 else 0)} ${UNITS[index]}"
 }
 
+/**
+ * Espaces insécables là où le français l'exige : autour des guillemets, avant « : », « ? » et « % »,
+ * et entre un nombre et son unité. Une ligne d'écran ne commence plus par un signe isolé.
+ */
+fun unbreakable(text: String): String = text
+    .replace("« ", "«\u00A0")
+    .replace(BEFORE_SIGN, "\u00A0$1")
+    .replace(BEFORE_UNIT, "$1\u00A0$2")
+
+private val BEFORE_SIGN = Regex(" ([»:;?!%])(?= |[.,)]|$)")
+private val BEFORE_UNIT = Regex("(\\d) ([KMGT]o|octets?|s|min|h)\\b")
+
 /** « 45 s », « 3 min 05 s », « 1 h 02 min ». */
 fun formatDuration(ms: Long): String {
     if (ms < 0) return "-"
@@ -62,6 +74,26 @@ fun percentDone(done: Long, total: Long): Int? {
 fun remainingMs(done: Long, total: Long, bytesPerSecond: Double): Long? {
     if (total <= 0 || done > total || !bytesPerSecond.isFinite() || bytesPerSecond <= 0) return null
     return ((total - done) / bytesPerSecond * 1000).toLong()
+}
+
+/** « moins d'une minute », « 12 min », « 1 h 05 » : sans les secondes, qui changeraient sans cesse à l'écran. */
+fun formatRemaining(ms: Long): String {
+    val minutes = (ms.coerceAtLeast(0) + 30_000) / 60_000
+    return when {
+        minutes < 1 -> "moins d'une minute"
+        minutes < 60 -> "$minutes min"
+        else -> "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')}"
+    }
+}
+
+/**
+ * Vitesse de toute l'opération : octets utiles des phases [counted], sur le temps actif de toutes les
+ * phases. Sert au temps restant, qui sauterait à chaque passage de la copie à la relecture.
+ */
+fun overallSpeed(phases: List<PhaseStats>, counted: Set<Phase>): Double {
+    val active = phases.filter { it.phase != Phase.WAITING }.sumOf { it.activeMs }
+    val bytes = phases.filter { it.phase in counted }.sumOf { it.netBytes }
+    return if (active > 0) bytes * 1000.0 / active else 0.0
 }
 
 fun phaseLabel(phase: Phase): String = when (phase) {

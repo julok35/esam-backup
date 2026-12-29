@@ -3,8 +3,10 @@ package fr.julok.esamsauvegarde
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import fr.julok.esamsauvegarde.backup.Operation
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardSafety
@@ -42,15 +44,16 @@ class AppSmokeTest {
         // La base s'ouvre d'abord ici : une erreur s'afficherait, au lieu d'un écran resté vide.
         onWorker { QueueStore.get(RuntimeEnvironment.getApplication()) }
         screen.onNodeWithText("Sauvegarder une carte").assertIsDisplayed()
-        screen.onNodeWithText("Choisir la carte").assertExists()
+        screen.onNodeWithText("Choisir la carte").assertIsDisplayed()
         screen.onNodeWithText("Envoi").performClick()
-        screen.waitUntil(30_000) { screen.onAllNodesWithText("Connexion au Drive").fetchSemanticsNodes().isNotEmpty() }
+        screen.waitUntil(30_000) { screen.onAllNodesWithText("Se connecter au Drive").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Fichiers").performClick()
-        screen.onNodeWithText("Source originelle", useUnmergedTree = true).assertExists()
-        screen.onNodeWithText("Essais").performClick()
+        screen.onNodeWithText("Source originelle", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Historique").performClick()
+        screen.waitUntil(30_000) { screen.onAllNodesWithText("Rien pour l'instant.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        screen.onNodeWithContentDescription("Réglages").performClick()
+        screen.onNodeWithText("Essais techniques").performScrollTo().performClick()
         screen.onNodeWithText("1. Carte mémoire").assertExists()
-        screen.onNodeWithText("Journaux").performClick()
-        screen.waitForIdle()
     }
 
     @Test

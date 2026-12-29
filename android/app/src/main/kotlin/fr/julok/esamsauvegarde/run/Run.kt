@@ -51,7 +51,14 @@ enum class RunOutcome {
 }
 
 /** Avancement de toute l'opération, quand elle porte sur plusieurs fichiers. */
-data class Overall(val bytesDone: Long, val bytesTotal: Long, /** Phrase complète, affichée telle quelle. */ val text: String)
+data class Overall(
+    val bytesDone: Long,
+    val bytesTotal: Long,
+    /** Phrase complète, pour la notification. */
+    val text: String,
+    /** La même sans le pourcentage, que l'écran montre à part. */
+    val detail: String,
+)
 
 data class RunState(
     val runId: String,
@@ -68,6 +75,8 @@ data class RunState(
     val outcome: RunOutcome? = null,
     /** Phrase en français simple, affichée telle quelle. */
     val message: String = "",
+    /** Le travail attend quelque chose de l'utilisateur, dit par [message]. */
+    val needsAction: Boolean = false,
     /** Bilan de chaque phase déjà vue : vitesse moyenne et maximale, volume. */
     val phases: List<PhaseStats> = emptyList(),
     val overall: Overall? = null,
@@ -84,7 +93,8 @@ data class Runs(val copy: RunState? = null, val send: RunState? = null) {
 interface RunSession : ProgressListener, Journal {
     val runId: String
 
-    fun message(text: String)
+    /** [needsAction] : rien n'avancera sans l'utilisateur, par exemple un support à rebrancher. */
+    fun message(text: String, needsAction: Boolean = false)
 
     /** Avancement total, mis à jour souvent : il ne va pas dans le journal. */
     fun overall(value: Overall)
