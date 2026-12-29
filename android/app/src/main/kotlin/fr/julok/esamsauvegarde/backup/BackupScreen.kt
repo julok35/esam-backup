@@ -41,6 +41,7 @@ import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.ui.Alert
 import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.CheckLine
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.RadioLine
@@ -55,9 +56,9 @@ import java.util.Locale
 internal fun BackupScreen() {
     val context = LocalContext.current
     val ui by BackupModel.state.collectAsStateWithLifecycle()
-    val run by RunHub.state.collectAsStateWithLifecycle()
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
     // Un envoi en cours n'empêche pas de sauvegarder la carte suivante : il laisse la place.
-    val running = run.let { it != null && it.outcome == null && it.kind != RunKind.QUEUE }
+    val running = runs.active.any { it.kind != RunKind.QUEUE }
     LifecycleResumeEffect(running) {
         CopyModel.refresh(context)
         BackupModel.refresh(context)
@@ -158,6 +159,9 @@ private fun Prepared(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
         source, { source = it }, Modifier.fillMaxWidth(), label = { Text("Appareil ou prénom, par exemple Drone M30T") }, singleLine = true,
     )
 
+    val toCopy = remember(prepared) { prepared.toCopy }
+    if (toCopy.size > 1) OrderSection(ui.order, toCopy) { BackupModel.setOrder(context, it) }
+
     val canSend = drive.folder != null
     var sendWanted by rememberSaveable { mutableStateOf(true) }
     var mobile by rememberSaveable { mutableStateOf(false) }
@@ -170,6 +174,9 @@ private fun Prepared(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
         Body("Sauvegarde seulement. Pour envoyer aussi, connectez d'abord le Drive dans l'onglet Envoi.")
     }
     if (send) {
+        CheckLine("Envoyer chaque fichier dès qu'il est copié et vérifié, sans attendre la fin de la carte", null, ui.sendWhileCopying, {
+            BackupModel.setSendWhileCopying(context, !ui.sendWhileCopying)
+        })
         RadioLine("Envoyer en Wi-Fi seulement", !mobile) { mobile = false }
         RadioLine("Envoyer en Wi-Fi et données mobiles", mobile) { mobile = true }
         if (mobile) Alert("L'envoi peut consommer jusqu'à ${formatBytes(prepared.scan.bytes)} de données mobiles.", EsamColors.warning)

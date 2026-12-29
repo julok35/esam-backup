@@ -6,6 +6,7 @@ import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardSafety
+import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.isoInstant
 import fr.julok.esamsauvegarde.core.card.CardAction
 import fr.julok.esamsauvegarde.core.card.CardTransitionException
@@ -24,7 +25,7 @@ internal data class Operation(
     val startedAt: String,
     /** Empreinte de la carte au départ : une reprise refuse une autre carte. */
     val fingerprint: String,
-    /** Envoyer vers Drive dès la sauvegarde terminée. */
+    /** Envoyer aussi vers Drive. */
     val send: Boolean,
     /** Les fichiers des sauvegardes précédentes de cette carte ont déjà deux copies vérifiées. */
     val olderSafe: Boolean,
@@ -36,6 +37,10 @@ internal data class Operation(
     val batchAtMs: Long? = null,
     /** Empreintes calculées à la lecture de la carte : seules celles-là comptent comme deuxième copie. */
     val hashes: Set<String> = emptySet(),
+    /** Par quels fichiers commencer, pour la copie comme pour l'envoi. */
+    val order: CopyOrder = CopyOrder(),
+    /** Envoyer chaque fichier dès sa vérification sur le SSD, sans attendre la fin de la copie. */
+    val sendWhileCopying: Boolean = false,
 ) {
     val awaitsBackup: Boolean get() = send && safety == null
 
@@ -43,6 +48,7 @@ internal data class Operation(
         put("year", target.year).put("intervention", target.intervention).put("source", target.source)
         put("startedAt", startedAt).put("fingerprint", fingerprint).put("send", send).put("olderSafe", olderSafe)
         put("cardId", cardId).put("batchAtMs", batchAtMs).put("hashes", JSONArray(hashes))
+        put("order", order.toText()).put("sendWhileCopying", sendWhileCopying)
         safety?.let {
             put("complete", it.complete).put("saved", it.saved).put("older", it.older)
             put("toSend", it.toSend).put("sent", it.sent).put("sendFailed", it.sendFailed)
@@ -66,6 +72,8 @@ internal data class Operation(
                 },
                 if (json.has("batchAtMs")) json.getLong("batchAtMs") else null,
                 json.getJSONArray("hashes").let { list -> List(list.length(), list::getString).toSet() },
+                // Absents d'une sauvegarde lancée par une version plus ancienne.
+                CopyOrder.parse(json.optString("order")), json.optBoolean("sendWhileCopying"),
             )
         } catch (_: JSONException) {
             null
@@ -83,6 +91,15 @@ internal class BackupMemory(context: Context) {
     var operation: Operation?
         get() = store.getString("operation", null)?.let(Operation::fromJson)
         set(value) = store.edit(commit = true) { putString("operation", value?.toJson()) }
+
+    /** Derniers choix de Julok, proposés à la carte suivante. */
+    var order: CopyOrder
+        get() = CopyOrder.parse(store.getString("ordre", null).orEmpty())
+        set(value) = store.edit { putString("ordre", value.toText()) }
+
+    var sendWhileCopying: Boolean
+        get() = store.getBoolean("envoi_pendant_copie", false)
+        set(value) = store.edit { putBoolean("envoi_pendant_copie", value) }
 
     val leftovers: List<Leftover>
         get() = store.getStringSet("incompletes", null).orEmpty().map { line ->

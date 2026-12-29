@@ -79,6 +79,11 @@ class QueueRunner(
     private val config: QueueConfig = QueueConfig(),
     private val baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
     private val now: () -> Long = System::currentTimeMillis,
+    /**
+     * Ce qu'une sauvegarde en cours va encore ajouter à la file, ou null si elle est complète. Tant qu'il
+     * reste quelque chose, une file vide attend au lieu de se terminer.
+     */
+    private val coming: () -> Coming? = { null },
     private val http: () -> OkHttpClient,
 ) {
     private class Flight(val control: UploadControl, val big: Boolean) {
@@ -121,7 +126,9 @@ class QueueRunner(
             val before = sent.get()
             launchReady()
             if (flights.isEmpty()) {
-                val outcome = ending ?: if (nothingLeft()) finished() else null
+                val outcome = ending ?: if (coming() == null && nothingLeft()) finished() else null
+                // Attendre le prochain fichier copié n'est pas une panne de réseau.
+                if (!queue.state.value.hasWork) lastAnswer = clock()
                 if (outcome != null) {
                     journal.log("queue_ended", counts() + ("status" to outcome.status.name))
                     return outcome
@@ -158,15 +165,18 @@ class QueueRunner(
         }
     }
 
-    /** Dans l'ordre, les fichiers jamais essayés d'abord ; un petit et un gros ensemble quand c'est possible. */
+    /**
+     * Dans l'ordre de la file, les fichiers jamais essayés d'abord. Un petit passe à côté des gros, sans rien
+     * leur coûter ; l'inverse ferait attendre les petits que Julok a choisi d'envoyer en premier.
+     */
     private fun next(): QueueItem? {
         val time = now()
         val ready = queue.state.value.items.filter {
             it.status == ItemStatus.PENDING && it.retryAtMs <= time && !flights.containsKey(it.id)
         }.sortedBy { it.attempts > 0 }
-        val flying = flights.values.map { it.big }.distinct()
-        val missing = flying.singleOrNull()?.let { big -> ready.firstOrNull { (it.size > config.bigFileBytes) != big } }
-        return missing ?: ready.firstOrNull()
+        val onlyBig = flights.isNotEmpty() && flights.values.all { it.big }
+        val small = if (onlyBig) ready.firstOrNull { it.size <= config.bigFileBytes } else null
+        return small ?: ready.firstOrNull()
     }
 
     /** En fin de file, redonne une dernière chance à chaque échec. Vrai s'il ne reste vraiment rien. */
@@ -256,7 +266,7 @@ class QueueRunner(
     private fun report() {
         val live = live()
         val stages = live.values.map { it.stage }
-        val totals = QueueTotals.of(queue.state.value.items, live)
+        val totals = QueueTotals.of(queue.state.value.items, live, coming())
         when {
             FileProgress.Stage.SENDING in stages -> progress.onProgress(Phase.UPLOAD, totals.bytesSent, totals.bytesToSend)
             FileProgress.Stage.PREPARING in stages -> progress.onProgress(Phase.HASH, hashed.get(), totals.bytesToSend)

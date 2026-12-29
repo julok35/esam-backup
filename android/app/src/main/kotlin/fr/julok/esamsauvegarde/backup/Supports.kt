@@ -104,6 +104,9 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
     private val root = Root(context, tree, SIDE)
     private val folders = Ssd(resolver, tree)
 
+    /** Adresse de chaque fichier que cette instance vient d'écrire, par chemin : la relire évite de parcourir les dossiers. */
+    private val written = HashMap<String, Uri>()
+
     /** Le dossier choisi est le SSD entier, ou directement son dossier ESAM. */
     private val rootIsEsam = PickedFolder(tree.authority, root.id).isEsamFolder
 
@@ -131,10 +134,12 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
         return found
     }
 
-    override fun list(path: List<String>): List<StoredEntry> {
+    override fun list(path: List<String>): List<StoredEntry> = content(path).map { StoredEntry(it.name, it.isFolder, it.size) }
+
+    private fun content(path: List<String>): List<DocumentEntry> {
         val entries = if (path.isEmpty() && rootIsEsam) root.children() else children((find(path) ?: return emptyList()).id)
         if (entries.isEmpty()) root.children()
-        return entries.map { StoredEntry(it.name, it.isFolder, it.size) }
+        return entries
     }
 
     /** Identifiants du dossier et de son parent, créés au besoin. */
@@ -156,6 +161,7 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
             // Noté avant la création : après une coupure, l'appli sait ce qu'elle a le droit d'effacer.
             onCreating = { memory.add(Leftover(volume, path, it)) }
             onSettled = { memory.remove(Leftover(volume, path, it)) }
+            onFinished = { name, uri -> written[(path + name).joinToString("/")] = uri }
         }
     }
 
@@ -214,10 +220,33 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
 
     override fun isReachable() = root.isReachable()
 
-    /** Fichiers réellement présents pour cette entrée : un seul, ou ses morceaux. Null s'il en manque un. */
-    fun stored(entry: IndexEntry): List<LocalEntry>? = storedPaths(entry).map { path ->
-        find(path.split('/'))?.let { LocalEntry(uri(it.id).toString(), it.name, false, it.size, it.lastModified) } ?: return null
+    /**
+     * Fichiers réellement présents pour chaque entrée : un seul, ou ses morceaux. Null s'il en manque un.
+     * Chaque dossier n'est lu qu'une fois : c'est lent.
+     */
+    fun stored(entries: List<IndexEntry>): List<List<LocalEntry>?> {
+        entries.singleOrNull()?.let(::justWritten)?.let { return listOf(listOf(it)) }
+        val folders = HashMap<List<String>, List<DocumentEntry>>()
+        return entries.map { entry ->
+            val files = storedPaths(entry).map { path ->
+                val steps = path.split('/')
+                folders.getOrPut(steps.dropLast(1)) { content(steps.dropLast(1)) }.named(steps.last())?.toLocal()
+            }
+            files.filterNotNull().takeIf { it.size == files.size }
+        }
     }
+
+    /** Null au moindre doute : le dossier sera alors relu. */
+    private fun justWritten(entry: IndexEntry): LocalEntry? {
+        val found = try {
+            Documents.entry(resolver, written[entry.path] ?: return null, SIDE)
+        } catch (_: StorageException) {
+            return null
+        }
+        return found.takeIf { it.name == entry.path.substringAfterLast('/') && it.size == entry.size }?.toLocal()
+    }
+
+    private fun DocumentEntry.toLocal() = LocalEntry(uri(id).toString(), name, false, size, lastModified)
 
     /** Empreintes déjà calculées à la copie de la carte, à retrouver par l'adresse du fichier. */
     fun knownFiles(): (LocalEntry) -> KnownFile? {

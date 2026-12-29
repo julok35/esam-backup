@@ -10,6 +10,7 @@ import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.index.parseIndex
 import fr.julok.esamsauvegarde.core.index.serializeIndex
+import fr.julok.esamsauvegarde.core.index.storedPaths
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.storage.StorageSide
 import java.security.MessageDigest
@@ -39,6 +40,10 @@ class BackupRunnerTest {
     private var operation = isoInstant(clock)
     private var cancel = CancelSignal()
     private val progress = mutableListOf<BackupProgress>()
+    private var order = CopyOrder()
+
+    /** Fichiers annoncés sur le SSD, un groupe par appel. */
+    private val announced = mutableListOf<List<String>>()
 
     private val video = "DCIM/DJI_001/DJI_20261018140321_0012_W.MP4"
     private val zoom = "DCIM/DJI_001/DJI_20261018140321_0012_Z.MP4"
@@ -68,8 +73,13 @@ class BackupRunnerTest {
             override fun onBackup(progress: BackupProgress) {
                 this@BackupRunnerTest.progress += progress
             }
+            override fun onSaved(entries: List<IndexEntry>) {
+                // Annoncé seulement une fois en place sous son nom définitif.
+                entries.flatMap(::storedPaths).forEach { assertTrue(it, name(it) in saved) }
+                announced += entries.map { it.name }
+            }
         },
-        now = { clock }, settings = CopySettings(bufferSize = block, bufferCount = 3, freeSpaceMargin = 0),
+        now = { clock }, settings = CopySettings(bufferSize = block, bufferCount = 3, freeSpaceMargin = 0), order = order,
     ).run(prepared)
 
     /** Nouvelle opération, plus tard. */
@@ -121,6 +131,44 @@ class BackupRunnerTest {
         val report = run()
         assertEquals(listOf(name(zoom)), report.copied.map { it.name })
         assertAllSaved()
+    }
+
+    @Test
+    fun `les fichiers choisis passent d'abord, puis tout le reste`() {
+        order = CopyOrder(newestFirst = true, sensors = setOf(Sensor.ZOOM))
+        val report = run()
+        assertEquals(BackupStatus.COMPLETE, report.status)
+        assertEquals(listOf(zoom, notes, video), card.opened)
+        assertEquals(listOf(name(zoom), name(notes), name(video)).map(::listOf), announced)
+        assertAllSaved()
+    }
+
+    @Test
+    fun `chaque fichier est annonce des sa verification, ceux deja presents en premier`() {
+        card.beforeRead = { path, position -> if (path == zoom && position >= block) card.plugged = false }
+        run()
+        assertEquals(listOf(listOf(name(video))), announced)
+        assertEquals(2, progress.last().filesLeft)
+        assertEquals(block * 4 + 9 + 300L, progress.last().bytesLeft)
+
+        card.plugged = true
+        card.beforeRead = { _, _ -> }
+        announced.clear()
+        run()
+        assertEquals(listOf(name(video), name(zoom), name(notes)).map(::listOf), announced)
+        assertEquals(0, progress.last().filesLeft)
+        assertEquals(0, progress.last().bytesLeft)
+    }
+
+    @Test
+    fun `une copie non prouvee ou en echec n'est jamais annoncee`() {
+        ssd.configure = { it.deviceBytes = { null } }
+        run()
+        assertEquals(emptyList<List<String>>(), announced)
+        ssd.folders.clear()
+        ssd.configure = { it.alterOnDisk = { bytes -> bytes.copyOf().also { copy -> copy[0] = (copy[0] + 1).toByte() } } }
+        run()
+        assertEquals(emptyList<List<String>>(), announced)
     }
 
     @Test
