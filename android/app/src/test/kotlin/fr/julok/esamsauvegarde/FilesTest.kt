@@ -28,6 +28,7 @@ import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -89,6 +90,8 @@ class FilesTest {
             FilesModel.show(place)
             repeat(10) { FilesModel.back() }
         }
+        // L'état affiché suit avec un léger retard : sans attendre, l'écran s'ouvrirait sur l'ancien dossier.
+        runBlocking { withTimeout(20_000) { FilesModel.state.first { it.place == Place.entries.last() && it.path.isEmpty() } } }
     }
 
     private fun volume(id: String, label: String): File {
@@ -149,6 +152,15 @@ class FilesTest {
         assertEquals(listOf(Signal.UNKNOWN, Signal.CONFORM, Signal.UNKNOWN), ui { Place.CARD in it.problems }.signals("a.MP4"))
         unplug("5678-EF01")
         assertEquals("SSD débranché : plus rien à montrer", true, ui { Place.SSD in it.problems }.isEmpty)
+    }
+
+    @Test
+    fun `double appui sur un dossier, ouvert une seule fois`() {
+        FilesModel.show(Place.SSD)
+        FilesModel.refresh(context)
+        val esam = ui { it.place == Place.SSD && it.folders.isNotEmpty() }.folders.single()
+        repeat(2) { FilesModel.open(esam) }
+        assertEquals(listOf("ESAM"), ui { it.path.isNotEmpty() }.path.map { it.name })
     }
 
     /** L'écran met des espaces insécables : le test écrit des espaces simples. */
