@@ -428,7 +428,7 @@ class BackupRunner(
             is CopyResult.Cancelled -> throw Stop(BackupStatus.CANCELLED)
             is CopyResult.Failed -> {
                 logCopy(result.report, "failed")
-                fail(file, result.failure.problem, reason(result.failure))
+                fail(file, result.failure.problem, reason(result.failure, candidate.size))
             }
         }
     }
@@ -447,9 +447,10 @@ class BackupRunner(
         else -> null
     }
 
-    private fun reason(failure: CopyFailure) = when {
+    private fun reason(failure: CopyFailure, size: Long) = when {
         failure.reason == FailureReason.HASH_MISMATCH -> "La copie n'était pas identique à l'original : elle a été écartée."
         failure.side == StorageSide.SOURCE -> UNREADABLE
+        size > FAT32_LIMIT -> TOO_BIG
         else -> NOT_WRITTEN
     }
 
@@ -605,6 +606,8 @@ class BackupRunner(
         private val PART = Regex("\\.\\d{3,}$")
         private const val UNREADABLE = "Illisible sur la carte. Nettoyez les contacts de la carte, puis relancez."
         private const val NOT_WRITTEN = "Le téléphone n'a pas réussi à l'écrire sur le SSD."
+        private const val FAT32_LIMIT = 0xFFFF_FFFFL
+        private const val TOO_BIG = "$NOT_WRITTEN Plus de 4 Go : le SSD doit être au format exFAT."
         private const val UNPLUGS = "Un support se débranche à chaque essai de ce fichier. Vérifiez le câble et le lecteur, puis relancez."
         private const val EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         private val COLLISION_SUFFIX = Regex("_[0-9]+")

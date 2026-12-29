@@ -135,7 +135,8 @@ internal class BackupMemory(context: Context) {
         val safety = current.safety?.takeIf { it.toSend > 0 && it.sent < it.toSend } ?: return null
         val batch = queue.batches.firstOrNull { it.createdAtMs == current.batchAtMs } ?: return null
         val items = queue.items.filter { it.batchId == batch.id }
-        val sent = items.count { it.status.isArrived && it.upload.sha256 in current.hashes }
+        // Par contenu, et non par envoi : un même fichier envoyé deux fois ne remplace pas celui qui manque.
+        val sent = items.filter { it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }.count { it in current.hashes }
         val result = safety.copy(sent = sent, sendFailed = items.count { it.status == ItemStatus.FAILED })
         operation = current.copy(safety = result)
         if (result.copies == 2) markArchived(context, current.cardId)
