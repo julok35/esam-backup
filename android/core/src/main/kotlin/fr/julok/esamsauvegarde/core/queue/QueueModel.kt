@@ -113,8 +113,11 @@ data class QueueTotals(
 ) {
     /** « 62 % - 31 fichiers sur 84 - 24 Go sur 39 Go - 1 échec ». */
     val text: String
+        get() = listOfNotNull(percentDone(bytesArrived, bytes)?.let { "$it %" }, detail).joinToString(" - ")
+
+    /** Le même avancement, sans le pourcentage. */
+    val detail: String
         get() = listOfNotNull(
-            percentDone(bytesArrived, bytes)?.let { "$it %" },
             "$filesArrived ${if (filesArrived > 1) "fichiers" else "fichier"} sur $files",
             "${formatBytes(bytesArrived)} sur ${formatBytes(bytes)}",
             if (filesFailed > 0) "$filesFailed ${if (filesFailed > 1) "échecs" else "échec"}" else null,

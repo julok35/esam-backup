@@ -1,35 +1,39 @@
+/* Avancement et résultat d'un travail : vue complète, détail de la vitesse et rappel en bas d'écran. */
 package fr.julok.esamsauvegarde.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.formatDuration
 import fr.julok.esamsauvegarde.core.metrics.formatRate
+import fr.julok.esamsauvegarde.core.metrics.formatRemaining
+import fr.julok.esamsauvegarde.core.metrics.overallSpeed
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
 import fr.julok.esamsauvegarde.core.metrics.remainingMs
@@ -40,79 +44,139 @@ import fr.julok.esamsauvegarde.run.mainPhase
 import fr.julok.esamsauvegarde.run.outcomeGap
 import fr.julok.esamsauvegarde.run.outcomeLabel
 
-/** Essai en cours ou dernier essai terminé. */
-@Composable
-fun RunPanel(state: RunState, onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier.background(EsamColors.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("${state.kind.label}, ${state.title}", color = EsamColors.textSecondary, style = MaterialTheme.typography.bodyMedium)
-        if (state.outcome == null) Running(state, onCancel) else Finished(state)
-        SpeedChart(state.samples, showNetwork = state.kind.mainPhase == Phase.UPLOAD)
+/** Pourcentage de toute l'opération, ou de l'étape quand il n'y a qu'un fichier. */
+private val RunState.percent: Int?
+    get() = overall?.let { percentDone(it.bytesDone, it.bytesTotal) } ?: percentDone(bytesDone, bytesTotal)
+
+private val RunState.remaining: Long?
+    get() {
+        if (phase == Phase.WAITING || needsAction) return null
+        val total = overall ?: return remainingMs(bytesDone, bytesTotal, currentSpeed)
+        val counted = if (kind.mainPhase == Phase.COPY) setOf(Phase.COPY, Phase.VERIFY) else setOf(Phase.UPLOAD)
+        return remainingMs(total.bytesDone, total.bytesTotal, overallSpeed(phases, counted))
     }
+
+/** Ce qui compte pendant un travail : où il en est, combien de temps encore, et s'il faut agir. */
+@Composable
+internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val percent = state.percent
+    if (state.needsAction) Notice(state.message, Tone.WARNING)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(percent?.let { "$it %" } ?: "...", style = MaterialTheme.typography.displayLarge)
+        Column(Modifier.padding(bottom = 12.dp), horizontalAlignment = Alignment.End) {
+            Detail("Temps restant")
+            Text(
+                state.remaining?.let(::formatRemaining) ?: if (state.needsAction) "En pause" else "À venir",
+                style = MaterialTheme.typography.titleLarge.tabular(),
+            )
+        }
+    }
+    ProgressBar(percent, if (state.needsAction) EsamColors.warning else EsamColors.accent)
+    val detail = state.overall?.detail
+        ?: if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else null
+    if (detail != null) Text(detail, style = MaterialTheme.typography.titleMedium.tabular())
+    if (!state.needsAction) {
+        val step = if (state.phase == Phase.WAITING) state.message.ifBlank { "En attente" }
+        else "${phaseLabel(state.phase)}, ${formatRate(state.currentSpeed)}"
+        Detail(step)
+    }
+    val heat = state.samples.lastOrNull()?.device?.thermalStatus
+    if (heat != null && heat >= HOT) Notice("Le téléphone chauffe (${thermalLabel(heat).lowercase()}) : mettez-le à l'ombre, sans coque.", Tone.WARNING)
 }
 
 @Composable
-private fun Running(state: RunState, onCancel: () -> Unit) {
-    val percent = percentDone(state.bytesDone, state.bytesTotal)
-    Text(
-        listOfNotNull(phaseLabel(state.phase), percent?.takeIf { state.overall == null }?.let { "$it %" }).joinToString(" : "),
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.SemiBold,
-    )
-    val overall = state.overall
-    if (overall != null) Text(overall.text, style = MaterialTheme.typography.titleMedium)
-    val barPercent = if (overall == null) percent else percentDone(overall.bytesDone, overall.bytesTotal)
-    if (barPercent != null) {
-        LinearProgressIndicator(
-            progress = { barPercent / 100f },
-            modifier = Modifier.fillMaxWidth(),
-            color = state.phase.color,
-            trackColor = EsamColors.grid,
-        )
-    }
-    if (state.message.isNotBlank()) Text(state.message)
-    val stats = state.phases.find { it.phase == state.phase } ?: state.phases.find { it.phase == state.kind.mainPhase }
-    val remaining = if (state.phase == Phase.WAITING) null else remainingMs(
-        // La moyenne est plus stable pour une longue série de fichiers.
-        overall?.bytesDone ?: state.bytesDone, overall?.bytesTotal ?: state.bytesTotal,
-        if (overall == null) state.currentSpeed else stats?.averageSpeed ?: 0.0,
-    )
+internal fun ProgressBar(percent: Int?, color: Color = EsamColors.accent) {
+    val modifier = Modifier.fillMaxWidth().height(12.dp)
+    if (percent == null) LinearProgressIndicator(modifier, color = color, trackColor = EsamColors.grid)
+    else LinearProgressIndicator({ percent / 100f }, modifier, color = color, trackColor = EsamColors.grid, drawStopIndicator = {})
+}
+
+/** Vitesses, température et courbe : utiles pour comprendre une lenteur, cachées sinon. */
+@Composable
+internal fun RunDetails(state: RunState) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    FoldLine("Vitesse et température", open) { open = !open }
+    if (!open) return@Column
+    val stats = state.phases.find { it.phase == state.kind.mainPhase }
     Figures(
-        "Vitesse actuelle" to formatRate(state.currentSpeed),
+        "Actuelle" to formatRate(state.currentSpeed),
         "Moyenne" to formatRate(stats?.averageSpeed),
         "Maximum" to formatRate(stats?.maxSpeed),
-        "Volume" to if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else "-",
-        (if (overall == null) "Reste pour cette étape" else "Temps restant") to (remaining?.let(::formatDuration) ?: "-"),
         "Téléphone" to thermalLabel(state.samples.lastOrNull()?.device?.thermalStatus),
     )
-    StopButton(onCancel)
+    SpeedChart(state.samples, showNetwork = state.kind.mainPhase == Phase.UPLOAD)
+    for (phase in state.phases) {
+        Detail(
+            "${phaseLabel(phase.phase)} : ${formatBytes(phase.bytes)} en ${formatDuration(phase.activeMs)}, " +
+                "moyenne ${formatRate(phase.averageSpeed)}, maximum ${formatRate(phase.maxSpeed)}",
+        )
+    }
+}
+
+/** Résultat d'un travail : le verdict d'abord, puis une phrase par ligne. */
+@Composable
+internal fun RunVerdict(state: RunState) {
+    val outcome = state.outcome ?: return
+    Panel {
+        Verdict(outcomeLabel(outcome), outcome.tone)
+        outcomeGap(outcome)?.let { Body(it) }
+        state.message.lines().filter { it.isNotBlank() }.forEach { Body(it) }
+    }
 }
 
 @Composable
-private fun Finished(state: RunState) {
-    val outcome = state.outcome ?: return
-    Text(
-        outcomeLabel(outcome),
-        color = outcomeColor(outcome),
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.SemiBold,
-    )
-    outcomeGap(outcome)?.let { Text(it, color = outcomeColor(outcome)) }
-    if (state.message.isNotBlank()) Text(state.message)
-    for (stats in state.phases) {
-        Text(
-            "${phaseLabel(stats.phase)} : ${formatBytes(stats.bytes)} en ${formatDuration(stats.activeMs)}, " +
-                "moyenne ${formatRate(stats.averageSpeed)}, maximum ${formatRate(stats.maxSpeed)}",
-            style = MaterialTheme.typography.bodyMedium,
+internal fun Verdict(text: String, tone: Tone) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Ico(tone.icon, tint = tone.color)
+        Text(text, Modifier.weight(1f), color = tone.color, style = MaterialTheme.typography.titleLarge)
+    }
+
+/** Essai technique en cours ou terminé, avec tout son détail. */
+@Composable
+internal fun RunPanel(state: RunState, onCancel: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Detail("${state.kind.label}, ${state.title}")
+    if (state.outcome == null) {
+        RunProgress(state)
+        StopAction("Arrêter", "Le transfert en cours ne sera pas terminé.", onCancel)
+    } else {
+        RunVerdict(state)
+    }
+    RunDetails(state)
+}
+
+/** Arrêt confirmé : un appui par erreur ne doit pas couper une copie. */
+@Composable
+internal fun StopAction(text: String, consequence: String, onCancel: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    SecondaryAction(text) { confirming = true }
+    if (confirming) {
+        ConfirmDialog(
+            "Arrêter ?", "$consequence Les fichiers d'origine ne sont pas touchés.",
+            "Arrêter", onCancel, { confirming = false },
         )
     }
-    Text(
-        "Téléphone à la fin : ${thermalLabel(state.samples.lastOrNull()?.device?.thermalStatus)}",
-        color = EsamColors.textSecondary,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+}
+
+/** Rappel d'un travail en cours, montré dans les autres écrans. Un appui y ramène. */
+@Composable
+internal fun RunReminder(state: RunState, onOpen: () -> Unit) = Surface(
+    color = if (state.needsAction) EsamColors.warningContainer else EsamColors.surfaceHigh,
+) {
+    Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Voir le détail", onClick = onOpen).heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                if (state.needsAction) state.message else state.kind.label, Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium, maxLines = 2,
+            )
+            Text(state.percent?.let { "$it %" }.orEmpty(), style = MaterialTheme.typography.titleMedium.tabular())
+            Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
+        }
+        ProgressBar(state.percent, if (state.needsAction) EsamColors.warning else EsamColors.accent)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -120,43 +184,18 @@ private fun Finished(state: RunState) {
 private fun Figures(vararg figures: Pair<String, String>) {
     FlowRow(
         Modifier.fillMaxWidth(),
-        maxItemsInEachRow = 3,
+        maxItemsInEachRow = 2,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((label, value) in figures) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                Text(label, color = EsamColors.textSecondary, style = MaterialTheme.typography.labelMedium)
-                Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Detail(label)
+                Text(value, style = MaterialTheme.typography.titleMedium.tabular())
             }
         }
     }
 }
 
-@Composable
-private fun StopButton(onCancel: () -> Unit) {
-    var confirming by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        Text("Arrêter", color = EsamColors.text)
-    }
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Arrêter ?") },
-            text = { Text("Le transfert en cours ne sera pas terminé. Les fichiers d'origine ne sont pas touchés.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirming = false
-                        onCancel()
-                    },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = EsamColors.failure, contentColor = Color.Black),
-                ) { Text("Arrêter") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Continuer") }
-            },
-        )
-    }
-}
+/** À partir de « chauffe modérée », Android ralentit le téléphone. */
+private const val HOT = 2

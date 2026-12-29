@@ -1,26 +1,38 @@
+/* Navigation : trois onglets en bas, les réglages à part, et le rappel du travail en cours partout ailleurs. */
 package fr.julok.esamsauvegarde.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -29,24 +41,36 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.Runs
 import fr.julok.esamsauvegarde.run.label
 
-/** Onglets. Les essais du lot 1 restent accessibles tant qu'ils ne sont pas tous validés. */
-private enum class Screen(val label: String) { BACKUP("Carte"), SEND("Envoi"), ESSAYS("Essais"), JOURNALS("Journaux") }
+private enum class Place(val label: String, @param:DrawableRes val icon: Int) {
+    BACKUP("Carte", R.drawable.ic_sd_card),
+    SEND("Envoi", R.drawable.ic_cloud_upload),
+    HISTORY("Historique", R.drawable.ic_history),
 
-private val RunKind.screen: Screen get() = when (this) {
-        RunKind.BACKUP -> Screen.BACKUP
-        RunKind.QUEUE -> Screen.SEND
-        RunKind.COPY, RunKind.UPLOAD -> Screen.ESSAYS
+    /** Hors de la barre : ouverts depuis le haut de l'écran, puis depuis les réglages. */
+    SETTINGS("Réglages", R.drawable.ic_settings),
+    ESSAYS("Essais techniques", R.drawable.ic_info),
+    ;
+
+    val isTab: Boolean get() = this <= HISTORY
+}
+
+private val RunKind.place: Place
+    get() = when (this) {
+        RunKind.BACKUP -> Place.BACKUP
+        RunKind.QUEUE -> Place.SEND
+        RunKind.COPY, RunKind.UPLOAD -> Place.ESSAYS
     }
 
-/** Contenus des onglets. Ceux des essais sont placés dans une zone qui défile déjà. */
+/** Contenus des écrans. Ceux des essais sont placés dans une zone qui défile déjà. */
 class Screens(
     val backup: @Composable () -> Unit,
     val send: @Composable () -> Unit,
@@ -54,32 +78,47 @@ class Screens(
     val driveEssay: @Composable () -> Unit,
 )
 
-/** Cadre commun : les travaux en cours ou terminés en haut, les onglets dessous. */
+/** [onCancelEssay] : arrêt d'un essai technique. Les vrais travaux ont leur bouton dans leur écran. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EsamRoot(screens: Screens, onCancel: (RunKind) -> Unit) {
+fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
     val runs by RunHub.runs.collectAsStateWithLifecycle()
     AskNotificationsOnce()
+    // Ouverte depuis la notification, l'appli montre d'abord le travail en cours.
+    var place by rememberSaveable { mutableStateOf(runs.active.firstOrNull()?.kind?.place ?: Place.BACKUP) }
+    var tab by rememberSaveable { mutableStateOf(Place.BACKUP) }
+    val go: (Place) -> Unit = {
+        if (it.isTab) tab = it
+        place = it
+    }
+    BackHandler(place != Place.BACKUP) {
+        go(if (place == Place.ESSAYS) Place.SETTINGS else if (place == Place.SETTINGS) tab else Place.BACKUP)
+    }
+    val reminders = runs.active.filter { it.kind.place != place }
+
     EsamTheme {
         Surface(Modifier.fillMaxSize(), color = EsamColors.background) {
-            BoxWithConstraints(Modifier.safeDrawingPadding()) {
-                var selected by rememberSaveable { mutableStateOf(Screen.BACKUP) }
-                // Un travail terminé ne reste affiché que dans son onglet ; un travail en cours, partout.
-                val shown = runs.active + runs.all.filter { it.outcome != null && selected == it.kind.screen }
-                val panels: @Composable (Modifier) -> Unit = { modifier ->
-                    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        shown.forEach { run -> key(run.runId) { RunPanel(run, { onCancel(run.kind) }, Modifier.fillMaxWidth()) } }
-                    }
-                }
-                if (maxWidth > maxHeight) {
-                    Row {
-                        if (shown.isNotEmpty()) panels(Modifier.weight(1f).fillMaxHeight())
-                        Tabs(Modifier.weight(1f), screens, runs, selected) { selected = it }
-                    }
-                } else {
-                    val panelHeight = maxHeight * 0.5f
-                    Column {
-                        if (shown.isNotEmpty()) panels(Modifier.fillMaxWidth().heightIn(max = panelHeight))
-                        Tabs(Modifier.weight(1f), screens, runs, selected) { selected = it }
+            BoxWithConstraints(
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            ) {
+                CompositionLocalProvider(LocalOpenSettings provides { go(Place.SETTINGS) }) {
+                    if (maxWidth >= RAIL_WIDTH) {
+                        Row(Modifier.navigationBarsPadding().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
+                            Rail(place, go)
+                            Column(Modifier.weight(1f)) {
+                                Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
+                                reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
+                            }
+                        }
+                    } else {
+                        Column(Modifier.imePadding()) {
+                            Box(Modifier.weight(1f)) { Content(place, tab, screens, runs, go, onCancelEssay) }
+                            // Pendant une saisie, toute la hauteur va au formulaire et à son bouton.
+                            if (!WindowInsets.isImeVisible) {
+                                reminders.forEach { run -> RunReminder(run) { go(run.kind.place) } }
+                                Bar(place, go)
+                            }
+                        }
                     }
                 }
             }
@@ -88,40 +127,53 @@ fun EsamRoot(screens: Screens, onCancel: (RunKind) -> Unit) {
 }
 
 @Composable
-private fun Tabs(modifier: Modifier, screens: Screens, runs: Runs, selected: Screen, onSelect: (Screen) -> Unit) {
-    Column(modifier) {
-        PrimaryTabRow(selectedTabIndex = selected.ordinal, containerColor = EsamColors.background) {
-            Screen.entries.forEach { screen ->
-                Tab(
-                    selected = screen == selected,
-                    onClick = { onSelect(screen) },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                    selectedContentColor = EsamColors.text,
-                    unselectedContentColor = EsamColors.textSecondary,
-                    text = { Text(screen.label, textAlign = TextAlign.Center, maxLines = 2) },
-                )
-            }
-        }
-        when (selected) {
-            Screen.BACKUP -> screens.backup()
-            Screen.SEND -> screens.send()
-            Screen.ESSAYS -> Essays(screens)
-            Screen.JOURNALS -> JournalsScreen(runs)
-        }
+private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: (Place) -> Unit, onCancelEssay: (RunKind) -> Unit) = when (place) {
+    Place.BACKUP -> screens.backup()
+    Place.SEND -> screens.send()
+    Place.HISTORY -> HistoryScreen(runs)
+    Place.SETTINGS -> SettingsScreen(onBack = { go(tab) }, onEssays = { go(Place.ESSAYS) })
+    Place.ESSAYS -> Essays(screens, runs, onBack = { go(Place.SETTINGS) }, onCancelEssay)
+}
+
+@Composable
+private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColor = EsamColors.surface) {
+    Place.entries.filter { it.isTab }.forEach { item ->
+        NavigationBarItem(
+            selected = item == place,
+            onClick = { go(item) },
+            icon = { Icon(painterResource(item.icon), contentDescription = null) },
+            label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
+        )
     }
 }
 
 @Composable
-private fun Essays(screens: Screens) {
-    var drive by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        RadioLine(RunKind.COPY.label, !drive) { drive = false }
-        RadioLine(RunKind.UPLOAD.label, drive) { drive = true }
-        if (drive) screens.driveEssay() else screens.copyEssay()
+private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerColor = EsamColors.surface, windowInsets = WindowInsets(0)) {
+    Place.entries.filter { it.isTab }.forEach { item ->
+        NavigationRailItem(
+            selected = item == place,
+            onClick = { go(item) },
+            icon = { Icon(painterResource(item.icon), contentDescription = null) },
+            label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
+        )
     }
 }
 
-/** Demandée à l'ouverture : la fin d'un essai doit s'entendre téléphone verrouillé. */
+/** Essais du lot 1, gardés tant qu'ils ne sont pas tous validés. */
+@Composable
+private fun Essays(screens: Screens, runs: Runs, onBack: () -> Unit, onCancel: (RunKind) -> Unit) {
+    var drive by rememberSaveable { mutableStateOf(runs.send?.kind == RunKind.UPLOAD) }
+    ScreenFrame(Place.ESSAYS.label, onBack) {
+        ScrollBody {
+            runs.all.filter { it.kind.place == Place.ESSAYS }.forEach { run -> key(run.runId) { RunPanel(run) { onCancel(run.kind) } } }
+            RadioLine(RunKind.COPY.label, !drive) { drive = false }
+            RadioLine(RunKind.UPLOAD.label, drive) { drive = true }
+            if (drive) screens.driveEssay() else screens.copyEssay()
+        }
+    }
+}
+
+/** Demandée à l'ouverture : la fin d'un travail doit s'entendre téléphone verrouillé. */
 @Composable
 private fun AskNotificationsOnce() {
     val context = LocalContext.current
@@ -135,3 +187,6 @@ private fun AskNotificationsOnce() {
         }
     }
 }
+
+/** Largeur d'un téléphone couché : les onglets passent sur le côté. */
+private val RAIL_WIDTH = 600.dp

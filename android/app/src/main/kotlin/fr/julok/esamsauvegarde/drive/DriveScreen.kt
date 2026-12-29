@@ -8,7 +8,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -110,14 +109,10 @@ private fun Feedback(action: String?, message: ActionMessage?) {
     )
 }
 
-/** Aussi utilisé par l'écran d'envoi. */
 @Composable
-internal fun ConnectionStep(settings: DriveSettings, enabled: Boolean, title: String = "1. Connexion et dossier de l'année") {
-    val context = LocalContext.current
-    val google = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        DriveEssay.onFolderAnswer(context, it.data)
-    }
-    Step(title) {
+private fun ConnectionStep(settings: DriveSettings, enabled: Boolean) {
+    val open = rememberDriveConnect()
+    Step("1. Connexion et dossier de l'année") {
         val folder = settings.folder
         if (folder == null) {
             Body("Connectez-vous avec le compte ESAM, puis choisissez le dossier de l'année (par exemple « 2026 »).")
@@ -125,9 +120,6 @@ internal fun ConnectionStep(settings: DriveSettings, enabled: Boolean, title: St
             Body("Compte : ${settings.email}")
             Body("Dossier : ${folder.name}")
             Body("Choisir à nouveau remet à zéro le délai de 7 jours du point 3.")
-        }
-        val open = {
-            DriveEssay.chooseFolder(context) { google.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
         }
         if (folder == null) MainButton("Se connecter et choisir le dossier", enabled, open)
         else SecondButton("Changer de compte ou de dossier", enabled, open)

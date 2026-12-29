@@ -9,9 +9,10 @@ sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
 | `core/` | Logique sans Android, testée en JVM : `storage` (contrats), `copy` (copie et relecture), `drive` (client et envoi avec reprise), `metrics` (vitesse), `journal`, `naming`, `index` et `card` (règles de l'appli web, mêmes cas de test), `queue` (file d'envoi), `backup` (carte entière, ordre de copie, bilan) |
 | `app/backup` | Sauvegarde : carte et SSD vus à travers Android, déroulement (`BackupJob`), mise en file des fichiers vérifiés (`QueueFeeder`), écran, choix de l'ordre (`OrderSection`) |
 | `app/send` | Envoi : file en base (Room), transfert lancé par l'utilisateur, lien avec la copie en cours (`QueueFeed`), écrans |
-| `app/copy` | Essai B, et service `dataSync` de toutes les copies : accès à la carte (lecture seule) et au SSD (ajout seulement) |
+| `app/copy` | Essai B, service `dataSync` de toutes les copies, et lignes « Carte » et « SSD » des écrans : accès à la carte (lecture seule) et au SSD (ajout seulement) |
 | `app/drive` | Essai A : autorisation Google, transfert lancé par l'utilisateur |
-| `app/run`, `app/ui` | Essai en cours, notifications, état du téléphone, écrans |
+| `app/run` | Travail en cours, notifications, état du téléphone, journaux |
+| `app/ui` | Navigation, cadre des écrans, couleurs et tailles, éléments communs, historique, réglages |
 
 Les règles de sécurité sont portées par les types de `core/storage/Storage.kt` : la carte n'a aucune
 méthode d'écriture, le SSD ne sait que créer du neuf, seul un fichier tout juste créé peut être abandonné.
@@ -24,9 +25,29 @@ Java 21 et le SDK Android (`platforms;android-37.1`, `build-tools;37.0.0`), avec
 ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
+Voir les écrans sans téléphone : `ScreensTest` parcourt l'appli avec des supports simulés et garde une image de
+chaque écran, si un dossier est donné.
+
+```
+ESAM_CAPTURES=/chemin/du/dossier ./gradlew :app:testDebugUnitTest --tests '*ScreensTest*'
+```
+
 Version signée : `ESAM_KEYSTORE_PROPERTIES=<fichier hors du dépôt> ./gradlew :app:assembleRelease`. Ce fichier
 donne `storeFile`, `storePassword`, `keyAlias` et `keyPassword`. **Jamais de clé ni de mot de passe dans le
 dépôt, qui est public.**
+
+## Choix des écrans
+
+- Trois onglets en bas (Carte, Envoi, Historique). Ce qui se règle une fois, et les essais du lot 1, sont derrière
+  la roue dentée.
+- Un seul bouton plein par écran, toujours visible en bas (`ScreenFrame`). Il dit l'étape suivante, ou ce qui
+  manque : « Branchez la carte ».
+- La présence de la carte et du SSD est regardée toutes les 3 secondes tant que l'écran est ouvert et que rien ne
+  travaille.
+- Le vert ne sert qu'à une réussite prouvée, l'orange à ce qui demande une action. Une icône et un mot
+  accompagnent toujours la couleur.
+- Icônes : Material Icons de Google (licence Apache 2.0), copiées une à une dans `res/drawable` plutôt que
+  d'ajouter une dépendance.
 
 ## Choix des lots 2 à 4
 
@@ -38,7 +59,7 @@ dépôt, qui est public.**
   sinon « carte complète » et « deux copies » ne voudraient plus rien dire. L'envoi suit le même ordre.
 - Pendant la copie, un fichier n'entre dans la file qu'une fois relu sur le SSD. Tous rejoignent le même lot,
   noté dès le premier : une reprise le complète. « Vider la file » pendant la copie annule l'envoi de la carte.
-- L'envoi enchaîné est confié à Android dès l'appui sur « Démarrer », seul moment où l'appli est visible à coup
+- L'envoi enchaîné est confié à Android dès l'appui sur « Sauvegarder et envoyer », seul moment où l'appli est visible à coup
   sûr. Il attend dans son propre service la fin de la copie, ou son premier fichier vérifié.
 - Avant chaque copie, son nom provisoire est noté sur le téléphone (`BackupMemory`) : après une coupure, seuls
   ces fichiers-là peuvent être effacés du SSD.
