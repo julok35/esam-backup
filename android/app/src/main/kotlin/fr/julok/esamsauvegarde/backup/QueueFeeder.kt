@@ -93,14 +93,15 @@ internal class QueueFeeder(
         if (fresh.isNotEmpty()) add(fresh, plan.copy(files = files))
         // Android n'accepte un nouvel envoi que si l'appli est visible : celui posé au départ attend déjà.
         val waiting = hasWork && !queue.state.value.settings.paused
-        if (waiting && !SendJobService.isPending(context) && !SendJobService.running.value && !SendJobService.schedule(context, queue)) {
+        if (waiting && !SendJobService.isPending(context) && !SendJobService.running.value && !scheduleSend(context, queue)) {
             RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, et relancez l'envoi.")
         }
         return plan
     }
 
     private fun add(entries: List<IndexEntry>, plan: SendPlan) {
-        val year = DriveSettingsStore.get(context).settings.value.folder ?: throw IOException("Drive non connecté")
+        // Une carte du 31 décembre sauvegardée en janvier va dans le dossier de son année.
+        val year = DriveSettingsStore.get(context).settings.value.folderFor(operation.target.yearNumber) ?: throw IOException("Drive non connecté")
         val createdAtMs = batch?.createdAtMs ?: System.currentTimeMillis().also {
             // Noté avant : après une coupure, la reprise complétera ce lot au lieu d'en ouvrir un autre.
             BackupMemory(context).operation = operation.copy(batchAtMs = it)

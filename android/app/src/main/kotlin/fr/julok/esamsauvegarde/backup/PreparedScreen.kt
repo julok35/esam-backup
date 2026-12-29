@@ -16,9 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.julok.esamsauvegarde.core.backup.MediaType
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
-import fr.julok.esamsauvegarde.core.card.CardStatus
+import fr.julok.esamsauvegarde.core.backup.mediaTypeOf
 import fr.julok.esamsauvegarde.core.card.assessCardHealth
+import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.core.naming.nameKey
@@ -44,7 +46,13 @@ import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.number
 
 @Composable
-internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
+internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) =
+    if (prepared.plan.nothingNew) NothingNewScreen(ui, prepared, free) else InterventionScreen(ui, prepared, free)
+
+internal fun cardTitle(prepared: PreparedBackup) = prepared.known?.label?.let { "Carte reconnue : $it" } ?: "Carte analysée"
+
+@Composable
+private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
     val context = LocalContext.current
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -58,7 +66,7 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
     val send = drive.folder != null && sendWanted
 
     ScreenFrame(
-        prepared.known?.label?.let { "Carte reconnue : $it" } ?: "Carte analysée",
+        cardTitle(prepared),
         onBack = { BackupModel.leave() },
         action = {
             if (folder == null) StatusLine("Sans animal ni commune, le dossier sera nommé « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
@@ -72,8 +80,17 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
         },
     ) {
         ScrollBody {
-            ui.error?.let { Notice(it) }
+            ui.error?.let { Notice(it, ui.errorTone) }
+            CardChanged(ui.plugged, prepared)
             Summary(prepared)
+            CardWarnings(prepared)
+            ui.interrupted?.let {
+                Notice(
+                    "La sauvegarde interrompue de « ${it.target.intervention} » ne pourra plus être reprise si vous démarrez celle-ci. " +
+                        "Ses fichiers déjà copiés restent sur le SSD : pour la finir, analysez de nouveau sa carte.",
+                    Tone.WARNING,
+                )
+            }
 
             SectionTitle("Intervention")
             if (ui.nearby.isNotEmpty()) {
@@ -95,7 +112,8 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
 
             SectionTitle("Envoi")
             Panel {
-                val year = drive.folder
+                val interventionYear = existing?.year?.toIntOrNull() ?: ui.date.year
+                val year = drive.folderFor(interventionYear)
                 if (year == null) {
                     Body("Sauvegarde sur le SSD seulement.")
                     Detail("Pour envoyer aussi, connectez d'abord le Drive dans l'onglet Envoi.")
@@ -107,11 +125,8 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
                             if (ui.sendWhileCopying) "La copie peut être plus lente." else "Sinon, l'envoi commence une fois toute la carte copiée.",
                             ui.sendWhileCopying,
                         ) { BackupModel.setSendWhileCopying(context, it) }
-                        SwitchLine(
-                            "Utiliser aussi les données mobiles",
-                            if (mobile) "Jusqu'à ${formatBytes(prepared.scan.bytes)} sur votre forfait." else "Sinon, l'envoi attend le Wi-Fi.",
-                            mobile,
-                        ) { mobile = it }
+                        MobileSwitch(prepared, mobile) { mobile = it }
+                        YearMismatch(year.name, interventionYear)
                     }
                 }
             }
@@ -119,33 +134,60 @@ internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolea
     }
 }
 
-/** Contenu de la carte, et tout ce qu'il faut savoir avant de démarrer. */
+/** Ce qu'il y a à copier, puis tout ce que contient la carte. */
 @Composable
-private fun Summary(prepared: PreparedBackup) {
+private fun Summary(prepared: PreparedBackup) = Panel {
     val summary = prepared.plan.summary
-    val known = prepared.known
     val toCopy = summary.copy + summary.hashThenDecide
-    if (prepared.plan.nothingNew) {
-        val copies = if (known?.status == CardStatus.ARCHIVED) "deux copies vérifiées, SSD et Drive" else "une copie vérifiée, sur le SSD"
-        Notice("Rien de nouveau : les ${files(prepared.scan.files.size)} sont déjà sur le SSD. Pour cette carte : $copies.", Tone.SUCCESS)
-        // Le vert de « rien de nouveau » ne doit pas passer pour un feu vert au formatage.
-        if (known?.status != CardStatus.ARCHIVED) Notice("Ne pas formater la carte : une seule copie vérifiée, sur le SSD.", Tone.WARNING)
-    } else {
-        Panel {
-            Text("${files(toCopy.count)} à copier, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
-            // Rien de déjà copié : le total de la carte est le nombre du dessus.
-            if (summary.skipQuick.count > 0) Detail(
-                "Sur la carte : ${files(prepared.scan.files.size)}, ${formatBytes(prepared.scan.bytes)}. " +
-                    "Déjà sur le SSD : ${number(summary.skipQuick.count)}.",
-            )
-        }
+    Text("${files(toCopy.count)} à copier, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
+    if (summary.skipQuick.count > 0) Detail("Déjà sur le SSD : ${number(summary.skipQuick.count)}.")
+    CardContent(prepared)
+}
+
+/** Android peut rendre un dossier illisible comme vide, sans erreur : seul l'appareil permet de s'en apercevoir. */
+@Composable
+internal fun CardContent(prepared: PreparedBackup) {
+    val scan = prepared.scan
+    val types = remember(prepared) {
+        // Un « .SRT » suit sa vidéo pour l'ordre de copie, mais l'appareil ne le compte pas.
+        scan.files.groupingBy { file -> file.candidate.name.let { if (it.endsWith(".srt", ignoreCase = true)) null else mediaTypeOf(it) } }.eachCount()
     }
+    Body("Lu sur la carte : ${files(scan.files.size)}, ${formatBytes(scan.bytes)}.")
+    val counts = listOf(MediaType.VIDEO to "vidéo", MediaType.PHOTO to "photo", null to "autre").mapNotNull { (type, word) ->
+        types[type]?.let { "${number(it)} $word${if (it > 1) "s" else ""}" }
+    }
+    Detail((if (counts.isEmpty()) "" else "${counts.joinToString(", ")}. ") + "Comparez avec l'appareil : s'il en montre plus, rebranchez la carte et analysez de nouveau.")
+}
+
+/** Ce qu'il faut savoir avant de démarrer. */
+@Composable
+internal fun CardWarnings(prepared: PreparedBackup) {
     if (!prepared.hasRoom) Notice("Le SSD n'a plus assez de place : ${formatBytes(prepared.freeBytes ?: 0)} libres. Branchez-en un autre.")
     if (prepared.scan.unreadable.isNotEmpty()) {
         Notice("Illisible sur la carte : ${prepared.scan.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis analysez de nouveau.")
     }
     prepared.warning?.let { Notice(it, Tone.WARNING) }
-    known?.let(::assessCardHealth)?.reasons?.forEach { Notice(it.userMessage, Tone.WARNING) }
+    prepared.known?.let(::assessCardHealth)?.reasons?.forEach { Notice(it.userMessage, Tone.WARNING) }
+}
+
+/** L'analyse affichée ne vaut que pour la carte qui a été lue. */
+@Composable
+internal fun CardChanged(plugged: PluggedCard, prepared: PreparedBackup) {
+    if (plugged is PluggedCard.Known && plugged.balance.cardId != prepared.balance.cardId) {
+        Notice("Ce n'est plus la carte analysée. Revenez en arrière, puis analysez celle-ci.", Tone.WARNING)
+    }
+}
+
+@Composable
+internal fun MobileSwitch(prepared: PreparedBackup, checked: Boolean, onChange: (Boolean) -> Unit) = SwitchLine(
+    "Utiliser aussi les données mobiles",
+    if (checked) "Jusqu'à ${formatBytes(prepared.scan.bytes)} sur votre forfait." else "Sinon, l'envoi attend le Wi-Fi.",
+    checked, onChange = onChange,
+)
+
+@Composable
+internal fun YearMismatch(folderName: String, year: Int) {
+    yearFolderMismatch(folderName, year)?.let { StatusLine(it, Tone.WARNING, style = MaterialTheme.typography.bodyMedium) }
 }
 
 /** Appareils déjà saisis, en un appui. */

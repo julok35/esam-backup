@@ -38,15 +38,20 @@ import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.BackupUi
 import fr.julok.esamsauvegarde.backup.Operation
 import fr.julok.esamsauvegarde.backup.PreparedScreen
+import fr.julok.esamsauvegarde.backup.SdCard
+import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardSafety
+import fr.julok.esamsauvegarde.core.backup.IndexStore
 import fr.julok.esamsauvegarde.core.backup.CardScan
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.ScannedFile
 import fr.julok.esamsauvegarde.core.card.CardFingerprint
 import fr.julok.esamsauvegarde.core.card.CardRecord
+import fr.julok.esamsauvegarde.core.card.createCardRecord
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
@@ -59,6 +64,7 @@ import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.SendPlan
+import fr.julok.esamsauvegarde.core.queue.SendReadiness
 import fr.julok.esamsauvegarde.core.queue.SourcePart
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.drive.DriveFolder
@@ -78,6 +84,7 @@ import fr.julok.esamsauvegarde.send.SendStep
 import fr.julok.esamsauvegarde.send.SendUi
 import fr.julok.esamsauvegarde.ui.EsamTheme
 import java.io.File
+import java.security.MessageDigest
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -99,7 +106,7 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowSystemClock
 
 /** Largeur et hauteur utiles du Galaxy S24 Ultra, thème sombre. */
-private const val PHONE = "w412dp-h915dp-night-xhdpi"
+internal const val PHONE = "w412dp-h915dp-night-xhdpi"
 private const val LONG_NAME = "2026-10-18 Dolly, Max, Ficelle et les trois chèvres du refuge - Saint-Pierre-de-Chartreuse, vallon de Pratcel"
 
 /** Une fenêtre ouverte par-dessus l'écran se dessine à part. */
@@ -122,7 +129,7 @@ private fun ComposeTestRule.checkTargets(name: String) {
 }
 
 /** Contrôle l'écran, puis en garde l'image si un dossier de captures est demandé. */
-private fun ComposeTestRule.shot(name: String) {
+internal fun ComposeTestRule.shot(name: String) {
     waitForIdle()
     checkTargets(name)
     val folder = File(System.getProperty("esam.captures") ?: return).apply { mkdirs() }
@@ -168,7 +175,57 @@ abstract class PluggedScreens {
             this.ssd = FakeDocuments.tree("SSD1-0001")
         }
         BackupModel.leave()
+        // Le vrai contrôle interrogerait Google.
+        BackupModel.askDrive = { _, _, _ -> SendReadiness(SendReadiness.Level.READY, "Prêt : l'envoi ira dans « 2026 ».") }
         SendModel.close()
+    }
+
+    private fun store() = SsdStore(context, FakeDocuments.tree("SSD1-0001"))
+
+    private fun inspect(volume: String) = PreparedBackup.inspect(SdCard(context, FakeDocuments.tree(volume)), store(), 0)
+
+    /**
+     * Note sur le SSD simulé ce que laisse une sauvegarde vérifiée, impossible à prouver sur Android simulé : les
+     * [count] premiers fichiers de la carte, l'index et la fiche. [onDrive] : Drive a tout confirmé. Rend le numéro de la fiche.
+     */
+    internal fun recordCard(
+        count: Int = Int.MAX_VALUE, onDrive: Boolean = false, volume: String = "1234-ABCD", label: String = "Drone M30T",
+        target: BackupTarget = BackupTarget("2026", "2026-10-18 Dolly et Max - Mont Granier", "Drone M30T"),
+    ): String {
+        val card = inspect(volume)
+        val entries = card.scan.files.take(count).map { file ->
+            val path = target.path + file.candidate.name
+            File(FakeDocuments.volumes.getValue("SSD1-0001"), "ESAM/" + path.joinToString("/")).apply { parentFile?.mkdirs() }
+                .writeBytes(ByteArray(file.candidate.size.toInt()))
+            val sha = MessageDigest.getInstance("SHA-256").digest(path.joinToString("/").toByteArray()).joinToString("") { "%02x".format(it) }
+            IndexEntry(sha, file.candidate.size, file.candidate.name, file.candidate.mtime, path.joinToString("/"), target.source, target.intervention, "2026-10-18T10:00:00.000Z")
+        }
+        val ssd = store()
+        IndexStore(ssd).save(MediaIndex(IndexStore(ssd).peek().entries + entries))
+        val hashes = entries.mapTo(HashSet()) { it.sha256 }
+        val book = CardBook(ssd)
+        val record = createCardRecord(card.fingerprint, "2026-10-18T10:00:00.000Z", label).copy(contents = hashes)
+        book.save(record)
+        if (onDrive) check(book.confirmOnDrive(record.id, hashes, "2026-10-18T12:00:00.000Z"))
+        return record.id
+    }
+
+    /** Une carte de plus, autorisée en lecture seule, qui devient la carte choisie. */
+    protected fun plugOther(volume: String = "5678-EF00") {
+        val other = temporary.newFolder(volume)
+        File(other, "DCIM/100GOPRO").mkdirs()
+        File(other, "DCIM/100GOPRO/GOPR0001.MP4").writeBytes(ByteArray(7_000))
+        FakeDocuments.volumes[volume] = other
+        context.contentResolver.takePersistableUriPermission(FakeDocuments.tree(volume), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        CopyMemory(context).card = FakeDocuments.tree(volume)
+    }
+
+    @After
+    fun forgetScreens() {
+        // Gardé tant que l'appli vit, donc d'un test à l'autre.
+        BackupModel.leave()
+        BackupModel.forget(context)
+        BackupModel.askDrive = { _, _, _ -> SendReadiness(SendReadiness.Level.READY, "") }
     }
 
     protected fun connectDrive() = DriveSettingsStore.get(context).update {
@@ -192,14 +249,19 @@ abstract class PluggedScreens {
         shown.any { text in it.replace('\u00A0', ' ') }
     }
 
-    protected fun waitForSsd() = screen.waitUntil(20_000) { screen.onAllNodesWithText("Branché").fetchSemanticsNodes().isNotEmpty() }
+    /** « Branché », suivi de la place libre une fois l'index écrit. */
+    protected fun waitForSsd() = screen.waitUntil(20_000) { (screen.onAllNodesWithText("Branché").fetchSemanticsNodes() + screen.onAllNodes(contains("Branché :")).fetchSemanticsNodes()).isNotEmpty() }
 
     protected fun shot(name: String) = screen.shot(name)
 
     /** Dernière sauvegarde terminée, relue comme au retour dans l'appli. */
     internal fun showBackup(target: BackupTarget, safety: CardSafety?, outcome: RunOutcome? = null, message: String = "") {
-        BackupMemory(context).operation =
-            Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false, safety = safety, batchAtMs = 1)
+        // Sur la carte simulée comme dans le bilan : tout, ou un fichier manquant.
+        val cardId = if (safety == null) null else recordCard(if (safety.complete) Int.MAX_VALUE else 2, onDrive = safety.copies == 2)
+        BackupMemory(context).operation = Operation(
+            target, "2026-10-18T10:00:00.000Z", inspect("1234-ABCD").fingerprint.id, send = true, olderSafe = false,
+            cardId = cardId, safety = safety, batchAtMs = 1,
+        )
         if (outcome != null) checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte")).finish(outcome, message)
         refresh()
         waitForSsd()
@@ -263,9 +325,7 @@ class ScreensTest : PluggedScreens() {
     fun `sauvegarde en cours, support debranche, puis bilan`() {
         val target = BackupTarget("2026", "2026-10-18 Dolly et Max - Mont Granier", "Drone M30T")
         val memory = BackupMemory(context)
-        memory.operation = Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false)
-        refresh()
-        waitForSsd()
+        showBackup(target, null)
         waitFor("Reprendre la sauvegarde")
         waitFor("Ne pas formater la carte")
         shot("carte-6-interrompue")
@@ -292,7 +352,7 @@ class ScreensTest : PluggedScreens() {
             shot("carte-5-debranchee")
         } finally {
             memory.operation = memory.operation?.copy(
-                cardId = "carte-1", safety = CardSafety(complete = true, saved = 84, toSend = 84, sent = 0), batchAtMs = 1,
+                cardId = recordCard(), safety = CardSafety(complete = true, saved = 84, toSend = 84, sent = 0), batchAtMs = 1,
             )
             run.finish(
                 RunOutcome.VERIFIED,
@@ -303,12 +363,14 @@ class ScreensTest : PluggedScreens() {
         }
         refresh()
         waitForSsd()
-        waitFor("Dernière carte")
+        waitFor("Dernière sauvegarde")
         shot("carte-7-bilan")
         // L'envoi terminé, l'ancien « Ne pas formater » ne doit plus contredire le bilan.
+        recordCard(onDrive = true)
         memory.operation = memory.operation?.let { it.copy(safety = it.safety?.copy(sent = 84)) }
         refresh()
         waitFor("Drive : 84 fichiers vérifiés")
+        waitFor("La carte peut être formatée dans l'appareil.")
         screen.onAllNodes(contains("Ne pas formater")).assertCountEquals(0)
         shot("carte-8-deux-copies")
         screen.onNodeWithText("Historique").performClick()
@@ -460,7 +522,8 @@ class HardScreensTest : PluggedScreens() {
             target, CardSafety(complete = false, saved = 81, toSend = 84, sent = 40, sendFailed = 2), RunOutcome.FAILED,
             "3 fichiers n'ont pas pu être copiés. Nettoyez les contacts de la carte, puis relancez.",
         )
-        waitFor("Ne pas formater la carte")
+        waitFor("Ne pas formater")
+        waitFor("1 fichier de cette carte n'est pas sauvegardé.")
         waitFor("81 fichiers vérifiés")
         screen.onAllNodes(contains("peut être formatée")).assertCountEquals(0)
         shot("dur-incomplete")
@@ -568,8 +631,9 @@ class HardScreensTest : PluggedScreens() {
         showBackup(target, oneCopy.copy(sent = 84))
         waitFor("Deux copies vérifiées")
         shot("clair-2-deux-copies")
+        File(FakeDocuments.volumes.getValue("1234-ABCD"), "DCIM/DJI_001/DJI_20261018153205_0002_W.MP4").writeBytes(ByteArray(40_000))
         screen.onNodeWithText("Analyser la carte").performClick()
-        waitFor("3 fichiers à copier")
+        waitFor("1 fichier à copier")
         shot("clair-3-analysee")
         screen.onNodeWithContentDescription("Retour").performClick()
         fillQueue(listOf("W", "Z", "T").map { plannedFile("DJI_20261018143205_0001_$it.MP4", 4_200_000_000) }) { ids ->
@@ -655,6 +719,8 @@ class PreparedScreensTest {
     val screen = createComposeRule()
 
     private fun show(count: Int, saved: Boolean = false, freeBytes: Long? = 800_000_000_000, unreadable: List<String> = emptyList(), known: CardRecord? = null) {
+        // Gardé tant que l'appli vit, donc d'une classe de test à l'autre.
+        DriveSettingsStore.get(RuntimeEnvironment.getApplication()).update { it.copy(folder = null) }
         val files = (1..count).map { ImportCandidate("DJI_20261018_%05d_W.MP4".format(it), 480_000_000, 1_000L * it, "DCIM/$it") }
         val index = if (!saved) MediaIndex() else MediaIndex(
             files.map { IndexEntry("%064x".format(it.mtime), it.size, it.name, it.mtime, "01 - Secours/2026/x/${it.name}", "Drone", "x", "2026-10-18T10:00:00Z") },
