@@ -16,6 +16,12 @@ data class ImportStats(
     val readErrors: Int,
 )
 
+/**
+ * Fichier de la carte dont le contenu est sur le SSD à un autre titre : même contenu deux fois sur la carte, ou
+ * autre nom, autre date. Son empreinte a été calculée à la lecture de la carte.
+ */
+data class ProvenFile(val relativePath: String, val size: Long, val mtime: Long, val sha256: String)
+
 data class CardRecord(
     /** Identifiant de la première empreinte : reste le même si l'empreinte évolue. */
     val id: String,
@@ -34,6 +40,8 @@ data class CardRecord(
     val contents: Set<String>? = null,
     /** Empreintes confirmées par Drive pour les fichiers de cette carte. Null : fiche d'une version plus ancienne. */
     val onDrive: Set<String>? = null,
+    /** Fichiers que leur nom, leur taille et leur date ne suffisent pas à retrouver dans l'index. */
+    val proven: List<ProvenFile> = emptyList(),
 ) : KnownCard
 
 /** Nombre de sauvegardes gardées dans l'historique. */

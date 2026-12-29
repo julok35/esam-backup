@@ -70,19 +70,20 @@ data class CardBalance(
             val matched = prepared.plan.files.filter { it.decision == PlanDecision.SKIP_QUICK }.mapNotNull { it.match }
             val unreadable = prepared.scan.unreadable.size
             val missing = prepared.scan.files.size - matched.size + unreadable
-            val onDrive = prepared.known?.onDrive.orEmpty()
+            val card = prepared.record
+            val onDrive = card?.onDrive.orEmpty()
             val notOnDrive = matched.count { it.sha256 !in onDrive }
             val files = prepared.scan.files.size + unreadable
             val state = when {
                 prepared.scan.isPartial -> CardState.INCOMPLETE
                 files == 0 -> CardState.EMPTY
-                matched.isEmpty() && prepared.known == null -> CardState.NEVER_SAVED
+                matched.isEmpty() && card == null -> CardState.NEVER_SAVED
                 missing > 0 -> CardState.INCOMPLETE
                 notOnDrive > 0 -> CardState.ONE_COPY
                 else -> CardState.TWO_COPIES
             }
             return CardBalance(
-                prepared.known?.id ?: prepared.fingerprint.id, prepared.known?.label, prepared.known?.lastImportAt,
+                card?.id ?: prepared.fingerprint.id, card?.label, card?.lastImportAt,
                 plugged = true, state, files, missing, notOnDrive,
             )
         }

@@ -157,7 +157,7 @@ class DriveUpload(
             journal.log("source_differs_from_card")
             throw DriveException(
                 DriveErrorKind.ACTION_REQUIRED, NOT_THE_CARD_COPY,
-                "Ce fichier du SSD n'est plus identique à celui de la carte. Il n'est pas envoyé : gardez la carte.",
+                NOT_THE_CARD_COPY_TEXT,
             )
         }
         // Contenu prouvé identique, seule la date diffère : les octets déjà envoyés restent bons.
@@ -275,6 +275,10 @@ class DriveUpload(
 
         /** Le SSD ne contient plus ce qui a été lu sur la carte. */
         const val NOT_THE_CARD_COPY = "notTheCardCopy"
+
+        /** Reste seul dans la file après l'échec : c'est à lui que la copie abîmée se reconnaît. */
+        const val NOT_THE_CARD_COPY_TEXT =
+            "Ce fichier du SSD n'est plus identique à celui de la carte. Il n'est pas envoyé : gardez la carte."
 
         /** Aucune réponse de Google, contrairement à un refus de sa part. */
         const val NETWORK = "network"

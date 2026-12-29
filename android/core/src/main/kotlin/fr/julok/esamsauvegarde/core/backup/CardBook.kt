@@ -6,6 +6,7 @@ import fr.julok.esamsauvegarde.core.card.CardFingerprint
 import fr.julok.esamsauvegarde.core.card.CardRecord
 import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.ImportStats
+import fr.julok.esamsauvegarde.core.card.ProvenFile
 import fr.julok.esamsauvegarde.core.card.transitionCard
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -33,9 +34,10 @@ class CardBook(private val ssd: BackupStore) {
      * Null si les fiches existent mais ne se lisent pas : elles ne sont alors pas remplacées. Le second
      * exemplaire sert si une coupure a abîmé le premier.
      */
-    fun load(): List<CardRecord>? {
+    fun load(): List<CardRecord>? = synchronized(LOCK) {
+        // Sous verrou : pendant une écriture, les deux exemplaires lus l'un après l'autre pourraient sembler abîmés.
         val texts = listOf(FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem)
-        return if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
+        if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
     }
 
     /** Fiches entières, écrites par une version plus récente : à ne pas remplacer par un ancien exemplaire. */
@@ -62,7 +64,10 @@ class CardBook(private val ssd: BackupStore) {
     fun save(card: CardRecord) = synchronized(LOCK) {
         val cards = load() ?: return@synchronized
         val confirmed = cards.firstOrNull { it.id == card.id }?.onDrive
-        write(cards, if (confirmed == null) card else card.copy(onDrive = confirmed + card.onDrive.orEmpty()))
+        val merged = if (confirmed == null) card else card.copy(onDrive = confirmed + card.onDrive.orEmpty())
+        // Un fichier déjà sur le SSD, mais jamais envoyé, a pu rejoindre la carte sans rien copier.
+        val proven = merged.contents.let { it == null || merged.onDrive.orEmpty().containsAll(it) }
+        write(cards, if (merged.status == CardStatus.SAVED || proven) merged else merged.copy(status = CardStatus.SAVED, statusChangedAt = merged.lastImportAt ?: merged.statusChangedAt))
     }
 
     /**
@@ -124,6 +129,13 @@ class CardBook(private val ssd: BackupStore) {
         }
         card.contents?.let { putHashes("contents", it) }
         card.onDrive?.let { putHashes("onDrive", it) }
+        if (card.proven.isNotEmpty()) {
+            putJsonArray("proven") {
+                card.proven.forEach {
+                    add(buildJsonObject { put("path", it.relativePath); put("size", it.size); put("mtime", it.mtime); put("sha256", it.sha256) })
+                }
+            }
+        }
     }
 
     private fun JsonObjectBuilder.putHashes(key: String, hashes: Set<String>) {
@@ -154,6 +166,8 @@ class CardBook(private val ssd: BackupStore) {
             },
             contents = card.hashes("contents"),
             onDrive = card.hashes("onDrive"),
+            proven = if ("proven" !in card) emptyList()
+            else card.list("proven").map { ProvenFile(it.text("path"), it.number("size"), it.number("mtime"), it.text("sha256")) },
         )
     }
 

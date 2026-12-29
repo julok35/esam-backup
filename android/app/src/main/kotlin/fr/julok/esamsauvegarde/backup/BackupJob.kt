@@ -60,6 +60,7 @@ internal class BackupJob(
         val ssd = SsdStore(context, ssdTree)
         val feeder = QueueFeeder(context, operation, ssd, session)
         try {
+            memory.distrustChanged(ssd, QueueStore.get(context).state.value)
             feeder.open()
             copy(operation, card, ssd, feeder) { requireUsableVolumes(context.contentResolver, cardTree, ssdTree) }
         } finally {
@@ -154,10 +155,10 @@ internal class BackupJob(
         val (here, elsewhere) = report.saved.partition(feeder::isHere)
         var safety = CardSafety(
             complete = report.status == BackupStatus.COMPLETE, saved = report.saved.size,
-            // La fiche dit fichier par fichier ce que Drive a confirmé.
+            // La fiche dit fichier par fichier ce que Drive a confirmé. Sans fiche, sur un autre SSD par exemple, rien ne le dit.
             older = report.onDrive.let { sure ->
                 val hashes = elsewhere.mapTo(HashSet()) { it.sha256 }
-                if (sure != null) hashes.count { it !in sure } else if (operation.olderSafe) 0 else hashes.size
+                if (sure != null) hashes.count { it !in sure } else hashes.size
             },
         )
         var problem: String? = null

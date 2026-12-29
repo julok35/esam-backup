@@ -3,12 +3,15 @@ package fr.julok.esamsauvegarde.core.backup
 import fr.julok.esamsauvegarde.core.card.CardFile
 import fr.julok.esamsauvegarde.core.card.CardFingerprint
 import fr.julok.esamsauvegarde.core.card.CardRecord
+import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.cardFingerprint
 import fr.julok.esamsauvegarde.core.card.matchCard
+import fr.julok.esamsauvegarde.core.index.DEFAULT_MTIME_TOLERANCE_MS
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.ImportPlan
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.index.planImport
+import fr.julok.esamsauvegarde.core.index.sameMtime
 import fr.julok.esamsauvegarde.core.naming.RESCUE_FOLDER
 import fr.julok.esamsauvegarde.core.naming.fallbackInterventionName
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
@@ -89,8 +92,8 @@ class PreparedBackup(
     val index: MediaIndex,
     val plan: ImportPlan,
     val fingerprint: CardFingerprint,
-    /** Fiche de la carte si elle a déjà été sauvegardée. */
-    val known: CardRecord?,
+    /** Fiche telle qu'elle est écrite sur le SSD. */
+    internal val record: CardRecord?,
     val warning: String?,
     /** Place libre sur le SSD, si le téléphone la connaît. */
     val freeBytes: Long?,
@@ -107,6 +110,14 @@ class PreparedBackup(
 
     /** Bilan de cette carte, telle qu'elle vient d'être lue. */
     val balance: CardBalance by lazy { CardBalance.of(this) }
+
+    /**
+     * Fiche de la carte si elle a déjà été sauvegardée. « Archivée » date du dernier envoi : ce statut n'est gardé
+     * que si tout ce qui est sur la carte aujourd'hui a bien ses deux copies.
+     */
+    val known: CardRecord? by lazy {
+        record?.let { if (it.status != CardStatus.SAVED && balance.state != CardState.TWO_COPIES) it.copy(status = CardStatus.SAVED) else it }
+    }
 
     companion object {
         private const val FRESH_MS = 120_000L
@@ -130,10 +141,14 @@ class PreparedBackup(
             scan: CardScan, fingerprint: CardFingerprint, stored: MediaIndex, ssd: BackupStore, warning: String?, readAtMs: Long,
         ): PreparedBackup {
             val index = IndexStore(ssd).dropMissing(stored, scan.files.mapTo(HashSet()) { it.candidate.size })
-            return PreparedBackup(
-                scan, index, planImport(index, scan.files.map { it.candidate }), fingerprint,
-                matchCard(CardBook(ssd).load().orEmpty(), fingerprint)?.card, warning, ssd.freeBytes(), readAtMs,
-            )
+            val card = matchCard(CardBook(ssd).load().orEmpty(), fingerprint)?.card
+            val proven = card?.proven.orEmpty().associateBy { it.relativePath }
+            val plan = planImport(index, scan.files.map { it.candidate }) { file ->
+                proven[file.relativePath]
+                    ?.takeIf { file.mtime > 0 && it.size == file.size && sameMtime(it.mtime, file.mtime, DEFAULT_MTIME_TOLERANCE_MS) }
+                    ?.let { index.bySha(it.sha256).firstOrNull { entry -> entry.size == file.size } }
+            }
+            return PreparedBackup(scan, index, plan, fingerprint, card, warning, ssd.freeBytes(), readAtMs)
         }
     }
 }

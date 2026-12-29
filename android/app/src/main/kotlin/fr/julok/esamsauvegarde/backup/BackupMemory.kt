@@ -3,12 +3,16 @@ package fr.julok.esamsauvegarde.backup
 import android.content.Context
 import androidx.core.content.edit
 import fr.julok.esamsauvegarde.copy.CopyMemory
+import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.Flights
+import fr.julok.esamsauvegarde.core.backup.IndexStore
 import fr.julok.esamsauvegarde.core.backup.isoInstant
+import fr.julok.esamsauvegarde.core.drive.DriveUpload
+import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.naming.withRecent
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
@@ -104,7 +108,8 @@ internal class BackupMemory(context: Context) {
 
     var operation: Operation?
         get() = store.getString("operation", null)?.let(Operation::fromJson)
-        set(value) = store.edit(commit = true) { putString("operation", value?.toJson()) }
+        // Sous verrou : la fin d'un envoi complète le bilan pendant que la carte suivante démarre.
+        set(value) = synchronized(LOCK) { store.edit(commit = true) { putString("operation", value?.toJson()) } }
 
     /** Derniers appareils saisis, le plus récent d'abord. */
     val recentSources: List<String>
@@ -171,15 +176,17 @@ internal class BackupMemory(context: Context) {
      * et la preuve est gardée ici, pour la prochaine fois.
      */
     fun settle(context: Context, queue: QueueSnapshot) = synchronized(LOCK) {
+        val tree = CopyMemory(context).ssd
+        // Une copie en cours réécrirait l'index à partir de ce qu'elle en a déjà lu : elle s'en charge à son départ.
+        if (tree != null && !CopyService.isBusy) distrustChanged(SsdStore(context, tree), queue)
         val before = deliveries
         if (before.isEmpty()) return@synchronized
         val seen = before.map { delivery ->
-            val batch = queue.batches.firstOrNull { it.createdAtMs == delivery.batchAtMs } ?: return@map delivery
-            delivery.copy(arrived = delivery.arrived + arrivedHashes(queue, batch.id).filter { it in delivery.hashes })
+            delivery.copy(arrived = delivery.arrived + arrivedHashes(queue, delivery.batchAtMs).filter { it in delivery.hashes })
         }
         // Avant l'écriture sur le SSD : la file peut être vidée, l'appli tuée ou le SSD retiré.
         if (seen != before) deliveries = seen
-        val ssd = CopyMemory(context).ssd ?: return@synchronized
+        val ssd = tree ?: return@synchronized
         val at = isoInstant(System.currentTimeMillis())
         val after = seen.map { delivery ->
             if (delivery.arrived.size == delivery.noted) return@map delivery
@@ -193,8 +200,37 @@ internal class BackupMemory(context: Context) {
         if (after != seen) deliveries = after
     }
 
-    private fun arrivedHashes(queue: QueueSnapshot, batchId: Long): Set<String> =
-        queue.items.filter { it.batchId == batchId && it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+    /**
+     * L'envoi relit tout, et a trouvé sur le SSD des fichiers différents de ce qui avait été lu sur la carte. Ils ne
+     * comptent plus comme sauvegardés : la carte est à garder, et l'original sera recopié à côté. Rien n'est effacé.
+     */
+    fun distrustChanged(ssd: SsdStore, queue: QueueSnapshot) = synchronized(LOCK) {
+        val changed = queue.items.filter { it.status == ItemStatus.FAILED && it.problem == DriveUpload.NOT_THE_CARD_COPY_TEXT }
+        if (changed.isEmpty()) return@synchronized
+        try {
+            val indexes = IndexStore(ssd)
+            val index = indexes.peek()
+            val kept = index.entries.filterNot { entry ->
+                changed.any {
+                    // Une copie plus récente que cet envoi a été relue depuis : elle est bonne.
+                    entry.sha256 == it.upload.expectedSha256 && entry.path.substringAfterLast('/') == it.name &&
+                        entry.importedAt <= isoInstant(it.upload.startedAtMs)
+                }
+            }
+            if (kept.size != index.entries.size) indexes.save(MediaIndex(kept))
+        } catch (_: StorageException) {
+            // SSD absent : l'échec reste dans la file, ce sera fait la prochaine fois.
+        }
+    }
+
+    /**
+     * Ce que Drive a confirmé depuis le lot créé à [sinceMs]. Les lots suivants comptent aussi : un fichier en attente
+     * change de lot si son dossier est renvoyé à la main avant la fin.
+     */
+    private fun arrivedHashes(queue: QueueSnapshot, sinceMs: Long): Set<String> {
+        val batches = queue.batches.filter { it.createdAtMs >= sinceMs }.mapTo(HashSet()) { it.id }
+        return queue.items.filter { it.batchId in batches && it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+    }
 
     /**
      * Fin de l'envoi : complète la fiche de chaque carte envoyée, puis le bilan de la dernière, et retourne la
@@ -202,17 +238,27 @@ internal class BackupMemory(context: Context) {
      */
     fun conclude(context: Context, queue: QueueSnapshot): String? {
         settle(context, queue)
+        val message = synchronized(LOCK) { complete(queue) }
+        if (message != null) BackupModel.refresh(context)
+        return message
+    }
+
+    private fun complete(queue: QueueSnapshot): String? {
         val current = operation ?: return null
         // Bilan déjà donné : la file a servi à autre chose depuis.
         val safety = current.safety?.takeIf { it.toSend > 0 && it.sent < it.toSend } ?: return null
-        val batch = queue.batches.firstOrNull { it.createdAtMs == current.batchAtMs } ?: return null
-        val items = queue.items.filter { it.batchId == batch.id }
+        val batchAtMs = current.batchAtMs ?: return null
+        val batch = queue.batches.firstOrNull { it.createdAtMs == batchAtMs } ?: return null
         // Par contenu, et non par envoi : un même fichier envoyé deux fois ne remplace pas celui qui manque.
-        val sent = arrivedHashes(queue, batch.id).count { it in current.hashes }
-        val failed = items.filter { it.status == ItemStatus.FAILED }
+        val arrived = arrivedHashes(queue, batchAtMs)
+        val sent = arrived.count { it in current.hashes }
+        val later = queue.batches.filter { it.createdAtMs > batchAtMs }.mapTo(HashSet()) { it.id }
+        val failed = queue.items.filter {
+            val hash = it.upload.expectedSha256 ?: it.upload.sha256
+            it.status == ItemStatus.FAILED && (it.batchId == batch.id || it.batchId in later && hash in current.hashes && hash !in arrived)
+        }
         val result = safety.copy(sent = sent, sendFailed = failed.size)
         operation = current.copy(safety = result)
-        BackupModel.refresh(context)
         return (listOf(result.message) + Flights.incomplete(failed.map { it.name }).map { "$it dans Drive." }).joinToString("\n")
     }
 
