@@ -498,7 +498,7 @@ class HardScreensTest : PluggedScreens() {
         waitFor("Analyser la carte")
         waitFor("Branchée")
         screen.onNodeWithText("Analyser la carte").performClick()
-        waitFor("Cette carte ne contient aucun fichier.")
+        waitFor("Rien à sauvegarder : cette carte est vide.")
         shot("dur-carte-vide")
     }
 
