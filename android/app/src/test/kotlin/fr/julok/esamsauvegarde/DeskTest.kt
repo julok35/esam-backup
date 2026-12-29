@@ -96,6 +96,7 @@ class DeskTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val queue by lazy { runBlocking(Dispatchers.IO) { QueueStore.get(context) } }
     private val before = DeskModel.connect
+    private val settingsBefore by lazy { DriveSettingsStore.get(context).settings.value }
 
     @Before
     fun connect() {
@@ -108,6 +109,7 @@ class DeskTest {
         DeskModel.connect = { DeskDrive(client, DriveOrganizer(client, tokens, server.url("/")) { http }) }
         DeskModel.cancelMove()
         DeskModel.home()
+        settingsBefore // Lu avant d'être changé, pour être rendu tel quel aux essais suivants.
         DriveSettingsStore.get(context).update {
             it.copy(email = "essai@example.org", folder = DriveFolder("annee", "2026", "d"), favorites = emptyList(), recents = emptyList())
         }
@@ -117,6 +119,7 @@ class DeskTest {
     @After
     fun close() {
         DeskModel.connect = before
+        DriveSettingsStore.get(context).update { settingsBefore }
         runBlocking(Dispatchers.IO) { queue.clear() }
         server.close()
     }

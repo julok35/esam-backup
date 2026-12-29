@@ -22,6 +22,8 @@ import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.presence.Signal
+import fr.julok.esamsauvegarde.drive.DriveSettings
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.files.FilesModel
 import fr.julok.esamsauvegarde.files.FilesUi
 import java.io.File
@@ -85,6 +87,8 @@ class FilesTest {
             this.card = FakeDocuments.tree("1234-ABCD")
             this.ssd = tree
         }
+        // Ces essais décrivent un Drive pas encore connecté, quels que soient les essais passés avant.
+        DriveSettingsStore.get(context).update { DriveSettings() }
         // L'état de l'onglet survit d'un essai à l'autre.
         for (place in Place.entries) {
             FilesModel.show(place)
