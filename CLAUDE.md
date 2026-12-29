@@ -4,7 +4,9 @@
 > remplace ce fichier là où ils se contredisent, notamment sur l'envoi vers Drive et l'arrière-plan.
 > L'appli web décrite ci-dessous reste en place, sans évolution, jusqu'à la validation du lot 3 natif.
 > Lots 1 à 4 écrits, à valider sur le S24 Ultra : `docs/android-lot-1-essais.md` (en partie fait) et
-> `docs/android-lots-2-3-4-essais.md`. Lot 5 : attend les deux réponses de la section 12 du cahier.
+> `docs/android-lots-2-3-4-essais.md`. Lot 5 : logique écrite et testée dans
+> `android/core` (rangement Drive, batterie, comparaison), pas encore reliée aux écrans. Avant de la relier,
+> toute mise à la corbeille doit retirer la copie du bilan de la carte (`WithdrawnCopies.kt`).
 
 ## Contexte
 

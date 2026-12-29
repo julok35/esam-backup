@@ -170,7 +170,7 @@ L'appli ne voit pas tout le Drive : seulement ce qu'elle a créé ou envoyé, et
 - Navigation et recherche parmi les dossiers et fichiers accessibles à l'appli, favoris et récents.
 - Renommage, sélection multiple et déplacement des fichiers envoyés par l'appli.
 - Bouton « Ouvrir dans Google Drive » pour tout le reste, dont le rangement d'anciens fichiers.
-- Suppression : corbeille Drive uniquement, avec confirmation, et seulement pour les fichiers envoyés par l'appli.
+- Suppression : corbeille Drive uniquement, avec confirmation, et seulement pour les fichiers envoyés par l'appli. Un fichier mis à la corbeille ne compte plus comme copie : la carte repasse à « Ne pas formater ».
 
 ### 5.6 Vitesse de transfert
 
@@ -188,7 +188,7 @@ Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive
 ### 5.7 Réseau et batterie
 
 - Choix par envoi : Wi-Fi uniquement, ou Wi-Fi et données mobiles.
-- Plafond de données mobiles réglable, avec pause quand il est atteint.
+- Pas de plafond de données mobiles dans l'appli : le téléphone s'en charge déjà. Décision de Julok.
 - Alerte si la batterie est faible et que le hub n'est pas alimenté.
 
 ### 5.8 Usage en voiture
@@ -348,8 +348,10 @@ Si l'essai A échoue, l'envoi est à revoir, mais la sauvegarde peut avancer. Si
 
 ## 12. À confirmer par Julok
 
-1. Le rangement limité aux fichiers envoyés par l'appli suffit-il (voir sections 5.5 et 8) ? À confirmer avant le lot 5.
-2. Quel volume de données mobiles peut être consommé par mois ?
+Répondu par Julok le 29/12/2026 :
+
+1. Le rangement limité aux fichiers envoyés par l'appli suffit (voir sections 5.5 et 8).
+2. Pas de plafond de données mobiles : le téléphone s'en charge déjà.
 
 ## 13. Message de lancement pour Claude Code
 
