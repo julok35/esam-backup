@@ -1,0 +1,197 @@
+---
+name: ESAM Sauvegarde
+description: La charte ESAM au service d'une question, la carte peut-elle être formatée ?
+colors:
+  black: "#111111"
+  white: "#FFFFFF"
+  glacier: "#AFC8E8"
+  yellow: "#FFD400"
+  red: "#E6332A"
+  night-background: "#111111"
+  night-surface: "#1B1E23"
+  night-surface-high: "#222831"
+  night-selected: "#24384F"
+  night-text: "#F2F4F7"
+  night-text-secondary: "#B4BDCA"
+  night-outline: "#8792A1"
+  night-grid: "#3A414B"
+  night-accent: "#AFC8E8"
+  night-success: "#6FD08C"
+  night-success-container: "#12301D"
+  night-warning: "#FFB35C"
+  night-warning-container: "#3A2A10"
+  night-failure: "#FF8A80"
+  night-failure-container: "#401B1B"
+  day-background: "#F5F7FA"
+  day-surface: "#FFFFFF"
+  day-surface-high: "#EEF3FA"
+  day-selected: "#DCE8F7"
+  day-text: "#111111"
+  day-text-secondary: "#444C58"
+  day-outline: "#59636F"
+  day-grid: "#C9D1DC"
+  day-accent: "#1D4F86"
+  day-success: "#1F7A3D"
+  day-success-container: "#E2F3E7"
+  day-warning: "#8A4B00"
+  day-warning-container: "#FFEFD9"
+  day-failure: "#B3261E"
+  day-failure-container: "#FDE9E7"
+typography:
+  display:
+    fontFamily: "Anton"
+    fontSize: "84sp"
+  headline-large:
+    fontFamily: "Anton"
+    fontSize: "30sp"
+  headline-medium:
+    fontFamily: "Anton"
+    fontSize: "26sp"
+  headline-small:
+    fontFamily: "Anton"
+    fontSize: "21sp"
+  title-large:
+    fontFamily: "Montserrat"
+    fontSize: "20sp"
+    fontWeight: 700
+  title-medium:
+    fontFamily: "Montserrat"
+    fontSize: "17sp"
+    fontWeight: 700
+  body-large:
+    fontFamily: "Montserrat"
+    fontSize: "17sp"
+    fontWeight: 500
+    lineHeight: "25sp"
+  body-medium:
+    fontFamily: "Montserrat"
+    fontSize: "16sp"
+    fontWeight: 500
+    lineHeight: "22sp"
+  label-medium:
+    fontFamily: "Montserrat"
+    fontSize: "14sp"
+    fontWeight: 600
+rounded:
+  button: "10dp"
+  panel: "12dp"
+spacing:
+  tight: "8dp"
+  normal: "12dp"
+  edge: "16dp"
+components:
+  main-action:
+    backgroundColor: "{colors.glacier}"
+    textColor: "{colors.black}"
+    typography: "{typography.title-medium}"
+    rounded: "{rounded.button}"
+    height: "64dp"
+  secondary-action:
+    textColor: "{colors.night-text}"
+    typography: "{typography.title-medium}"
+    rounded: "{rounded.button}"
+    height: "56dp"
+  panel:
+    backgroundColor: "{colors.night-surface}"
+    rounded: "{rounded.panel}"
+    padding: "16dp"
+---
+
+# Design System: ESAM Sauvegarde
+
+Tiré du code Android (`android/app/src/main/kotlin/fr/julok/esamsauvegarde/ui`, surtout `Theme.kt`, `Components.kt` et `ScreenFrame.kt`). Le code fait foi : changer une valeur là-bas, puis ici.
+
+## Overview
+
+**Le bilan de la cordée.** L'appli se lit comme un point de fin d'intervention : une réponse courte, en gros, puis le détail pour qui le veut. Elle appartient à la famille ESAM (bandeau glacier, logo rond, Anton en capitales), mais la marque se tient en haut de l'écran : tout ce qui porte une couleur en dessous veut dire quelque chose.
+
+- Une question par écran, une action principale, toujours en bas.
+- Fonds unis, traits nets. Ni dégradé, ni ombre, ni image décorative.
+- Le thème suit le téléphone : sombre la nuit et en voiture, clair en plein soleil.
+
+## Colors
+
+Les couleurs ont un rôle, pas une place. `EsamColors` donne la bonne valeur selon le thème ; aucune couleur en dur dans un écran.
+
+| Rôle | Quand | Jamais |
+|---|---|---|
+| Glacier `#AFC8E8` | bandeau, bouton principal, onglet choisi, avancement (thème sombre) | pour dire « réussi » |
+| Accent clair `#1D4F86` | même rôle sur fond blanc, où le glacier ne se lit pas | dans le bandeau, qui reste glacier |
+| Vert | réussite **prouvée** : empreintes comparées | pour « copié », « envoyé » ou « branché » sans vérification |
+| Orange | quelque chose à faire ou à ne pas faire : rebrancher, « Ne pas formater » | pour décorer ou mettre en valeur |
+| Rouge | échec, ou fichier absent d'un support | pour un simple avertissement |
+| Jaune `#FFD400` | logo, repère du clavier | pour un état : trop proche de l'orange |
+| Gris | précision, support non lu, travail en attente | pour un texte qu'il faut lire |
+
+**Règle de l'icône et du mot.** Une couleur n'est jamais seule : une icône et un mot l'accompagnent toujours.
+
+**Le thème clair est gardé** : il tient les contrastes. Valeurs calculées, texte sur tous les fonds du thème :
+
+| | Sombre | Clair | Minimum visé |
+|---|---|---|---|
+| Texte | 10,9 à 17,1 | 15,2 à 18,9 | 4,5 |
+| Texte secondaire | 6,3 à 10 | 7 à 8,7 | 4,5 |
+| Vert | 6,3 à 10 | 4,3 à 5,4 | 4,5 en texte, 3 en icône |
+| Orange | 6,8 à 10,7 | 5,5 à 6,8 | 4,5 |
+| Rouge | 5,2 à 8,3 | 5,3 à 6,5 | 4,5 |
+| Contour des boutons | 3,8 à 6 | 4,9 à 6,1 | 3 |
+| Noir sur glacier | 11 | 11 | 4,5 |
+
+Le 4,3 du vert ne concerne que le fond « sélectionné » du thème clair, où aucun texte vert n'est écrit.
+
+Les couleurs du fond d'écran d'Android (Dynamic Color) sont écartées : l'orange et le vert doivent garder leur sens chez tout le monde.
+
+## Typography
+
+Deux polices embarquées, sous licence OFL (`assets/licences`).
+
+- **Anton**, pour les titres et les grands chiffres seulement. En capitales à l'écran ; TalkBack reçoit le texte d'origine (`Title`).
+- **Montserrat**, pour tout le reste, à partir de la graisse 500 : les graisses fines disparaissent au soleil.
+
+Le pourcentage fait 84 sp : il se lit à bout de bras. Les textes courants font 16 ou 17 sp. Seuls le nom des onglets, la version et la légende des courbes descendent à 13 ou 14 sp.
+
+**Un nom ne se met jamais en capitales** : intervention, fichier, dossier et appareil s'affichent en Montserrat, tels qu'écrits sur le SSD.
+
+Les grands nombres prennent une espace (« 10 000 fichiers »), et un nombre ne se sépare pas de son unité en fin de ligne (`readable`). Police du système agrandie : tout suit jusqu'à 2 fois, sauf le bandeau, le pourcentage et les onglets, qui s'arrêtent avant de se couper.
+
+## Layout
+
+- `ScreenFrame` : bandeau, contenu qui défile, action fixe en bas. Téléphone couché, l'action passe à droite pour laisser la hauteur au contenu.
+- Bords de 16 dp, 12 dp entre deux éléments, 8 dp entre deux boutons. Largeur du contenu limitée sur grand écran.
+- L'ordre d'un écran : ce qui demande un geste, puis la réponse, puis l'état des supports, puis le détail replié.
+- Une longue liste passe par `ListBody`, qui ne construit que ce qui se voit.
+
+## Elevation & Depth
+
+Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh`) et d'un trait. Le trait est obligatoire : en plein soleil, deux fonds voisins se confondent.
+
+## Shapes
+
+- Boutons, puces et flèches de date : coins de 10 dp, contour de 2 dp.
+- Panneaux, messages et lignes à choisir : coins de 12 dp. Trait de 1 dp au repos, de 2 dp en couleur s'ils sont choisis ou s'ils portent un état.
+- Rond : seulement le logo, les voyants et l'icône de lancement.
+
+## Components
+
+- **Bandeau** : logo, ESAM SAUVEGARDE, version, roue dentée. Écran suivant : retour et titre. Glacier dans les deux thèmes.
+- **Bouton principal** (`MainAction`) : 64 dp, glacier, texte et contour noirs. Un seul par écran. Bloqué, il dit ce qui manque (« Branchez la carte ») ; occupé, il dit ce qu'il fait.
+- **Bouton secondaire** (`SecondaryAction`) : 56 dp, contour seul. **Action discrète** (`QuietAction`) : 56 dp, texte seul, pour le rare.
+- **Réponse du bilan** (`SafetyAnswer`) : la phrase du moteur, mot pour mot. Le conseil en Anton, la raison dessous. Orange tant qu'il n'y a pas deux copies vérifiées.
+- **Message** (`Notice`) : encadré avec icône, lu par TalkBack dès qu'il apparaît.
+- **Ligne d'état** (`StatusLine`) : icône et mot de la même couleur. Une phrase du moteur qui commence par « Ne pas formater » en devient toujours une (`MessageLines`).
+- **Panneau** (`Panel`) : regroupe ce qui va ensemble. Jamais un panneau dans un autre.
+- **Ligne à choisir** (`RadioLine`), **puce** (`ChoiceChip`) : le choix se voit au fond, au trait et au signe.
+- **Confirmation** (`ConfirmDialog`) : seulement avant un geste sans retour. Le bouton plein est celui qui ne fait rien perdre (« Garder », « Continuer »).
+- **Voyants** SD, SSD et Cloud : signe et nom sous la couleur. Le clignotement s'arrête si les animations sont coupées dans Android.
+- **Icônes** : lancement, logo ESAM sur glacier ; notification, patte seule, lisible à 24 dp.
+
+## Do's and Don'ts
+
+- **Do** montrer « Ne pas formater » en premier, avant toute réussite.
+- **Do** reprendre les phrases de sécurité du moteur mot pour mot.
+- **Do** finir un message d'erreur par ce qu'il faut faire.
+- **Do** ajouter à `ScreensTest` chaque nouvel état, en police agrandie et dans les deux thèmes.
+- **Don't** mettre du vert sur ce qui n'est pas vérifié, même terminé.
+- **Don't** montrer deux boutons pleins à la fois.
+- **Don't** écrire une couleur ou une taille en dur dans un écran : passer par `EsamColors` et `MaterialTheme.typography`.
+- **Don't** cacher dans une notification ou un détail replié ce qui demande un geste.

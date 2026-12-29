@@ -37,7 +37,6 @@ import fr.julok.esamsauvegarde.copy.rememberPresence
 import fr.julok.esamsauvegarde.copy.rememberSsdPicker
 import fr.julok.esamsauvegarde.copy.toPlug
 import fr.julok.esamsauvegarde.core.backup.CardSafety
-import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunState
@@ -194,6 +193,9 @@ private fun Interrupted(operation: Operation, run: RunState?) = Panel {
     Detail(operation.target.source)
     val reasons = run?.message?.lines().orEmpty().filter { it.isNotBlank() }
     if (reasons.isEmpty()) Body("Ce qui est déjà copié ne sera pas recopié.") else MessageLines(reasons)
+    // Le moteur le dit au bilan, qui n'existe pas encore ici : même phrase.
+    val advice = CardSafety(complete = false, saved = 0).advice
+    if (advice !in reasons) MessageLines(listOf(advice))
 }
 
 /** Bilan de la carte : peut-elle être formatée, puis où sont ses fichiers. La réponse d'abord, visible sans défiler. */
@@ -205,7 +207,8 @@ private fun Finished(operation: Operation, safety: CardSafety, run: RunState?) {
     SafetyAnswer(safety)
     Panel {
         Column {
-            Text(unbreakable("Dernière carte : ${operation.target.intervention}"), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+            Detail("Dernière carte")
+            Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
             Detail(operation.target.source)
         }
         HorizontalDivider(color = EsamColors.grid)

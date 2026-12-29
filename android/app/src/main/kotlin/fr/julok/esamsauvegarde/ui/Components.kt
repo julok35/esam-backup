@@ -75,12 +75,12 @@ internal fun Title(text: String, style: TextStyle, modifier: Modifier = Modifier
 
 @Composable
 internal fun Body(text: String, color: Color = EsamColors.text) =
-    Text(unbreakable(text), color = color, style = MaterialTheme.typography.bodyLarge)
+    Text(readable(text), color = color, style = MaterialTheme.typography.bodyLarge)
 
 /** Précision utile, mais pas indispensable. */
 @Composable
 internal fun Detail(text: String, color: Color = EsamColors.textSecondary) =
-    Text(unbreakable(text), color = color, style = MaterialTheme.typography.bodyMedium)
+    Text(readable(text), color = color, style = MaterialTheme.typography.bodyMedium)
 
 /** Fond d'un groupe, cerné d'un trait : en plein soleil, la différence de fond ne se voit pas. */
 @Composable
@@ -156,7 +156,7 @@ internal fun SecondaryAction(text: String, enabled: Boolean = true, modifier: Mo
     OutlinedButton(
         onClick, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled, shape = ButtonShape, contentPadding = BUTTON_PADDING,
         // Le gris par défaut de Material ressemble à un bouton désactivé.
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = EsamColors.text), border = outline(enabled),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = EsamColors.text, disabledContentColor = EsamColors.textSecondary), border = outline(enabled),
     ) {
         Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     }
@@ -234,20 +234,24 @@ internal fun FoldLine(label: String, open: Boolean, onToggle: () -> Unit) = Row(
     Ico(R.drawable.ic_expand_more, tint = EsamColors.textSecondary, modifier = Modifier.rotate(if (open) 180f else 0f))
 }
 
+/** Avant un geste sans retour. Le bouton plein ne fait rien perdre : un appui trop rapide, avec des gants, tombe dessus. */
 @Composable
-internal fun ConfirmDialog(
-    title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, dismiss: String = "Annuler",
-) = AlertDialog(
+internal fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, dismiss: String) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Title(title, MaterialTheme.typography.headlineSmall) },
-    text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
+    text = { Body(text) },
     confirmButton = {
         Button(
-            { onDismiss(); onConfirm() }, Modifier.heightIn(min = 56.dp), shape = ButtonShape,
+            onDismiss, Modifier.heightIn(min = 56.dp), shape = ButtonShape,
             colors = ButtonDefaults.buttonColors(EsamBrand.glacier, EsamBrand.black), border = BorderStroke(2.dp, EsamBrand.black),
+        ) { Text(dismiss, style = MaterialTheme.typography.titleMedium) }
+    },
+    dismissButton = {
+        OutlinedButton(
+            { onDismiss(); onConfirm() }, Modifier.heightIn(min = 56.dp), shape = ButtonShape,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = EsamColors.text), border = outline(true),
         ) { Text(confirm, style = MaterialTheme.typography.titleMedium) }
     },
-    dismissButton = { QuietAction(dismiss, onClick = onDismiss) },
 )
 
 /** « 1 fichier », « 12 fichiers », « 10 000 fichiers ». */
@@ -255,3 +259,13 @@ internal fun files(count: Int) = "${number(count)} ${if (count > 1) "fichiers" e
 
 /** Milliers séparés par une espace, qui ne se coupe pas en fin de ligne. */
 internal fun number(count: Int): String = String.format(Locale.ROOT, "%,d", count).replace(',', '\u00A0')
+
+/** Texte du moteur mis en forme pour l'écran, sans changer un mot : « 10 000 fichiers », et jamais « 0 » séparé de « échec ». */
+internal fun readable(text: String): String = unbreakable(text).replace(FAILURES, "$1\u00A0$2").replace(LARGE_COUNT) {
+    it.value.toIntOrNull()?.let(::number) ?: it.value
+}
+
+private val FAILURES = Regex("(\\d) (échecs?)\\b")
+
+/** Un nombre de fichiers, et rien d'autre : ni une année, ni un numéro dans un nom. */
+private val LARGE_COUNT = Regex("(?<![\\w,.-])\\d{4,}(?= fichiers\\b)|(?<=fichiers? sur )\\d{4,}\\b")

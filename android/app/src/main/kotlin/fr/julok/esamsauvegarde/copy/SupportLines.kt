@@ -137,7 +137,7 @@ internal fun CardLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) 
     SupportLine(
         R.drawable.ic_sd_card, Place.CARD, state.cardName ?: presence.cardName, state.hasCard, presence.card,
         present = "Branchée",
-        missing = "Pas branchée. Une autre carte ? Touchez « Changer ».", none = "À choisir. Rien ne sera écrit dessus.",
+        missing = "Pas branchée", none = "À choisir. Rien ne sera écrit dessus.",
         enabled = enabled && !state.checking, onPick = onPick,
     )
 }

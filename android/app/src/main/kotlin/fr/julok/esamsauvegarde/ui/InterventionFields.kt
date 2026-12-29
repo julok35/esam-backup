@@ -68,9 +68,9 @@ internal fun Field(label: String, value: String, onChange: (String) -> Unit, las
 private fun DateLine(date: LocalDate, enabled: Boolean, onMove: (Long) -> Unit) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedIconButton({ onMove(-1) }, Modifier.size(56.dp), enabled, border = outline(enabled)) { Ico(R.drawable.ic_chevron_left, "Jour d'avant") }
+        OutlinedIconButton({ onMove(-1) }, Modifier.size(56.dp), enabled, shape = ButtonShape, border = outline(enabled)) { Ico(R.drawable.ic_chevron_left, "Jour d'avant") }
         SecondaryAction(date.format(DATE), enabled, Modifier.weight(1f)) { choosing = true }
-        OutlinedIconButton({ onMove(1) }, Modifier.size(56.dp), enabled, border = outline(enabled)) { Ico(R.drawable.ic_chevron_right, "Jour d'après") }
+        OutlinedIconButton({ onMove(1) }, Modifier.size(56.dp), enabled, shape = ButtonShape, border = outline(enabled)) { Ico(R.drawable.ic_chevron_right, "Jour d'après") }
     }
     if (choosing) {
         val picker = rememberDatePickerState(date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())

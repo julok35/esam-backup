@@ -65,7 +65,7 @@ internal fun SupportsChoice(selected: Place, note: (Place) -> String?, onSelect:
                 Modifier.fillMaxWidth().heightIn(min = 64.dp)
                     .background(if (chosen) EsamColors.selected else Color.Transparent)
                     .selectable(chosen, role = Role.RadioButton) { onSelect(place) }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(chosen, onClick = null)

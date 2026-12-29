@@ -128,6 +128,8 @@ private fun Summary(prepared: PreparedBackup) {
     if (prepared.plan.nothingNew) {
         val copies = if (known?.status == CardStatus.ARCHIVED) "deux copies vérifiées, SSD et Drive" else "une copie vérifiée, sur le SSD"
         Notice("Rien de nouveau : les ${files(prepared.scan.files.size)} sont déjà sur le SSD. Pour cette carte : $copies.", Tone.SUCCESS)
+        // Le vert de « rien de nouveau » ne doit pas passer pour un feu vert au formatage.
+        if (known?.status != CardStatus.ARCHIVED) Notice("Ne pas formater la carte : une seule copie vérifiée, sur le SSD.", Tone.WARNING)
     } else {
         Panel {
             Text("${files(toCopy.count)} à copier, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)

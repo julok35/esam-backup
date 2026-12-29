@@ -70,6 +70,7 @@ import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.number
+import fr.julok.esamsauvegarde.ui.readable
 import fr.julok.esamsauvegarde.ui.tabular
 
 @Composable
@@ -250,7 +251,7 @@ private fun QueueSummary(queue: QueueSnapshot, coming: Coming?, live: Map<Long, 
             }
             if (active) Percent(percent ?: 0)
             if (active) ProgressBar(percent ?: 0)
-            Text(totals.detail, style = MaterialTheme.typography.titleMedium.tabular())
+            Text(readable(totals.detail), style = MaterialTheme.typography.titleMedium.tabular())
         }
         if (coming != null && sending != null) Detail("La copie de la carte continue. Chaque fichier s'ajoute ici dès qu'il est vérifié sur le SSD.")
         if (active) {
@@ -281,7 +282,7 @@ private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean) {
             val (state, color) = stateOf(item, progress, percent)
             Detail(listOfNotNull(formatBytes(item.size), state).joinToString(", "), color)
             Text(
-                item.location, color = EsamColors.textSecondary, style = MaterialTheme.typography.bodySmall,
+                item.location, color = EsamColors.textSecondary, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1, overflow = TextOverflow.StartEllipsis,
             )
             if (percent != null) ProgressBar(percent)
@@ -335,7 +336,7 @@ private fun ClearQueue(hasWork: Boolean, copying: Boolean, free: Boolean) {
             if (copying) "L'envoi de cette carte est annulé. Sa copie sur le SSD continue. Rien n'est supprimé, ni sur le SSD ni sur Drive."
             else if (hasWork) "L'envoi s'arrête et l'appli oublie ces fichiers. Rien n'est supprimé, ni sur le SSD ni sur Drive."
             else "L'appli oublie cette liste. Rien n'est supprimé, ni sur le SSD ni sur Drive.",
-            "Vider", { SendModel.clear(context) }, { confirming = false },
+            "Vider", { SendModel.clear(context) }, { confirming = false }, dismiss = "Garder",
         )
     }
 }

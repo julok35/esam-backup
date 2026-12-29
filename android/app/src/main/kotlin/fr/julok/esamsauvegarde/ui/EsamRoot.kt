@@ -151,7 +151,7 @@ private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: 
 
 /** Agrandi moins que le reste : au-delà, « Historique » se couperait en deux dans un quart d'écran. */
 @Composable
-private fun TabLabel(text: String) = LimitedFont(LARGEST_TAB_FONT) {
+private fun TabLabel(text: String, largest: Float) = LimitedFont(largest) {
     Text(text, maxLines = 1, style = MaterialTheme.typography.labelMedium)
 }
 
@@ -166,7 +166,7 @@ private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColo
             selected = item == place,
             onClick = { go(item) },
             icon = { Icon(painterResource(item.icon), contentDescription = null) },
-            label = { TabLabel(item.label) },
+            label = { TabLabel(item.label, LARGEST_TAB_FONT) },
             colors = colors,
         )
     }
@@ -183,7 +183,7 @@ private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerCo
             selected = item == place,
             onClick = { go(item) },
             icon = { Icon(painterResource(item.icon), contentDescription = null) },
-            label = { TabLabel(item.label) },
+            label = { TabLabel(item.label, LARGEST_RAIL_FONT) },
             colors = colors,
         )
     }
@@ -221,3 +221,6 @@ private fun AskNotificationsOnce() {
 /** Largeur d'un téléphone couché : les onglets passent sur le côté. */
 private val RAIL_WIDTH = 600.dp
 private const val LARGEST_TAB_FONT = 1.15f
+
+/** La colonne du téléphone couché est plus étroite encore. */
+private const val LARGEST_RAIL_FONT = 1f
