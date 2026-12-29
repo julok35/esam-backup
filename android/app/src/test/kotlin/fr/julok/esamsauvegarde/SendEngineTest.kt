@@ -353,7 +353,7 @@ class SendEngineTest {
             }
         }
         BackupMemory(context).operation = Operation(
-            BackupTarget("2026", "2026-10-18 Dolly - Vif", "Drone"), "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false,
+            BackupTarget("2026", "2026-10-18 Dolly - Vif", "Drone"), "2026-10-18T10:00:00.000Z", "carte-1", send = true,
             safety = CardSafety(complete = true, saved = 1, toSend = 1), batchAtMs = 7, hashes = setOf(expected),
         )
         RunNotifications.ensureChannels(context)
