@@ -36,7 +36,7 @@ import fr.julok.esamsauvegarde.run.JournalEntry
 import fr.julok.esamsauvegarde.run.JournalStore
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
-import fr.julok.esamsauvegarde.run.RunState
+import fr.julok.esamsauvegarde.run.Runs
 import fr.julok.esamsauvegarde.run.label
 import fr.julok.esamsauvegarde.run.mainPhase
 import fr.julok.esamsauvegarde.run.outcomeGap
@@ -49,16 +49,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun JournalsScreen(state: RunState?) {
+fun JournalsScreen(runs: Runs) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { JournalStore(context.applicationContext) }
     var entries by remember { mutableStateOf<List<JournalEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val activeRunId = state?.takeIf { it.outcome == null }?.runId
+    val active = runs.active.map { it.runId }
 
     // Relue à l'ouverture de l'onglet, au début et à la fin d'un essai.
-    LaunchedEffect(state?.runId, state?.outcome) {
+    LaunchedEffect(runs.all.map { it.runId to it.outcome }) {
         entries = withContext(Dispatchers.IO) { store.list() }
     }
 
@@ -73,7 +73,7 @@ fun JournalsScreen(state: RunState?) {
             list == null -> item { Text("Lecture des journaux", color = EsamColors.textSecondary) }
             list.isEmpty() -> item { Text("Aucun essai pour l'instant.", color = EsamColors.textSecondary) }
             else -> items(list, key = { it.runId }) { entry ->
-                JournalCard(entry, running = entry.runId == activeRunId) {
+                JournalCard(entry, running = entry.runId in active) {
                     scope.launch {
                         error = try {
                             share(context, store, entry.runId)

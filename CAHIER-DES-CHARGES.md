@@ -88,7 +88,7 @@ Dans le dépôt `esam-backup`, dossier `android/`. L'appli web reste en place, s
 2. L'appli analyse la carte : nombre de fichiers, volume, fichiers déjà sauvegardés.
 3. Je saisis l'intervention **une seule fois** : date préremplie, animal, commune. Ou je choisis une intervention existante.
 4. Je choisis ce que je veux faire :
-   - **Sauvegarder et envoyer** (proposé d'office) ;
+   - **Sauvegarder et envoyer** (proposé d'office), avec en option l'envoi de chaque fichier dès qu'il est copié et vérifié, sans attendre la fin de la carte ;
    - **Sauvegarder seulement**, par exemple sans réseau ;
    - **Envoyer seulement**, pour des fichiers déjà sur le SSD, y compris copiés à la main.
 5. J'appuie sur **Démarrer** et je verrouille le téléphone.
@@ -115,6 +115,7 @@ Dans le dépôt `esam-backup`, dossier `android/`. L'appli web reste en place, s
 - Même nom mais contenu différent : suffixe `_2`, `_3`. Aucun écrasement possible.
 - Carte ou SSD débranché : message clair, puis reprise sans recopier les fichiers terminés.
 - Refuser une carte choisie à la place du SSD, et l'inverse.
+- Choix des fichiers par lesquels commencer : les plus récents ou les plus anciens, vidéos ou photos, et caméra du drone (écran, thermique, zoom, grand angle). C'est une priorité : le reste de la carte est toujours copié ensuite.
 
 ### 5.3 Envoi vers Drive
 

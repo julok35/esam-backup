@@ -38,6 +38,7 @@ import fr.julok.esamsauvegarde.copy.SsdStep
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
+import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
@@ -68,6 +69,7 @@ internal fun SendScreen() {
     val queue by SendModel.queue.collectAsStateWithLifecycle(null)
     val live by SendJobService.live.collectAsStateWithLifecycle()
     val running by SendJobService.running.collectAsStateWithLifecycle()
+    val coming by QueueFeed.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { SendModel.open(context) }
     LifecycleResumeEffect(Unit) {
         CopyModel.refresh(context)
@@ -84,7 +86,7 @@ internal fun SendScreen() {
         ui.busy?.let { item { Alert(it, EsamColors.text) } }
         val free = ui.busy == null
         when (ui.step) {
-            SendStep.QUEUE -> queueStep(queue, live, running, free)
+            SendStep.QUEUE -> queueStep(queue, coming, live, running, free)
             SendStep.BROWSE -> browseStep(ui, free)
             SendStep.REVIEW -> reviewStep(ui, free)
             SendStep.DESTINATION -> item { Destination(ui, queue?.settings?.allowMobileData == true, free) }
@@ -93,14 +95,16 @@ internal fun SendScreen() {
     }
 }
 
-private fun LazyListScope.queueStep(queue: QueueSnapshot?, live: Map<Long, FileProgress>, running: Boolean, free: Boolean) {
+private fun LazyListScope.queueStep(
+    queue: QueueSnapshot?, coming: Coming?, live: Map<Long, FileProgress>, running: Boolean, free: Boolean,
+) {
     if (queue == null) {
         item { Body("Ouverture de la file d'envoi...") }
         return
     }
     item { Start(free) }
-    if (queue.items.isEmpty()) return
-    item { QueueSummary(queue, live, running, free) }
+    if (queue.items.isEmpty() && coming == null) return
+    item { QueueSummary(queue, coming, live, running, free) }
 
     val (busy, idle) = queue.items.partition { it.id in live }
     section("En échec", idle.filter { it.status == ItemStatus.FAILED }, live, free)
@@ -130,9 +134,9 @@ private fun Start(free: Boolean) {
 }
 
 @Composable
-private fun QueueSummary(queue: QueueSnapshot, live: Map<Long, FileProgress>, running: Boolean, free: Boolean) {
+private fun QueueSummary(queue: QueueSnapshot, coming: Coming?, live: Map<Long, FileProgress>, running: Boolean, free: Boolean) {
     val context = LocalContext.current
-    val totals = QueueTotals.of(queue.items, live)
+    val totals = QueueTotals.of(queue.items, live, coming)
     var clearing by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenTitle("File d'envoi")
@@ -142,8 +146,10 @@ private fun QueueSummary(queue: QueueSnapshot, live: Map<Long, FileProgress>, ru
         }
         val settings = queue.settings
         settings.blockedBy?.let { Alert(it, EsamColors.warning) }
+        if (coming != null) Body("La copie de la carte continue. Chaque fichier s'ajoute ici dès qu'il est vérifié sur le SSD.")
+        val active = queue.hasWork || coming != null
         when {
-            !queue.hasWork -> Body(
+            !active -> Body(
                 if (totals.filesFailed == 0) "Tout est arrivé et vérifié." else "Terminé, avec des échecs à relancer.",
                 if (totals.filesFailed == 0) EsamColors.success else EsamColors.warning,
             )
@@ -158,16 +164,17 @@ private fun QueueSummary(queue: QueueSnapshot, live: Map<Long, FileProgress>, ru
         if (totals.filesFailed > 0) {
             MainAction(if (totals.filesFailed > 1) "Relancer tous les échecs" else "Relancer l'échec", free) { SendModel.retry(context) }
         }
-        if (queue.hasWork) {
+        if (active) {
             RadioLine("Wi-Fi seulement", !settings.allowMobileData) { if (free) SendModel.setMobileData(context, false) }
             RadioLine("Wi-Fi et données mobiles", settings.allowMobileData) { if (free) SendModel.setMobileData(context, true) }
         }
-        SecondaryAction("Vider la file", free) { clearing = true }
+        if (queue.items.isNotEmpty()) SecondaryAction("Vider la file", free) { clearing = true }
     }
     if (clearing) {
         ConfirmDialog(
             "Vider la file ?",
-            if (queue.hasWork) "L'envoi s'arrête et l'appli oublie ces fichiers. Rien n'est supprimé, ni sur le SSD ni sur Drive."
+            if (coming != null) "L'envoi de cette carte est annulé. Sa copie sur le SSD continue. Rien n'est supprimé, ni sur le SSD ni sur Drive."
+            else if (queue.hasWork) "L'envoi s'arrête et l'appli oublie ces fichiers. Rien n'est supprimé, ni sur le SSD ni sur Drive."
             else "L'appli oublie cette liste. Rien n'est supprimé, ni sur le SSD ni sur Drive.",
             "Vider", { SendModel.clear(context) }, { clearing = false },
         )

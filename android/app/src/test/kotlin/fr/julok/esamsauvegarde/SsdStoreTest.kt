@@ -121,6 +121,25 @@ class SsdStoreTest {
     }
 
     @Test
+    fun `fichier tout juste copie retrouve a la meme adresse que par son dossier`() {
+        val file = ssd.folder(folder).createFile("DJI.MP4")
+        file.commit()
+        fun entry(name: String, parts: Int? = null) = IndexEntry(
+            "a".repeat(64), 0, name, 1, folder.joinToString("/") + "/" + name, "Drone", folder[2], "2026-10-18T10:00:00.000Z", parts = parts,
+        )
+        esam(*folder.toTypedArray(), "web.MP4.001").writeText("a")
+        esam(*folder.toTypedArray(), "web.MP4.002").writeText("b")
+        val direct = ssd.stored(listOf(entry("DJI.MP4"))).single()
+        val others = SsdStore(context, FakeDocuments.tree("SSD1-0001")).stored(
+            listOf(entry("DJI.MP4"), entry("web.MP4", parts = 2), entry("web.MP4", parts = 3), entry("absent.MP4")),
+        )
+        assertEquals("DJI.MP4", direct?.single()?.name)
+        assertEquals(listOf(direct?.map { it.id }, listOf("web.MP4.001", "web.MP4.002")), listOf(others[0]?.map { it.id }, others[1]?.map { it.name }))
+        assertNull(others[2])
+        assertNull(others[3])
+    }
+
+    @Test
     fun `carte parcourue en entier, retrait signale`() {
         val sd = temporary.newFolder("carte")
         File(sd, "DCIM/DJI_001").mkdirs()
