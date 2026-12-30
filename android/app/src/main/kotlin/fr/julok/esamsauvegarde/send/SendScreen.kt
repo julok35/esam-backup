@@ -156,8 +156,8 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
     val totals = queue?.let { QueueTotals.of(it.items, live, coming) }
     val failures = remember(queue?.items) { queue?.let { failureGroups(it.items) }.orEmpty() }
     val word = queue?.let { headerWord(it.settings, sending, standing, active, failures) }
-    // Un échec doit se voir sans défiler : le pourcentage lui laisse la place.
-    val compact = totals != null && totals.filesFailed > 0 || LocalDensity.current.fontScale > 1.3f ||
+    // Un échec, ou un dossier perdu, doit se voir sans défiler : le pourcentage lui laisse la place.
+    val compact = totals != null && totals.filesFailed > 0 || standing?.needsFolder == true || LocalDensity.current.fontScale > 1.3f ||
         LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
     val header: (@Composable () -> Unit)? = if (totals != null && (active || totals.filesFailed > 0)) {
         { QueueHeader(totals, sending, held = standing != null, word, compact) }

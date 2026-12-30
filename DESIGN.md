@@ -208,7 +208,7 @@ Le mouvement montre ce qui change, il ne décore pas.
 - **Saisie de l'intervention** : date, animal et lieu se voient ensemble sans défiler, en taille normale. Un texte ajouté au-dessus se paie ailleurs.
 - **Le bouton plein suit la phrase** : si elle dit de changer de SSD, il le fait. Un seul triangle orange par problème.
 - **Échec dans la file** : « Ne pas formater » en tête, sur une ligne, puis les causes. Un bouton commun relance tout. Un fichier seul se relance depuis son menu, pas par un bouton sur chaque ligne.
-- **Message** (`Notice`) : encadré avec icône. TalkBack ne lit de lui-même que les échecs et les réponses : trop d'annonces couvrent celle qui compte.
+- **Message** (`Notice`) : encadré avec icône. S'il dit plusieurs choses, une ligne par idée : la cause en titre, ce qui est en danger dans la couleur de l'alerte, la sortie en dernier. TalkBack ne lit de lui-même que les échecs et les réponses : trop d'annonces couvrent celle qui compte.
 - **Confirmation brève** (`LocalSnackbar`) : au-dessus de l'action fixe, pour un geste déjà fait et sans suite (« Retiré de la file. Le fichier reste sur le SSD. »). Jamais pour une erreur ni pour une consigne.
 - **État vide** (`EmptyState`) : une icône, ce qui manque, la première chose à faire. Le bouton fixe en bas fait cette chose. **Lecture** (`Loading`) : une phrase, pas un écran vide.
 - **Feuille du bas** : une aide à consulter sans quitter l'écran (légende des voyants), avec un bouton « Fermer ».
