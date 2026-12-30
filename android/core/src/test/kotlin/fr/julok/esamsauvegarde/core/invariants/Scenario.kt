@@ -595,7 +595,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         tell("dossier « $old » ${if (hurry) "remplacé pendant l'envoi" else if (refuses) "refuse les fichiers" else "à la corbeille"}")
         val before = queue.state.value
         // Un ancien dossier rétabli peut être choisi de nouveau : ce qui y est déjà ne doit pas y revenir.
-        val next = drive.folders.values.filter { it.parent == "drive-1" && it.id != old }.map { it.id }.firstOrNull { chance(40) }
+        val next = synchronized(drive.folders) { drive.folders.values.filter { it.parent == "drive-1" && it.id != old }.map { it.id } }.firstOrNull { chance(40) }
             ?: "racine-${drive.folders.size}".also { drive.folders[it] = FakeDrive.Folder(it, "2026", "drive-1") }
         drive.folders.getValue(next).let { it.open = true; it.trashed = false }
         if (hurry) {
@@ -811,7 +811,8 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         }
         if (drive.files.size < driveCount) broken(4, "fichier supprimé de Drive")
         driveCount = drive.files.size
-        drive.requests.firstOrNull { it.method !in setOf("GET", "POST", "PUT", "PATCH") }?.let { broken(4, "demande ${it.method} à Drive") }
+        // Un envoi arrêté peut encore recevoir sa réponse : le faux Drive écrit pendant ce contrôle.
+        synchronized(drive.requests) { drive.requests.firstOrNull { it.method !in setOf("GET", "POST", "PUT", "PATCH") } }?.let { broken(4, "demande ${it.method} à Drive") }
         if (!resendsAllowed && !duplicatesAllowed) {
             synchronized(drive.files) { drive.files.values.filter { it.content.isNotEmpty() } }.groupBy { it.parent to sha256(it.content) }.values.firstOrNull { it.size > 1 }
                 ?.let { same -> broken(5, "même contenu envoyé ${same.size} fois : ${same.map { it.name }}") }
@@ -859,7 +860,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
     }
 
     /** Sans les fichiers vides, recopiés dans chaque dossier : ils n'ont aucun contenu à garder. */
-    private fun sentCount() = drive?.files?.values?.count { it.content.isNotEmpty() }
+    private fun sentCount() = drive?.files?.let { files -> synchronized(files) { files.values.count { it.content.isNotEmpty() } } }
 
     private fun balance(card: FakeCard) = PreparedBackup.inspect(card, ssd, clock).balance
 
