@@ -73,6 +73,7 @@ internal class UploadContext(
     val say: (String) -> Unit,
     val config: UploadConfig,
     val onRefusal: (DriveException) -> Unit = {},
+    val onAbandoned: (UploadState) -> Unit = {},
 ) {
     fun save(state: UploadState): UploadState {
         try {
@@ -81,6 +82,21 @@ internal class UploadContext(
             throw StateNotSavedException(e)
         }
         return state
+    }
+
+    /**
+     * Seul moyen de lâcher un envoi commencé pour [next]. Drive a pu tout en recevoir, avec des octets faux et le vrai
+     * nom : quelqu'un doit le savoir avant que ce fichier l'oublie.
+     */
+    fun abandon(old: UploadState, next: UploadState): UploadState {
+        if (old.sessionUri != null || old.fileId != null) {
+            try {
+                onAbandoned(old)
+            } catch (e: IOException) {
+                throw StateNotSavedException(e)
+            }
+        }
+        return save(next)
     }
 
     /** Lecture du SSD : toute erreur devient une [StorageException], jamais une panne de réseau. */
@@ -239,7 +255,7 @@ internal class ResumableUploader(private val context: UploadContext) {
         finished?.let { return finish(it) }
         if (context.client.folderState(state.parentId).isLost) {
             // Rouvrir ici enverrait tout dans la corbeille : l'arrivée doit être choisie de nouveau.
-            save(state.redirected())
+            context.abandon(state, state.redirected())
             throw DriveUpload.gone()
         }
         if (++lostSessions > config.maxLostSessions) {
@@ -251,7 +267,8 @@ internal class ResumableUploader(private val context: UploadContext) {
         bestConfirmed = 0
         stuckAtEnd = 0
         context.say("Drive ne connaît plus cet envoi. Ce fichier est repris au début.")
-        save(state.copy(sessionUri = null, confirmedBytes = 0))
+        // Introuvable à l'instant ne veut pas dire jamais créé : l'ancien envoi garde sa propre marque.
+        context.abandon(state, state.redirected()).also { state = it }
     }
 
     private fun findFinished(): String? {

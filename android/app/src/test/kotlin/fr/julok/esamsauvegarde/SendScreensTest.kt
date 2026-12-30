@@ -500,6 +500,26 @@ class SendScreensTest : PluggedScreens() {
         assertEquals("la prochaine sauvegarde suit", "neuf", settings.settings.value.folderFor(2026)?.id)
     }
 
+    /** Le moteur garde l'exemplaire et ne le contrôlera qu'au prochain envoi : d'ici là, seul cet écran peut le dire. */
+    @Test
+    fun `pause puis Vider la file, l'exemplaire pas controle se voit, file vide comprise`() {
+        val said = contains("l'appli n'a pas pu contrôler « A.MP4 »")
+        fill("A.MP4" to null, "B.MP4" to null, settings = QueueSettings(paused = true))
+        change("A.MP4") { it.copy(upload = it.upload.copy(sessionUri = "https://exemple/envoi")) }
+        openSend()
+        waitFor("Reprendre l'envoi")
+        screen.onNode(said).assertDoesNotExist()
+        queue { q -> q.remove(setOf(q.state.value.items.first { it.name == "A.MP4" }.id)) }
+        screen.waitUntil(20_000) { screen.onAllNodes(said).fetchSemanticsNodes().isNotEmpty() }
+        shot("envoi-pas-controle-1-file")
+        queue { it.clear() }
+        waitFor("Rien à envoyer pour l'instant")
+        screen.onNode(said).assertIsDisplayed()
+        shot("envoi-pas-controle-2-vide")
+        // Rien d'autre ne l'efface : pour les essais suivants.
+        queue { q -> q.state.value.loose.forEach { q.settled(it.upload) } }
+    }
+
     @Test
     fun `dossier d'une intervention perdu, l'annee s'ouvre et l'intervention existante est completee`() {
         val drive = drive(

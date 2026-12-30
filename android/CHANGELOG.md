@@ -73,10 +73,10 @@ le téléphone.
   fichier pour rien.
 - Fichier mis à la corbeille de Drive à chaque envoi : l'appli s'arrête après un seul nouvel essai, au lieu de quatre.
 - Fichier arrivé abîmé alors qu'il venait d'être retiré ou envoyé ailleurs : il est renommé dans Drive, ou l'appli le dit,
-  même après une pause ou un redémarrage.
+  même après une pause ou un redémarrage. L'onglet Envoi le dit aussi quand la file est vide.
 - Droit d'écriture retiré sur un dossier déjà utilisé : l'envoi s'arrête et l'explique, au lieu d'échouer fichier par fichier.
 - Un fichier marqué « abîmé, ne pas utiliser » ne compte plus comme copie dans Drive : il est renvoyé.
-- Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double.
+- Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double, même si un autre fichier échoue entre-temps.
 - « Se reconnecter à Drive » ne lève plus une pause demandée ; l'appli ne se ferme plus quand la file ne
   s'enregistre pas pendant une copie.
 - Une toute première écriture des fiches de cartes coupée à moitié ne bloque plus « deux copies ».

@@ -88,7 +88,17 @@ class SendStatusTest {
         val upload = item(status = ItemStatus.SENT).upload
         val group = failureGroups(emptyList(), listOf(LooseCopy(upload.copy(name = "A.MP4", fileId = "id-secret"), isWrong = true))).single()
         assertTrue(group.advice, "« A.MP4 » est abîmé" in group.advice && "id-secret" !in group.advice)
-        assertTrue("pas encore contrôlé : l'envoi le dira", failureGroups(emptyList(), listOf(LooseCopy(upload.copy(fileId = "x")))).isEmpty())
+    }
+
+    @Test
+    fun `envoi abandonne et pas controle, dit sans dire l'envoi incomplet`() {
+        val loose = listOf(LooseCopy(item(status = ItemStatus.SENT).upload.copy(name = "A.MP4", fileId = "id-secret")))
+        for (items in listOf(emptyList(), listOf(item(status = ItemStatus.SENT)), listOf(item(status = ItemStatus.PENDING)))) {
+            val group = failureGroups(items, loose).single()
+            assertTrue(group.advice, "n'a pas pu contrôler « A.MP4 »" in group.advice && "id-secret" !in group.advice)
+            assertTrue(group.onlyCleaning && !group.canRetry)
+            assertEquals(items.none { it.status == ItemStatus.PENDING }, "sont arrivés" in group.cause)
+        }
     }
 
     @Test
