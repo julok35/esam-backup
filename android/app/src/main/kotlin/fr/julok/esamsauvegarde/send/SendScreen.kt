@@ -12,15 +12,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +72,8 @@ import fr.julok.esamsauvegarde.ui.EmptyState
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FlushStart
 import fr.julok.esamsauvegarde.ui.FoldLine
+import fr.julok.esamsauvegarde.ui.Group
+import fr.julok.esamsauvegarde.ui.ICON_GAP
 import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.LeadIcon
 import fr.julok.esamsauvegarde.ui.ListBody
@@ -81,7 +83,6 @@ import fr.julok.esamsauvegarde.ui.LocalSnackbar
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.MessageLines
 import fr.julok.esamsauvegarde.ui.Notice
-import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.ProgressBar
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.RunDetails
@@ -94,6 +95,7 @@ import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.icon
+import fr.julok.esamsauvegarde.ui.meta
 import fr.julok.esamsauvegarde.ui.number
 import fr.julok.esamsauvegarde.ui.of
 import kotlinx.coroutines.launch
@@ -349,10 +351,8 @@ private fun QueueList(
         }
         if (reopened) QueueRunner.incompleteFlights(queue.items)?.let { flights ->
             item(key = "vols") {
-                Panel {
-                    Text("Envoi terminé, mais incomplet", color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
-                    MessageLines(listOf(flights))
-                }
+                // Le bandeau dit déjà « Envoi incomplet ».
+                Box(Modifier.padding(top = 12.dp)) { Group { MessageLines(listOf(flights)) } }
             }
         }
         val heat = run?.takeIf { it.outcome == null }?.samples?.lastOrNull()?.device?.thermalStatus
@@ -417,9 +417,9 @@ private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean, r
             // Nom entier : l'heure, le numéro et la caméra distinguent deux vidéos DJI.
             LongNames(item.name, MaterialTheme.typography.bodyLarge)
             val (state, tone) = if (settled) "ancienne copie" to null else stateOf(item, progress, percent)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (tone != null) LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.bodyMedium, size = 18.dp)
-                Detail(listOfNotNull(formatBytes(item.size), state).joinToString(", "), if (tone != null) EsamColors.of(tone) else if (progress != null) EsamColors.text else EsamColors.textSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
+                if (tone != null) LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.bodyMedium, size = 20.dp)
+                Detail(meta(formatBytes(item.size), state), if (tone != null) EsamColors.of(tone) else if (progress != null) EsamColors.text else EsamColors.textSecondary)
             }
             if (progress == null && item.status == ItemStatus.PENDING && item.problem != null) {
                 StatusLine("${item.problem} Nouvel essai automatique.", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
@@ -430,7 +430,7 @@ private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean, r
             )
             if (percent != null) ProgressBar(percent)
             // Sous le nom, et non à côté : il ne lui laisserait que quelques lettres.
-            if (canRetry && !inMenu) SecondaryAction("Relancer", free) { SendModel.retry(context, item.id) }
+            if (canRetry && !inMenu) Box(Modifier.padding(top = 8.dp)) { SecondaryAction("Relancer", free) { SendModel.retry(context, item.id) } }
         }
         if (!item.status.isArrived) LineMenu(item, free, remove, canRetry)
     }
