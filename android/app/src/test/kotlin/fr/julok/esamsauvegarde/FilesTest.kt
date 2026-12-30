@@ -154,6 +154,15 @@ class FilesTest {
         assertEquals("SSD débranché : plus rien à montrer", true, ui { Place.SSD in it.problems }.isEmpty)
     }
 
+    @Test
+    fun `double appui sur un dossier, ouvert une seule fois`() {
+        FilesModel.show(Place.SSD)
+        FilesModel.refresh(context)
+        val esam = ui { it.place == Place.SSD && it.folders.isNotEmpty() }.folders.single()
+        repeat(2) { FilesModel.open(esam) }
+        assertEquals(listOf("ESAM"), ui { it.path.isNotEmpty() }.path.map { it.name })
+    }
+
     /** L'écran met des espaces insécables : le test écrit des espaces simples. */
     private fun shows(text: String) = SemanticsMatcher("contient « $text »") { node ->
         node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text in it.text.replace('\u00A0', ' ') }
