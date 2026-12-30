@@ -174,6 +174,9 @@ class BackupRunner(
     private val folderPath = target.path.joinToString("/")
 
     private var index = MediaIndex()
+
+    /** Voir [PreparedBackup.unread]. */
+    private var unread = emptyList<IndexEntry>()
     private val copied = mutableListOf<Kept>()
     private val alreadySaved = mutableListOf<Kept>()
     private val failed = LinkedHashMap<String, FailedFile>()
@@ -206,6 +209,7 @@ class BackupRunner(
         // Entre l'analyse et le démarrage, un fichier a pu être effacé du SSD, ou le SSD changé.
         val prepared = analysed.against(ssd)
         index = prepared.index
+        unread = prepared.unread
         record = prepared.record
         cardId = prepared.record?.id ?: prepared.fingerprint.id
         fileCount = prepared.scan.files.size
@@ -474,7 +478,7 @@ class BackupRunner(
         if (status == null || status == BackupStatus.CANCELLED || status == BackupStatus.CARD_LOST || status == BackupStatus.NO_SPACE) {
             try {
                 checked = dropLost()
-                if (copied.isNotEmpty() || alreadySaved.isNotEmpty()) indexes.save(index)
+                if (copied.isNotEmpty() || alreadySaved.isNotEmpty()) writeIndex()
             } catch (e: StorageException) {
                 listener.log("backup_index_failed", mapOf("problem" to e.problem.name))
                 if (!ssd.isReachable()) status = BackupStatus.SSD_LOST
@@ -564,9 +568,15 @@ class BackupRunner(
             .map { ProvenFile(it.relativePath, it.size, it.mtime, hashes.getValue(it.relativePath)) }
     }
 
+    /** Sans oublier les copies dont le dossier était illisible, sauf si leur place vient d'être relue autrement. */
+    private fun writeIndex() {
+        val paths = index.entries.mapTo(HashSet()) { nameKey(it.path) }
+        indexes.save(if (unread.isEmpty()) index else MediaIndex(index.entries + unread.filter { nameKey(it.path) !in paths }))
+    }
+
     private fun saveIndex() {
         try {
-            indexes.save(index)
+            writeIndex()
         } catch (e: StorageException) {
             // Retenté à la fin. Un SSD absent se verra au fichier suivant.
             listener.log("backup_index_failed", mapOf("problem" to e.problem.name))

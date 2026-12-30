@@ -36,7 +36,8 @@ class CardBook(private val ssd: BackupStore) {
      */
     fun load(): List<CardRecord>? = synchronized(LOCK) {
         // Sous verrou : pendant une écriture, les deux exemplaires lus l'un après l'autre pourraient sembler abîmés.
-        val texts = listOf(FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem)
+        // Vide : première écriture coupée net. Il n'y a rien à garder, et la prendre pour abîmée bloquerait toutes les fiches.
+        val texts = listOf(FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem).filter { it.isNotBlank() }
         if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
     }
 
@@ -46,6 +47,9 @@ class CardBook(private val ssd: BackupStore) {
     } catch (_: IllegalArgumentException) {
         false
     }
+
+    /** Vrai si les fiches existent mais ne se lisent pas : plus aucune carte ne peut être dite en deux copies. */
+    fun isUnreadable(): Boolean = load() == null
 
     private fun parse(text: String): List<CardRecord>? = try {
         val root = Json.parseToJsonElement(text).jsonObject
