@@ -134,6 +134,22 @@ class AppSmokeTest {
     }
 
     @Test
+    fun `ligne en attente remplacee par un nouveau contenu du SSD, la base suit et rien n'est retenu comme arrive`() {
+        val app = RuntimeEnvironment.getApplication()
+        val file = File(app.noBackupFilesDir, "remplace.db")
+        fun plan(sha: String) = SendPlan("Dolly", listOf(PlannedFile(listOf("Dolly"), "A.MP4", listOf(SourcePart("content://a", 5)), 5, 1, "video/mp4", sha.repeat(64))))
+        val state = onWorker {
+            UploadQueue(openPersistence(app, file)).run {
+                for (sha in listOf("a", "b")) add(plan(sha), TargetFolder("annee", "2026"), 1)
+                state.value
+            }
+        }
+        assertEquals("b".repeat(64), state.items.single().upload.expectedSha256)
+        assertTrue(state.past.isEmpty())
+        assertEquals(state, onWorker { UploadQueue(openPersistence(app, file)).state.value })
+    }
+
+    @Test
     fun `v01 vraie base de la version 0_8, ouverte sans perte`() {
         val app = RuntimeEnvironment.getApplication()
         val file = File(app.noBackupFilesDir, "v1.db")

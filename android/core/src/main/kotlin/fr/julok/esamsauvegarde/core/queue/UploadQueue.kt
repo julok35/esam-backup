@@ -93,11 +93,12 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
             .associateByTo(HashMap()) { key(it.folderId, it.parts) }
         val seen = HashSet<Any>()
         val joined = mutableListOf<QueueItem>()
+        val replaced = mutableListOf<QueueItem>()
         val items = plan.files.mapNotNull { file ->
             val folderId = folders.at(file.path).id
             val key = key(folderId, file.parts)
             if (!seen.add(key)) return@mapNotNull null
-            waiting[key]?.let { old ->
+            waiting[key]?.takeUnless { old -> old.isOutdatedBy(file).also { if (it) replaced += old } }?.let { old ->
                 when {
                     old.status.isArrived -> Unit
                     old.status == ItemStatus.FAILED -> joined += old.relaunched().copy(
@@ -127,17 +128,27 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
         }
         if (items.isEmpty() && joined.isEmpty()) return null
         val relaunched = joined.mapTo(HashSet()) { it.id }
-        keepLoose(before.items.filter { it.id in relaunched }.flatMap { it.abandoned() })
-        persistence.add(batch.takeIf { existing == null }, folders.created, items, joined)
+        keepLoose(before.items.filter { it.id in relaunched }.flatMap { it.abandoned() } + replaced.flatMap { it.unfollowed() + it.wrongCopies() })
+        val dropped = replaced.mapTo(HashSet()) { it.id }
+        persistence.add(batch.takeIf { existing == null }, folders.created, items, joined, dropped)
         val moved = joined.associateBy { it.id }
         lastBatch = maxOf(lastBatch, batch.id)
         lastFolder += folders.created.size
         lastItem = nextItem - 1
         mutable.value = before.copy(
             batches = if (existing == null) before.batches + batch else before.batches, folders = before.folders + folders.created,
-            items = before.items.map { moved[it.id] ?: it } + items, loose = mutable.value.loose,
+            items = before.items.filter { it.id !in dropped }.map { moved[it.id] ?: it } + items, loose = mutable.value.loose,
         )
         return batch
+    }
+
+    /**
+     * Vrai si le SSD a maintenant un autre fichier sous ce nom : ce que la ligne attend n'y est plus. Une ligne neuve la
+     * remplace, sinon le nouveau contenu passerait pour l'ancien abîmé, et un envoi en cours pour celui du nouveau.
+     */
+    private fun QueueItem.isOutdatedBy(file: PlannedFile): Boolean {
+        val expected = upload.expectedSha256 ?: upload.sha256
+        return status == ItemStatus.PENDING && file.sha256 != null && expected != null && file.sha256 != expected
     }
 
     /** Dossiers d'arrivée sous [target]. Un dossier déjà dans la file est repris : deux envois à la suite n'en créent pas deux. */

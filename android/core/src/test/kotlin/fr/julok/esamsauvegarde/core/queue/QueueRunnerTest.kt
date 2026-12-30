@@ -1849,6 +1849,113 @@ class QueueRunnerTest {
         assertTrue(destination.arrange(other, other.upload.copy(sha256 = "b".repeat(64))) is Arrangement.Send)
     }
 
+    /** Le fichier est effacé du SSD, puis la carte en apporte un autre : même nom, même taille, même date. */
+    private fun replaceOnSsd(name: String, vararg path: String): PlannedFile {
+        val source = sources.getValue("ssd:" + (path.toList() + name).joinToString("/"))
+        source.content = Random(77).nextBytes(source.content.size)
+        return hashed(name, source.content.size, *path)
+    }
+
+    private fun assertAllGood(newer: PlannedFile) {
+        val line = queue.state.value.items.single { it.parts == newer.parts }
+        assertEquals(ItemStatus.SENT, line.status)
+        assertEquals(newer.sha256, line.upload.sha256)
+        assertEquals(newer.sha256, FakeDrive.sha256(drive.files.getValue(line.upload.fileId!!).content))
+        assertTrue("${drive.files.values.map { it.name }}", drive.files.values.none { "abîmé" in it.name })
+        assertTrue(queue.state.value.loose.isEmpty())
+    }
+
+    @Test
+    fun `en attente, puis un autre fichier sous le meme nom sur le SSD, seul le nouveau part et sous son nom`() {
+        add(hashed("A.MP4", 9_000, "Kevin"))
+        val newer = replaceOnSsd("A.MP4", "Kevin")
+        assertTrue("la demande est nouvelle", add(newer) != null)
+        val outcome = runner().run()
+        assertTrue(outcome.message, "1 fichier(s) dans Drive, tous vérifiés" in outcome.message)
+        assertEquals(setOf("Kevin/A.MP4"), remote())
+        assertAllGood(newer)
+        assertEquals("gardé après un redémarrage", queue.state.value, UploadQueue(persistence).state.value)
+    }
+
+    @Test
+    fun `en attente dans deux dossiers, un seul remplace sur le SSD, les deux contenus arrivent`() {
+        val kept = hashed("A.MP4", 9_000, "Drone")
+        sources["ssd:Kevin/A.MP4"] = MemorySource(sources.getValue("ssd:Drone/A.MP4").content)
+        add(hashed("A.MP4", 9_000, "Kevin"))
+        add(kept)
+        val newer = replaceOnSsd("A.MP4", "Kevin")
+        add(newer)
+        val outcome = runner(slow).run()
+        assertTrue(outcome.message, "2 fichier(s) dans Drive, tous vérifiés" in outcome.message)
+        assertEquals(setOf("Kevin/A.MP4", "Drone/A.MP4"), remote())
+        assertAllGood(newer)
+        assertAllGood(kept)
+    }
+
+    @Test
+    fun `envoi commence puis arrete, un autre fichier sous le meme nom, l'ancien envoi n'est ni repris ni oublie`() {
+        for (received in listOf("une partie", "tout", "tout, abîmé")) {
+            drive.files.clear()
+            queue.clear()
+            sources.clear()
+            val older = hashed("A.MP4", 200_000)
+            add(older)
+            lateinit var first: QueueRunner
+            drive.onData += { session, body ->
+                when (received) {
+                    "une partie" -> session.received.write(body, 0, 60_000)
+                    "tout" -> { session.received.write(body); drive.finish(session) }
+                    else -> { session.received.write(corrupted(body)); drive.finish(session) }
+                }
+                first.stop()
+                drive.status(session)
+            }
+            first = runner()
+            first.run()
+            val newer = replaceOnSsd("A.MP4")
+            add(newer)
+            assertEquals("$received : suivi", 1, queue.state.value.loose.size)
+            assertEquals(QueueStatus.FINISHED, runner().run().status)
+            val line = queue.state.value.items.single()
+            assertEquals(received, ItemStatus.SENT, line.status)
+            assertEquals(received, newer.sha256, FakeDrive.sha256(drive.files.getValue(line.upload.fileId!!).content))
+            // Le nom « abîmé » va au fichier faux, jamais à un bon.
+            val good = setOf(older.sha256, newer.sha256)
+            drive.files.values.forEach { assertEquals("$received : ${it.name}", FakeDrive.sha256(it.content) !in good, "abîmé" in it.name) }
+            assertTrue(received, queue.state.value.loose.isEmpty())
+        }
+    }
+
+    @Test
+    fun `autre fichier sous le meme nom pendant l'envoi du premier, aucun bon fichier renomme`() {
+        val older = hashed("A.MP4", 200_000)
+        add(older)
+        lateinit var newer: PlannedFile
+        drive.onData += { session, body ->
+            newer = replaceOnSsd("A.MP4")
+            add(newer)
+            session.received.write(body)
+            drive.finish(session)
+            drive.status(session)
+        }
+        val outcome = runner(slow).run()
+        assertEquals(outcome.message, QueueStatus.FINISHED, outcome.status)
+        assertAllGood(newer)
+        assertEquals("l'ancien était bon et déjà reçu : il reste", setOf(older.sha256, newer.sha256), drive.files.values.map { FakeDrive.sha256(it.content) }.toSet())
+    }
+
+    @Test
+    fun `meme contenu redemande pendant l'attente, la ligne et son avancement restent`() {
+        add(hashed("A.MP4", 9_000))
+        val line = queue.state.value.items.single()
+        queue.modify(line.id) { it.copy(upload = it.upload.copy(sessionUri = "${drive.url}session?upload_id=1", confirmedBytes = 7)) }
+        add(hashed("A.MP4", 9_000))
+        val again = queue.state.value.items.single()
+        assertEquals(line.id, again.id)
+        assertEquals(7, again.upload.confirmedBytes)
+        assertTrue(queue.state.value.loose.isEmpty())
+    }
+
     @Test
     fun `Google demande de ralentir pendant la verification`() {
         drive.getFailure = {
