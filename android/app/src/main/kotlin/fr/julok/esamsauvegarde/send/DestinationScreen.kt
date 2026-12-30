@@ -22,6 +22,7 @@ import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.drive.DriveEssay
@@ -44,7 +45,6 @@ import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
-import fr.julok.esamsauvegarde.ui.unbreakable
 import java.time.LocalDate
 
 /** Dossiers montrés d'office. */
