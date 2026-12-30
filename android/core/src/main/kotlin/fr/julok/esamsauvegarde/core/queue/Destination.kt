@@ -1,5 +1,6 @@
 package fr.julok.esamsauvegarde.core.queue
 
+import fr.julok.esamsauvegarde.core.drive.Arrangement
 import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
@@ -32,15 +33,17 @@ internal class Destination(
     private val contents = mutableMapOf<String, Content>()
     private val driveIds = mutableMapOf<Long, String>()
 
-    /** Donne à l'envoi son dossier et un nom libre. Null si le même contenu y est déjà. */
+    /** Donne à l'envoi son dossier et un nom libre, ou le fichier qui a déjà le même contenu. */
     @Synchronized
-    fun arrange(item: QueueItem, state: UploadState): UploadState? {
+    fun arrange(item: QueueItem, state: UploadState): Arrangement {
         val content = contentOf(item.folderId)
         val files = content.items.filterNot { it.isFolder }
         // Un fichier marqué abîmé ne tient jamais lieu de copie, même si son contenu est bon : l'appli demande de le supprimer.
-        val refused = queue.state.value.items.flatMapTo(HashSet()) { other -> other.upload.damaged.map { it.id } }
+        val refused = queue.state.value.items.flatMapTo(HashSet()) { other -> other.upload.damaged.map { it.id } } +
+            queue.state.value.loose.filter { it.isWrong }.mapNotNull { it.upload.fileId }
         val usable = files.filterNot { it.isSetAside || it.id in refused }
-        if (usable.any { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }) return null
+        usable.firstOrNull { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }
+            ?.let { return Arrangement.AlreadyThere(it.id) }
         // Un autre fichier de la file l'envoie en ce moment : l'attendre, sinon Drive garderait le contenu en double.
         // Reçu mais pas encore vérifié, il compte aussi : la liste de Drive peut ne pas le montrer.
         if (state.sha256 != null && (isPromised(content, item, state.sha256) || isUnverified(content, item, state.sha256))) {
@@ -49,7 +52,7 @@ internal class Destination(
         if (state.sessionUri != null) {
             // Son nom et son dossier sont déjà donnés à Drive. Les autres doivent savoir qu'il part.
             content.taken[item.id] = Promise(state.name, state.sha256)
-            return state
+            return Arrangement.Send(state)
         }
         // Drive calcule encore l'empreinte de ce fichier : attendre plutôt que d'envoyer un double.
         if (files.any { it.sha256 == null && isNameOf(item.name, it.name) && (it.size == null || it.size == state.size) }) {
@@ -61,7 +64,7 @@ internal class Destination(
         val used = files.map { it.name } + content.taken.filterKeys { it != item.id }.values.map { it.name }
         val name = resolveFileNameCollision(item.name, used)
         content.taken[item.id] = Promise(name, state.sha256)
-        return state.copy(parentId = content.folder.id, name = name)
+        return Arrangement.Send(state.copy(parentId = content.folder.id, name = name))
     }
 
     private fun isPromised(content: Content, item: QueueItem, sha256: String) =
@@ -94,6 +97,8 @@ internal class Destination(
     /** Retire le nom du vrai à un fichier faux. Faux si Google refuse ou ne répond pas. */
     @Synchronized
     fun setAside(copy: DamagedCopy): Boolean {
+        // Une ligne arrivée compte sur ce fichier, dont le contenu est prouvé : il garde son nom.
+        if (queue.state.value.items.any { it.status.isArrived && it.upload.fileId == copy.id }) return true
         val dot = copy.name.lastIndexOf('.').takeIf { it > 0 } ?: copy.name.length
         return try {
             client.rename(copy.id, copy.name.substring(0, dot) + SET_ASIDE + copy.name.substring(dot))
