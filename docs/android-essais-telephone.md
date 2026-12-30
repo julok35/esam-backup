@@ -166,7 +166,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | N° | Gestes | Réussi si | Ce qu'il prouve, et quoi éviter avant | Fait et notes |
 |---|---|---|---|---|
 | P16 Batterie faible | Sous 20 %, hub sans alimentation, lancer un travail | Une notification « Batterie faible » avec sonnerie (une autre à 10 %) ; disparaît en rebranchant | Un hub qui recharge trop peu est vu comme « en charge » : surveiller le pourcentage | [ ] |
-| P17 Autre carte | Carte A sauvegardée et envoyée (vert), brancher la carte B jamais sauvegardée | Le vert disparaît en quelques secondes, « Ne pas formater : carte jamais sauvegardée » | Le vert vaut pour la carte branchée seulement | [ ] |
+| P17 Autre carte | Après une sauvegarde complète de la carte A (vert), brancher la carte B jamais sauvegardée | Le vert disparaît en quelques secondes, « Ne pas formater », « Carte branchée : » avec le nom de B ; le bloc du bas dit « Dernière sauvegarde : une autre carte », sans coche verte | Le vert vaut pour la carte branchée seulement | [ ] |
 | P18 Deux cartes à la suite | Lancer B pendant l'envoi de A, tout laisser finir, rebrancher A | Deux copies vérifiées pour A | Chaque carte garde son bilan. Avant : ne formater qu'après avoir rebranché la carte | [ ] |
 | P19 Carte échangée après l'analyse | **Analyser**, retirer, filmer, remettre. Refaire téléphone verrouillé pendant l'échange | L'appli demande une nouvelle analyse, ou le nouveau film est copié | Une analyse faite avant un retrait n'est plus réutilisée | [ ] |
 | P19 bis Échange éclair | Carte à deux copies affichée (vert) : la retirer et en mettre une autre en moins de 3 secondes, si possible une copie conforme portant le même numéro | Le vert disparaît aussitôt | Cela suppose qu'Android annonce le retrait ; s'il se tait, l'ancien bilan peut tenir 60 secondes. Avant : toujours attendre le bilan après un échange | [ ] |
@@ -176,7 +176,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | P22 Plein soleil, thème clair | Lire à bout de bras pendant une copie, puis le bilan d'une carte à risque. Regarder le bandeau et la barre d'état en plein soleil (thème clair) et de nuit dehors (thème sombre) | Pourcentage et « Ne pas formater » lus en moins de 2 secondes ; la nuit, bandeau bleu nuit et pas d'éblouissement | La lisibilité dehors | [ ] |
 | P23 Grande police | Police et affichage Android au maximum, parcourir Carte, « Carte analysée », Envoi ; puis TalkBack sur les réponses en grand | Rien de coupé, le bouton du bas reste visible, clavier ouvert compris ; la réponse est lue avant sa raison | L'ergonomie, avec aussi G1 à G9 | [ ] |
 | P24 Gants, une main | Analyser, choisir l'intervention, démarrer | 3 essais sans appui raté | L'usage en montagne | [ ] |
-| P25 Pas de faux « aucune carte » | Carte branchée, ouvrir l'appli, changer d'onglet, revenir, plusieurs fois | « Aucune carte branchée » n'apparaît jamais, même un instant | La réponse en grand est fiable. Avant : attendre qu'elle se stabilise | [ ] |
+| P25 Pas de faux « aucune carte » | Carte en place : ouvrir l'appli, changer d'onglet, revenir, choisir une autre carte dans la liste, plusieurs fois | « Aucune carte branchée » n'apparaît jamais ; au pire « Ne pas formater » puis « Carte pas encore lue » pendant quelques secondes | La réponse en grand est fiable. Avant : attendre qu'elle se stabilise | [ ] |
 
 ## 3. Cas rares et confort
 
@@ -196,16 +196,12 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R12 Drive plein | Envoyer vers un Drive qui n'a plus de place (seulement si cela se présente) | L'envoi s'arrête et le dit, sans réessayer sans fin ; la carte reste « Ne pas formater » | [ ] |
 | R13 Onglet Fichiers, supports changés | Onglet ouvert, changer de carte puis de SSD pendant la lecture | Les voyants et le contenu sont ceux du nouveau support (un changement peut mettre quelques secondes à se voir) | [ ] |
 | R14 Nouveau téléphone (rare) | Transférer vers un autre téléphone avec Smart Switch, puis ouvrir l'appli | L'appli s'ouvre sans erreur ; refaire les réglages si elle le demande, ne rien supposer sauvegardé sans rebrancher la carte | [ ] |
+| R15 Dossier d'arrivée supprimé | Mettre le dossier d'arrivée à la corbeille dans Drive, puis envoyer | La consigne est lisible, et **Vider la file** se trouve sans chercher | [ ] |
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des
 [lots 2 à 4](android-lots-2-3-4-essais.md) l'envoi d'au moins 40 Go (E3), la comparaison de vitesse (E10, P2),
 l'ordre de copie (O1 à O4) et l'onglet Fichiers (F1 à F8).
-
-## Défaut connu, inutile de le signaler
-
-Dans l'onglet **Envoi**, quand un échec est déjà réparé (« Rien à refaire », « ancienne copie »), la ligne
-d'avancement le compte encore (par exemple « 1 échec », 50 %).
 
 ## Ce qu'aucun essai ne lèvera
 

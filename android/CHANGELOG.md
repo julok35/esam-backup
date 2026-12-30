@@ -51,13 +51,15 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 - Un fichier abîmé que Drive refuse de renommer est nommé dans le bilan et l'onglet Envoi.
 - Un seul « temps restant », le même sur l'écran, dans la file et dans la notification.
 - Une heure de téléphone reculée ne bloque plus la file ; un dossier d'arrivée perdu est expliqué.
+- La carte branchée est toujours nommée ; la dernière sauvegarde d'une autre carte n'a plus de coches vertes.
+- Une file d'envoi qui ne s'ouvre pas s'affiche en rouge, avec « Réessayer ».
+- Un échec déjà réparé ne compte plus dans l'avancement de l'envoi.
 - Les vols incomplets nomment aussi les fichiers illisibles et ceux qui manquent dans Drive.
 
 ### À savoir
 
 - Une suppression faite directement dans Google Drive n'est pas détectée par le bilan de la carte.
 - La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli. Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
-- Onglet Envoi : un échec déjà réparé reste compté dans la ligne d'avancement.
 
 ## Versions précédentes
 

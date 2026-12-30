@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `0110740`, version
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `3d60ab5`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
@@ -272,7 +272,9 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Accès au SSD retiré par Android : le message dit « SSD débranché » | Message trompeur | Choisir de nouveau le SSD |
 | Les réponses réelles de Drive (délai de l'empreinte, reprise, refus de renommage, Drive partagé) ne sont pas vérifiées : documentation non joignable pendant la nuit | Codes d'erreur, renommage et délais reposent sur le code existant | Essais sur le vrai Drive |
 | Fiches des cartes abîmées dans leurs deux exemplaires | Signalé à l'écran, mais elles ne sont pas reconstruites : plus aucune carte n'atteint deux copies sur ce SSD | Décision de Julok : les reconstruire ou non. Garder toutes les cartes |
-| Onglet Envoi : un échec déjà réparé reste compté (« 1 échec », 50 %) | Affichage trompeur, sans effet sur les données | À corriger |
+| Fichier abîmé resté dans Drive : bloc rouge juste au-dessus de « Tout est arrivé et vérifié. » en vert | Les deux sont exacts (le bon est arrivé, le faux reste) mais peuvent troubler | Supprimer le faux à la main |
+| File d'envoi qui ne s'ouvre pas : pas de rappel sur les autres onglets | Seule la notification le dit hors de l'onglet Envoi | Aucune |
+| Fiches de cartes illisibles : l'accueil de l'onglet Carte n'a pas d'avertissement propre avant l'analyse | Vu seulement à l'analyse | Aucune |
 | Fichier du SSD modifié à taille égale | Vu seulement quand l'envoi le relit | Aucune |
 | « Wi-Fi uniquement » : renouvellement du jeton, contrôle avant de partir et choix des dossiers hors du réseau du travail | Quelques Ko en 4G ou 5G | Aucune (fiche P12 bis) |
 | « Arrêter » dans la liste des applis actives d'Android | Appli tuée sans relance | Rouvrir et reprendre (fiche P15 ter) |
