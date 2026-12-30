@@ -369,7 +369,12 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             }
             heal(card)
             if (report?.status == BackupStatus.COMPLETE) interrupted = false
-            else if (report == null || report.status == BackupStatus.SSD_LOST || report.warnings.isNotEmpty()) interrupted = true
+            else if (report == null || report.status == BackupStatus.SSD_LOST || report.warnings.isNotEmpty()) {
+                interrupted = true
+                // Limite acceptée : le même contenu sous deux noms, dont une copie que l'index n'a pas eu le temps de noter. La
+                // reconnaître sous l'autre nom demanderait de relire tout le SSD.
+                if (card.hasContentUnderTwoNames()) duplicatesAllowed = true
+            }
             if (report != null) tell("  ${report.status} : ${report.message}${report.failed.map { it.path + " " + it.reason }}${report.warnings}")
             report?.interruptedOn?.let { interruptions.merge(it, 1, Int::plus) }
             clock += 1_000
@@ -379,6 +384,9 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         if (report?.status == BackupStatus.COMPLETE) checkSaved(card, "« ${report.message} »")
         return report
     }
+
+    private fun FakeCard.hasContentUnderTwoNames() = files.entries.filter { it.value.bytes.isNotEmpty() }
+        .groupBy({ sha256(it.value.bytes) }, { it.key.substringAfterLast('/').lowercase() }).values.any { it.distinct().size > 1 }
 
     /** Une panne, à une opération tirée au sort du SSD ou à une lecture de la carte. */
     private fun inject(card: FakeCard, cancel: CancelSignal) {

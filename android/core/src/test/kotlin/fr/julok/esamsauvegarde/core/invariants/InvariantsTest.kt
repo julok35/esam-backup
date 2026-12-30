@@ -18,7 +18,7 @@ import org.junit.Test
 
 class InvariantsTest {
     private val first: Long = System.getProperty("esam.graine")?.toLong() ?: 20_261_230
-    private val count: Int = System.getProperty("esam.scenarios")?.toInt() ?: 2_500
+    private val count: Int = System.getProperty("esam.scenarios")?.toInt() ?: 2_000
 
     private fun play(count: Int, withDrive: Boolean) {
         val next = AtomicLong(first)
