@@ -37,8 +37,8 @@ internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
     val groups = listOfNotNull(damaged) + failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
     if (replaced.isEmpty()) return groups
     return groups + FailureGroup(
-        "Copie abîmée sur le SSD, refaite depuis : le fichier de la carte est arrivé dans Drive.",
-        "Rien à refaire. Vous pouvez retirer cette ligne de la file.",
+        "Rien à refaire : le fichier de la carte est arrivé dans Drive.",
+        "Sa copie abîmée sur le SSD a été refaite depuis. Vous pouvez retirer cette ligne de la file.",
         canRetry = false, items = replaced, settled = true,
     )
 }

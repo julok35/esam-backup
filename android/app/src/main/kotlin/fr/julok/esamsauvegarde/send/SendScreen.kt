@@ -200,10 +200,8 @@ private fun headerWord(settings: QueueSettings, sending: RunState?, standing: St
     sending?.needsAction == true -> "En pause"
     standing?.needsResume == true -> if (settings.paused && settings.blockedBy == null) "En pause" else "Envoi arrêté"
     standing != null -> "En attente"
-    active || failures.isEmpty() -> null
-    failures.any { !it.settled } -> "Envoi incomplet"
-    // La ligne d'avancement compte encore l'ancienne copie en échec : la bonne est arrivée.
-    else -> "Rien à refaire"
+    !active && failures.any { !it.settled } -> "Envoi incomplet"
+    else -> null
 }
 
 /** Ce qui fait avancer la file d'abord, un nouvel envoi ensuite. */
