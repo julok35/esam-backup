@@ -41,6 +41,11 @@ object EsamBrand {
 @Immutable
 data class EsamPalette(
     val dark: Boolean,
+    /** Bandeau du haut. De nuit, le même bleu assombri : en glacier, ce serait la plus grande surface claire de l'écran. */
+    val band: Color,
+    val onBand: Color,
+    /** Trait sous le bandeau. */
+    val bandLine: Color,
     val background: Color,
     val surface: Color,
     val surfaceHigh: Color,
@@ -77,6 +82,7 @@ data class EsamPalette(
 
 private val Night = EsamPalette(
     dark = true,
+    band = Color(0xFF24384F), onBand = Color(0xFFF2F4F7), bandLine = EsamBrand.glacier,
     background = Color(0xFF111111), surface = Color(0xFF1B1E23), surfaceHigh = Color(0xFF222831), field = Color(0xFF15181C),
     outline = Color(0xFF8792A1), grid = Color(0xFF3A414B),
     text = Color(0xFFF2F4F7), textSecondary = Color(0xFFB4BDCA),
@@ -90,6 +96,7 @@ private val Night = EsamPalette(
 
 private val Day = EsamPalette(
     dark = false,
+    band = EsamBrand.glacier, onBand = EsamBrand.black, bandLine = EsamBrand.black,
     background = Color(0xFFF5F7FA), surface = Color.White, surfaceHigh = Color(0xFFEEF3FA), field = Color.White,
     outline = Color(0xFF59636F), grid = Color(0xFFC9D1DC),
     text = EsamBrand.black, textSecondary = Color(0xFF444C58),

@@ -21,8 +21,8 @@ import fr.julok.esamsauvegarde.ui.Screens
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Le bandeau bleu glacier est le même de jour et de nuit : les signes de la barre d'état restent noirs dessus.
-        enableEdgeToEdge(SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT), SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
+        // Le bandeau est derrière la barre d'état : signes noirs sur le glacier le jour, blancs sur le bleu nuit.
+        enableEdgeToEdge(SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT), SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
         setContent {
             EsamRoot(
                 Screens(

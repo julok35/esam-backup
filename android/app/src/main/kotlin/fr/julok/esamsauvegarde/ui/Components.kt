@@ -106,6 +106,20 @@ internal fun Notice(text: String, tone: Tone = Tone.FAILURE) = Row(
     Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.text, style = MaterialTheme.typography.bodyLarge)
 }
 
+/** La réponse que Julok vient chercher : quelques mots en grand, la raison dessous. Une seule par écran. */
+@Composable
+internal fun Answer(title: String, tone: Tone, reason: String? = null, note: String? = null) = Row(
+    Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Ico(tone.icon, tint = EsamColors.of(tone), modifier = Modifier.size(36.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Title(title, MaterialTheme.typography.headlineMedium)
+        if (!reason.isNullOrEmpty()) Body(reason)
+        if (note != null) Detail(note, EsamColors.text)
+    }
+}
+
 @Composable
 internal fun Modifier.notice(tone: Tone): Modifier = this
     .background(EsamColors.containerOf(tone), PanelShape)

@@ -71,9 +71,9 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
         problem.startsWith("Envoyé, mais Drive n'a pas confirmé") -> group(problem, "Relancez : il sera renvoyé en entier.")
         problem.startsWith("Google ne répond pas") -> group("Google ne répond pas correctement.", "Relancez quand le réseau est meilleur.")
         "econnectez-vous" in problem ->
-            group(problem, "Dans les réglages, touchez « Changer de compte ou de dossier », puis relancez.")
+            group(problem, "Dans les réglages, appuyez sur « Changer de compte ou de dossier », puis relancez.")
         problem.startsWith("Accès refusé") ->
-            group(problem, "Demandez l'accès au responsable du Drive, puis relancez.")
+            group(problem, "Demandez l'accès au responsable de Drive, puis relancez.")
         // Le dossier d'arrivée est gardé avec le fichier : relancer irait au même endroit.
         "hoisissez" in problem ->
             group(problem, "Relancer irait au même endroit : ajoutez de nouveau ces fichiers à l'envoi, vers un autre dossier.", canRetry = false)
@@ -119,8 +119,8 @@ internal fun standingOf(
     val blocked = queue.settings.blockedBy
     return when {
         blocked != null && "reconnectez-vous" in blocked.lowercase() -> Standing(
-            "Google demande de nouveau votre accord. Appuyez sur « Se reconnecter au Drive », puis sur « Reprendre l'envoi ».",
-            Tone.WARNING, "Envoi arrêté : reconnectez-vous au Drive. $left", needsResume = true, needsLogin = true,
+            "Google demande de nouveau votre accord. Appuyez sur « Se reconnecter à Drive » : l'envoi reprendra ensuite tout seul.",
+            Tone.WARNING, "Envoi arrêté : reconnectez-vous à Drive. $left", needsResume = true, needsLogin = true,
         )
         blocked != null -> Standing(blocked, Tone.WARNING, "Envoi arrêté, action nécessaire. $left", needsResume = true)
         queue.settings.paused -> Standing(
@@ -141,7 +141,7 @@ internal fun standingOf(
         around.network == NetworkState.NO_WIFI && !queue.settings.allowMobileData -> waiting(
             "Pas de Wi-Fi pour le moment. L'envoi partira tout seul dès qu'il y en aura. Pour ne pas attendre, autorisez les données mobiles.",
         ).copy(needsWifi = true)
-        else -> waiting(suspended ?: "Android relancera l'envoi dans un moment. Rien à faire.").copy(canHurry = true)
+        else -> waiting(suspended ?: "Android reprendra l'envoi dans un moment. Rien à faire.").copy(canHurry = true)
     }
 }
 

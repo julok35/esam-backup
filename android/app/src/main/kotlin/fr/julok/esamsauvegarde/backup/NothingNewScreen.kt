@@ -60,7 +60,7 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
                 SectionTitle("Envoi")
                 val folder = drive.folderFor(chosen.key.yearNumber)
                 if (folder == null) {
-                    Detail("Pour avoir une deuxième copie, connectez le Drive dans l'onglet Envoi, puis analysez de nouveau la carte.")
+                    Detail("Pour avoir une deuxième copie, connectez-vous à Drive dans l'onglet Envoi, puis analysez de nouveau la carte.")
                 } else {
                     // Une seule intervention : rien à choisir, mais il faut voir ce qui partira.
                     if (unsent.size > 1) Body("Ces fichiers viennent de plusieurs interventions. Laquelle envoyer d'abord ?")

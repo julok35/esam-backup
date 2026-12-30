@@ -87,7 +87,7 @@ internal data class BackupUi(
 }
 
 internal const val EMPTY_CARD = "Rien à sauvegarder : cette carte est vide. " +
-    "Si l'appareil y montre des fichiers, rebranchez-la et analysez de nouveau. Ne la formatez pas."
+    "Si l'appareil y montre des fichiers, ne la formatez pas : rebranchez-la et analysez de nouveau."
 internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
 
