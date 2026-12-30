@@ -59,7 +59,7 @@ class SsdFiles(val index: MediaIndex, private val sizeAt: (String) -> Long?) {
 /** Fichiers de Drive visibles par l'appli : avec `drive.file`, ceux qu'elle a envoyés ou qu'on lui a désignés. */
 class DriveFiles(val items: List<DriveItem>) {
     private val files = items.filterNot { it.isFolder }
-    private val bySha by lazy { files.filter { it.sha256 != null }.groupBy { it.sha256 } }
+    private val bySha by lazy { files.filter { it.sha256 != null && !it.isSetAside }.groupBy { it.sha256 } }
     private val byNameAndSize by lazy { files.groupBy { it.name to it.size } }
 
     fun hasContent(sha256: String, size: Long) = bySha[sha256].orEmpty().any { it.size == size }

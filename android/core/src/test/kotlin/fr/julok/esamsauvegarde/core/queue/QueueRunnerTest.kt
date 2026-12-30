@@ -4,6 +4,7 @@ import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
+import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.FakeDrive
 import fr.julok.esamsauvegarde.core.drive.FakeDrive.Companion.error
 import fr.julok.esamsauvegarde.core.drive.FakeTokens
@@ -556,6 +557,30 @@ class QueueRunnerTest {
         val next = runner().run()
         assertFalse(next.message, next.message.contains("abîmé"))
         assertEquals(setOf("A (abîmé, ne pas utiliser).MP4", "A_2.MP4", "B.MP4"), remote())
+    }
+
+    @Test
+    fun `bon contenu sous un nom marque abime, il ne compte pas comme deja la`() {
+        // Le nom d'une copie disparue du SSD a servi à un autre fichier : arrivé juste, il a été pris pour faux.
+        val good = fromCard("A.MP4", 5_000)
+        drive.files["f1"] = FakeDrive.StoredFile("f1", "A (abîmé, ne pas utiliser).MP4", ROOT, null, sources.getValue("ssd:A.MP4").content)
+        add(good)
+        runner().run()
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+        assertEquals(setOf("A (abîmé, ne pas utiliser).MP4", "A.MP4"), remote())
+    }
+
+    @Test
+    fun `bon contenu que l'appli demande de supprimer de Drive, il ne compte pas comme deja la`() {
+        drive.renameFailure = { error(403, "insufficientFilePermissions") }
+        val good = fromCard("A.MP4", 5_000)
+        drive.files["f1"] = FakeDrive.StoredFile("f1", "A.MP4", ROOT, null, sources.getValue("ssd:A.MP4").content)
+        add(good)
+        queue.modify(1) { it.copy(upload = it.upload.copy(damaged = listOf(DamagedCopy("f1", "A.MP4")))) }
+        val outcome = runner().run()
+        assertTrue(outcome.message, outcome.message.contains("« A.MP4 » est abîmé"))
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+        assertEquals(setOf("A.MP4", "A_2.MP4"), remote())
     }
 
     @Test(timeout = 20_000)

@@ -180,6 +180,12 @@ class PresenceBookTest {
     }
 
     @Test
+    fun `seule copie de Drive marquee abimee, pas de vert`() {
+        val marked = DriveFiles(listOf(driveFile(name = "DJI_1_W (abîmé, ne pas utiliser).MP4")))
+        assertEquals(Signal.ABSENT, signals(fromCard, Inventory(card, ssd, marked)).last())
+    }
+
+    @Test
     fun `fichier copie a la main puis envoye, reconnu par son empreinte d'envoi`() {
         val sent = Activity(queue = listOf(item(ItemStatus.SENT)), arrivedBefore = setOf("essai-1"))
         val byHand = fromSsd.copy(path = null)

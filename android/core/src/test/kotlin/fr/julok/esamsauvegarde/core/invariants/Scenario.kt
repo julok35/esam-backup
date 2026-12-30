@@ -358,6 +358,8 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
                 ).run(prepared).also { close(card, prepared, it) }
             } catch (_: Killed) {
                 tell("  appli tuée")
+                // La fiche a pu être écrite juste avant : seul ce qui est commun aux deux états de la carte est promis.
+                lastSaved.replaceAll { _, contents -> contents.filter { old -> card.files.values.any { it.bytes.contentEquals(old) } } }
                 null
             } catch (e: StorageException) {
                 tell("  support perdu : ${e.side} ${e.problem}")
@@ -725,7 +727,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
                 queue.retry()
                 send(withFaults = false, everywhere = true)
                 check()
-                if (balance(card).state == CardState.TWO_COPIES || lostCards) break
+                if (balance(card).state == CardState.TWO_COPIES || lostCards && queue.state.value.items.none { it.status == ItemStatus.FAILED }) break
             }
             if (last?.status != BackupStatus.COMPLETE) broken(6, "sauvegarde jamais complète : ${last?.message}")
             val balance = balance(card)
@@ -735,7 +737,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             if (balance.state != wanted && !lostCards && !undated) broken(6, "bilan ${balance.state} au lieu de $wanted : $balance")
             // Une sauvegarde de plus, sans changement : rien ne doit être copié ni envoyé.
             val copies = snapshot(disk).count { it.value.isNotEmpty() }
-            val sent = drive?.files?.size
+            val sent = sentCount()
             clock += 60_000
             val again = backup(card, withFaults = false)
             if (again?.status != BackupStatus.COMPLETE || again.copied.any { it.size > 0 } || snapshot(disk).count { it.value.isNotEmpty() } != copies) {
@@ -743,11 +745,14 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             }
             if (withDrive) {
                 send(withFaults = false, everywhere = true)
-                if (drive?.files?.size != sent) broken(5, "second envoi sans changement : ${drive?.files?.size} fichiers au lieu de $sent")
+                if (sentCount() != sent) broken(5, "second envoi sans changement : ${sentCount()} fichiers au lieu de $sent")
             }
             check()
         }
     }
+
+    /** Sans les fichiers vides, recopiés dans chaque dossier : ils n'ont aucun contenu à garder. */
+    private fun sentCount() = drive?.files?.values?.count { it.content.isNotEmpty() }
 
     private fun balance(card: FakeCard) = PreparedBackup.inspect(card, ssd, clock).balance
 

@@ -5,6 +5,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.SET_ASIDE
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
 import java.io.IOException
@@ -26,7 +27,10 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     fun arrange(item: QueueItem, state: UploadState): UploadState? {
         val content = contentOf(item.folderId)
         val files = content.items.filterNot { it.isFolder }
-        if (files.any { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }) return null
+        // Un fichier marqué abîmé ne tient jamais lieu de copie, même si son contenu est bon : l'appli demande de le supprimer.
+        val refused = queue.state.value.items.flatMapTo(HashSet()) { other -> other.upload.damaged.map { it.id } }
+        val usable = files.filterNot { it.isSetAside || it.id in refused }
+        if (usable.any { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }) return null
         // Drive calcule encore l'empreinte de ce fichier : attendre plutôt que d'envoyer un double.
         if (files.any { it.sha256 == null && isNameOf(item.name, it.name) && (it.size == null || it.size == state.size) }) {
             contents.remove(item.folderId)
@@ -66,7 +70,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     fun setAside(copy: DamagedCopy): Boolean {
         val dot = copy.name.lastIndexOf('.').takeIf { it > 0 } ?: copy.name.length
         return try {
-            client.rename(copy.id, copy.name.substring(0, dot) + DAMAGED + copy.name.substring(dot))
+            client.rename(copy.id, copy.name.substring(0, dot) + SET_ASIDE + copy.name.substring(dot))
             true
         } catch (e: IOException) {
             // Supprimé de Drive entre-temps : plus personne ne peut s'y tromper.
@@ -155,7 +159,6 @@ internal class Destination(private val queue: UploadQueue, private val client: D
 
         /** La file garde le dossier choisi au départ : en choisir un autre ailleurs ne change rien pour elle. */
         private const val ELSEWHERE = "Pour un autre dossier : videz la file, puis relancez l'envoi vers le nouveau."
-        private const val DAMAGED = " (abîmé, ne pas utiliser)"
         private val SHIFTED = Regex("_\\d{1,6}")
     }
 }
