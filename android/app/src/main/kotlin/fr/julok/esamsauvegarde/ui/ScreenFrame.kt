@@ -176,11 +176,13 @@ private fun Page(modifier: Modifier, content: @Composable () -> Unit) = Box(modi
     content()
     SnackbarHost(LocalSnackbar.current, Modifier.align(Alignment.BottomCenter)) {
         Snackbar(
-            Modifier.padding(12.dp), shape = ButtonShape, containerColor = EsamColors.text, contentColor = EsamColors.background,
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp), shape = ButtonShape, containerColor = EsamColors.text, contentColor = EsamColors.background,
+            // À côté du bouton, il ne resterait que deux ou trois mots par ligne.
+            actionOnNewLine = it.visuals.actionLabel != null && LocalDensity.current.fontScale > 1.3f,
             action = it.visuals.actionLabel?.let { label ->
                 {
                     // Celui d'Android fait 40 dp : trop petit avec des gants.
-                    TextButton(it::performAction, Modifier.heightIn(min = 56.dp), colors = ButtonDefaults.textButtonColors(contentColor = EsamColors.band)) {
+                    TextButton(it::performAction, Modifier.heightIn(min = BUTTON_HEIGHT), colors = ButtonDefaults.textButtonColors(contentColor = EsamColors.band)) {
                         Text(label, style = MaterialTheme.typography.titleMedium)
                     }
                 }

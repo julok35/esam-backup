@@ -186,10 +186,10 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             if (safety != null) LastBackup(ui, plugged, operation, safety, run)
             // Arrêt avant tout début de copie : la seule explication est ici.
             else if (operation == null && run?.outcome != null) RunVerdict(run)
+            // Sans ce filet, la suite semble faire partie de la dernière sauvegarde.
+            if (safety != null && (!folded || large || ui.cards.isNotEmpty())) Rule()
             if (folded && large) summary()
             if (!folded) Supports(presence, free, pickCard, pickSsd, summed = false)
-            // Sans ce filet, « Cartes connues » semble faire partie de la dernière sauvegarde.
-            if (safety != null && ui.cards.isNotEmpty()) Rule()
             KnownCards(ui.cards)
             if (run?.outcome != null) RunDetails(run)
         }

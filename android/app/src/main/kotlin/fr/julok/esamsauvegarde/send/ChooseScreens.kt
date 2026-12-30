@@ -78,8 +78,8 @@ internal fun BrowseScreen(ui: SendUi) {
         ListBody(gap = 0.dp) {
             ui.error?.let { item { Box(Modifier.padding(bottom = 12.dp)) { Notice(it) } } }
             if (ui.path.isNotEmpty()) item(key = "chemin") { Box(Modifier.padding(bottom = 8.dp)) { Detail("Dans ${(listOf(ssd) + ui.path.dropLast(1).map { it.name }).joinToString(" / ")}") } }
-            if (ui.entries.isNotEmpty()) item { Box(Modifier.padding(bottom = 4.dp)) { Detail("Cochez un dossier pour l'envoyer en entier, ou appuyez sur son nom pour l'ouvrir.") } }
-            else if (free && ui.error == null) item { EmptyState(R.drawable.ic_folder, "Ce dossier est vide", "Revenez en arrière pour en choisir un autre.") }
+            // Pas de consigne : la case, la flèche et le bouton du bas la disent.
+            if (ui.entries.isEmpty() && free && ui.error == null) item { EmptyState(R.drawable.ic_folder, "Ce dossier est vide", "Revenez en arrière pour en choisir un autre.") }
             if (ui.entries.size > 1) {
                 item(key = "tout") {
                     val all = ui.chosen.size == ui.entries.size

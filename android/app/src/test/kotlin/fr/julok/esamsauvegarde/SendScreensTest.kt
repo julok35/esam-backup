@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -615,6 +616,22 @@ class SendScreensTest : PluggedScreens() {
         queue { assertEquals(before, it.state.value.items[1]) }
         runBlocking(Dispatchers.IO) { assertEquals(listOf("A.MP4", "B.MP4", "C.MP4"), stored().map { it.name }) }
         screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun `retrait en grands caracteres, Annuler ne cache pas l'action principale`() {
+        fill("A.MP4" to null, "B.MP4" to null, settings = QueueSettings(paused = true))
+        openSend()
+        waitFor("Reprendre l'envoi")
+        val list = screen.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("En attente : 2"))
+        screen.onNodeWithText("En attente : 2").performClick()
+        takeOut("A.MP4")
+        shot("envoi-retrait-3-police-2")
+        val undo = screen.onNodeWithText("Annuler").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val resume = screen.onNodeWithText("Reprendre l'envoi").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("$undo $resume", undo.bottom <= resume.top)
     }
 
     @Test

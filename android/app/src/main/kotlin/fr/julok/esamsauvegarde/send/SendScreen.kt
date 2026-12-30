@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -471,7 +472,8 @@ private fun LineMenu(item: QueueItem, free: Boolean, remove: (Long) -> Unit, can
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }, Modifier.size(56.dp)) { Ico(R.drawable.ic_more, "Autres actions pour ${item.name}", EsamColors.textSecondary) }
+        // Le signe, et non sa zone à toucher, finit au bord droit de la page.
+        IconButton({ open = true }, Modifier.offset(x = 16.dp).size(56.dp)) { Ico(R.drawable.ic_more, "Autres actions pour ${item.name}", EsamColors.textSecondary) }
         DropdownMenu(open, { open = false }) {
             if (canRetry) DropdownMenuItem(
                 text = { Body("Relancer ce fichier") }, enabled = free,
