@@ -12,6 +12,9 @@ Comptez toujours les fichiers et comparez avec l'appareil.
 5. Au son de fin de copie, la carte peut être retirée. **Garder le SSD branché** jusqu'à la fin de l'envoi.
 6. Avant de formater : **rebrancher la carte** et lire son bilan.
 
+**Première fois après la mise à jour** : une carte déjà connue est relue en entier (rien n'est recopié) et dit
+« Ne pas formater » jusque-là. Analyser puis sauvegarder, en prévoyant du temps.
+
 ## Quand formater une carte
 
 **Seulement** si la carte est branchée et que l'onglet Carte dit en grand « La carte peut être formatée dans
@@ -42,7 +45,7 @@ l'appareil », avec « Deux copies vérifiées, SSD et Drive ». Formater dans l
 | SSD débranché longtemps pendant l'envoi | Rebrancher et ouvrir l'onglet **Envoi** |
 | L'appli a été fermée | La rouvrir, **Reprendre la sauvegarde** ou **Reprendre l'envoi** |
 | Pas d'Internet ou pas de Wi-Fi | Rien, l'envoi partira seul. Pour forcer : **Autoriser les données mobiles** |
-| Google redemande l'accord | **Se reconnecter à Drive** : l'envoi reprend seul |
+| Google redemande l'accord | **Se reconnecter à Drive** : l'envoi reprend seul (sauf si vous l'aviez mis en pause) |
 | « Rien à refaire » dans Envoi | Rien : la bonne copie est arrivée |
 | Des fichiers en échec à l'envoi | Onglet **Envoi**, lire la cause, **Relancer** |
 | « Envoi impossible » | Garder les cartes, libérer de la place dans le téléphone, **Réessayer** |

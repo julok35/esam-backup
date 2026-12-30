@@ -36,6 +36,12 @@ toujours là (une carte d'avant la mise à jour peut y être à ne pas formater 
 
 Si l'installation est refusée, ne désinstallez pas tout de suite : notez le message.
 
+**À prévoir après la mise à jour** : chaque carte déjà connue de l'appli est relue **une fois en entier** à sa
+prochaine sauvegarde. Rien n'est recopié, mais elle affiche « Ne pas formater » (avec des fichiers « pas
+sauvegardés ») tant que ce n'est pas fait. L'écran d'analyse dit « à copier ou à contrôler ». Il en va de même
+pour des fichiers déjà copiés depuis une autre carte. Ensuite, plus rien n'est relu. La durée n'a jamais été
+mesurée sur un téléphone : prévoyez du temps, à la maison, pas sur le terrain.
+
 ## 1. Essai de confiance (30 à 45 minutes)
 
 **Matériel** : S24 Ultra chargé, hub avec son alimentation, SSD de sauvegarde, lecteur et une carte **dont les
@@ -154,7 +160,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | P10 Réseau haché | Trajet avec au moins 5 coupures | Aucun fichier en échec. Noter la plus longue attente après le retour : ______ | L'attente d'Android double à chaque fois, elle peut devenir longue | [ ] |
 | P11 Départ sans réseau | **Sauvegarder et envoyer** en mode avion, puis rendre le Wi-Fi | La copie démarre aussitôt, l'écran dit « Vous pouvez partir » et pourquoi l'envoi attend, puis l'envoi part seul | La copie ne dépend jamais du réseau | [ ] |
 | P12 4G seule | Wi-Fi coupé, **Sauvegarder et envoyer** sans « données mobiles », puis **Autoriser les données mobiles** | Avant le bouton, rien ne part (vérifier la consommation mobile de l'appli dans Android) ; après, l'envoi part | Le choix Wi-Fi seul. Avant : surveiller votre forfait | [ ] |
-| P12 bis Retour au Wi-Fi seul | Lancer un envoi avec les données mobiles (Wi-Fi coupé), puis un nouvel envoi en « Wi-Fi uniquement » ; rallumer le Wi-Fi ensuite | Le compteur de données mobiles de l'appli n'avance plus ; l'envoi reprend au retour du Wi-Fi. Quelques Ko (contrôle, choix des dossiers) restent possibles | Le choix protège le forfait. Avant : surveiller la consommation | [ ] |
+| P12 bis Retour au Wi-Fi seul | Lancer un envoi avec les données mobiles (Wi-Fi coupé), puis une nouvelle sauvegarde réglée sur Wi-Fi uniquement | En quelques secondes le débit tombe à zéro et le compteur de données mobiles de l'appli n'avance plus ; l'envoi reprend au retour du Wi-Fi. Quelques Ko (contrôle, choix des dossiers) restent possibles | Le choix protège le forfait ; impossible à prouver hors du téléphone. Avant : surveiller la consommation | [ ] |
 | P13 Accord Google retiré | Sur le compte Google, retirer l'accès de l'appli, puis lancer une sauvegarde avec envoi | La copie se fait ; l'écran dit « À faire avant de partir » ou « L'envoi vers Drive ne suivra pas », avec **Se reconnecter à Drive** ou **Se connecter à Drive** ; après reconnexion, l'envoi part | Le jeton expiré. Avant : se connecter à la maison avant de partir | [ ] |
 | P14 Reconnexion pendant une copie | Se reconnecter à Drive pendant la copie | La copie continue, l'envoi suit | Reconnexion sans perdre la copie | [ ] |
 | P15 Envoi long | Plus de 2 h, écran éteint | Aucune demande de reconnexion | Le jeton se renouvelle seul | [ ] |
@@ -172,6 +178,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | P19 bis Échange éclair | Carte à deux copies affichée (vert) : la retirer et en mettre une autre en moins de 3 secondes, si possible une copie conforme portant le même numéro | Le vert disparaît aussitôt | Cela suppose qu'Android annonce le retrait ; s'il se tait, l'ancien bilan peut tenir 60 secondes. Avant : toujours attendre le bilan après un échange | [ ] |
 | P19 ter Lecteur qui décroche | Retirer la carte pendant « Lecture de la carte », 5 fois de suite | Arrêt avec « La carte ou le SSD se débranche à chaque lecture... », puis **Reprendre la sauvegarde** fonctionne | Pas de boucle sans fin avec un lecteur abîmé | [ ] |
 | P20 Fichier effacé du SSD | Après une analyse, effacer depuis un ordinateur un fichier déjà sauvegardé, rebrancher, lancer | Il est recopié | L'index seul ne suffit pas à dire « déjà sauvegardé » | [ ] |
+| P20 bis Relecture après mise à jour | Avec une carte déjà sauvegardée avec la version 0.7 (même SSD) : analyser, **Sauvegarder**, puis analyser encore | La première fois : « à copier ou à contrôler », aucun fichier recopié sur le SSD (même nombre de fichiers, pas de `_2`), puis le bilan revient ; la seconde fois : « Rien de nouveau » aussitôt. Noter la durée : ______ | La correction ne recopie rien. Avant : ne pas formater sur l'ancien bilan | [ ] |
 | P21 Carte vide | Loquet ouvert puis fermé | Les deux fois « Rien à sauvegarder : cette carte est vide. » | Une carte vide n'est pas un vert | [ ] |
 | P22 Plein soleil, thème clair | Lire à bout de bras pendant une copie, puis le bilan d'une carte à risque. Regarder le bandeau et la barre d'état en plein soleil (thème clair) et de nuit dehors (thème sombre) | Pourcentage et « Ne pas formater » lus en moins de 2 secondes ; la nuit, bandeau bleu nuit et pas d'éblouissement | La lisibilité dehors | [ ] |
 | P23 Grande police | Police et affichage Android au maximum, parcourir Carte, « Carte analysée », Envoi ; puis TalkBack sur les réponses en grand | Rien de coupé, le bouton du bas reste visible, clavier ouvert compris ; la réponse est lue avant sa raison | L'ergonomie, avec aussi G1 à G9 | [ ] |
@@ -210,8 +217,9 @@ Des limites à garder en tête, même après tous les essais (détail dans
 
 - Un fichier supprimé ou modifié **directement dans Google Drive** ne fait pas repasser la carte à « Ne pas
   formater ». L'onglet **Fichiers** montre alors le voyant Cloud rouge.
-- « Déjà sauvegardé » est reconnu au nom, à la taille et à la date, sans relire le contenu (sauf quand
-  plusieurs fichiers de la carte se ressemblent trop : ils sont alors tous relus).
+- Sur la même carte, un fichier remplacé par un autre de même nom, même taille et date identique à la
+  milliseconde serait pris pour l'ancien. De même pour deux cartes de même nom prises l'une pour l'autre.
+- Un fichier sans date sur la carte : elle n'est jamais dite formatable (voulu).
 - Un fichier du SSD modifié sans changer de taille n'est repéré que quand l'envoi le relit.
 - Une carte dont un dossier ne se lit pas peut sembler plus petite qu'elle n'est : **comparez toujours le
   nombre de fichiers avec l'appareil**.

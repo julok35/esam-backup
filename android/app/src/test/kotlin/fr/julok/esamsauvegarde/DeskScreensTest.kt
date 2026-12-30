@@ -315,6 +315,29 @@ class DeskScreensTest : PluggedScreens() {
         assertEquals(2, BackupMemory(context).operation?.safety?.copies)
     }
 
+    /** La file garde l'envoi arrivé : sans elle, il rendrait plus tard sa copie à la carte. Le reste s'en passe. */
+    @Test
+    fun `file d'envoi fermee, corbeille refusee sans rien changer, renommer marche quand meme`() {
+        savedTwice()
+        selectSecond()
+        // L'envoi arrivé reste noté sur la fiche : la carte a toujours ses deux copies.
+        closeQueue(context)
+        confirmTrash()
+        waitFor("la file d'envoi ne s'ouvre pas")
+        shot("rangement-11-file-fermee")
+        assertNothingAsked()
+        assertTrue(WithdrawnStore(context).hashes.isEmpty())
+        assertEquals(2, BackupMemory(context).operation?.safety?.copies)
+        assertTrue(plugged().canFormat)
+        DeskModel.rename(context, "b2", "Treuil")
+        waitFor("Nouveau nom : « Treuil.MP4 »")
+        openQueue(context)
+        DeskModel.choose(setOf("b2"))
+        DeskModel.trash(context)
+        waitFor("1 fichier mis à la corbeille de Drive.")
+        assertFalse(plugged().canFormat)
+    }
+
     private fun assertNothingAsked() {
         assertEquals(emptyList<Pair<String, String>>(), writes)
         assertFalse(entries.getValue("b2").trashed)

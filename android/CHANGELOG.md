@@ -5,6 +5,13 @@
 **Pas encore essayée sur un téléphone, une carte, un SSD ou le Drive réels.** Tout repose sur des tests sur
 ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-telephone.md).
 
+### À savoir d'abord : une relecture de vos cartes
+
+Après la mise à jour, chaque carte déjà connue est **relue une fois en entier** à sa prochaine sauvegarde. Rien
+n'est recopié, mais elle affiche « Ne pas formater » jusque-là. Même relecture pour des fichiers déjà copiés
+depuis une autre carte. Ensuite, rien n'est relu. L'écran dit « à copier ou à contrôler ». Durée non mesurée sur
+le téléphone.
+
 ### Avant de mettre à jour
 
 1. Dans l'onglet **Envoi**, laissez la file finir ou videz-la : les fichiers mis en file par l'ancienne version ne
@@ -31,6 +38,15 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 
 ### Corrigé
 
+- **Grave** : un fichier jamais copié pouvait être écarté parce qu'il avait le même nom, la même taille et presque
+  la même date qu'une copie connue, alors que l'appli disait « Sauvegarde terminée ». Un fichier n'est plus écarté
+  sans lecture que s'il a déjà été contrôlé sur cette carte.
+- Un fichier marqué « abîmé, ne pas utiliser » ne compte plus comme copie dans Drive : il est renvoyé.
+- Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double.
+- « Se reconnecter à Drive » ne lève plus une pause demandée ; l'appli ne se ferme plus quand la file ne
+  s'enregistre pas pendant une copie.
+- Une toute première écriture des fiches de cartes coupée à moitié ne bloque plus « deux copies ».
+- Des voyants verts à tort dans l'onglet Fichiers.
 - La copie ne peut plus annoncer un faux succès. En particulier : deux fichiers de même nom, taille et date dans
   deux dossiers ne sont plus confondus après un échec (dans l'onglet Fichiers, deux vrais doublons restent orange).
 - Une carte remplacée par une autre efface aussitôt le bilan affiché, quand Android annonce le retrait.

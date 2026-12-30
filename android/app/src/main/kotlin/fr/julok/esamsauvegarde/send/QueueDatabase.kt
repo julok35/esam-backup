@@ -184,6 +184,8 @@ internal const val UNREADABLE_LINE = "Cette ligne de la file ne se lit plus. Imp
 internal fun openPersistence(context: Context, file: File): QueuePersistence =
     RoomPersistence(Room.databaseBuilder(context, QueueDatabase::class.java, file.absolutePath).build().queue())
 
+internal const val QUEUE_CLOSED = "La file d'envoi ne s'ouvre pas : rien ne part vers Drive. Gardez les cartes."
+
 /** La file, une seule pour toute l'appli. */
 internal object QueueStore {
     @Volatile private var instance: UploadQueue? = null
@@ -197,5 +199,15 @@ internal object QueueStore {
             val app = context.applicationContext
             UploadQueue(openPersistence(app, File(app.noBackupFilesDir, "envoi.db"))).also { instance = it }
         }
+    }
+
+    /**
+     * Null si la file ne s'ouvre pas : téléphone plein, le plus souvent, ou base illisible. La copie vers le SSD s'en
+     * passe, et l'appli reste ouverte. L'appel suivant réessaie.
+     */
+    fun getOrNull(context: Context): UploadQueue? = try {
+        get(context)
+    } catch (_: RuntimeException) {
+        null
     }
 }

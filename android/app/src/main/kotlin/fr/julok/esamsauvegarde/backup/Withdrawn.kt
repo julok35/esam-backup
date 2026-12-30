@@ -40,7 +40,8 @@ internal class WithdrawnStore(context: Context) {
  */
 internal fun withdraw(context: Context, file: SentFile) {
     val sha256 = file.sha256 ?: throw refused("Drive contrôle encore ce fichier.")
-    val queue = QueueStore.get(context)
+    // Un envoi arrivé et encore dans la file rendrait plus tard sa copie à la carte : sans elle, rien ne part.
+    val queue = QueueStore.getOrNull(context) ?: throw refused("la file d'envoi ne s'ouvre pas. Libérez de la place dans le téléphone, puis réessayez.")
     if (queue.state.value.items.any { !it.status.isArrived && it.upload.fileId == file.id }) {
         throw refused("son envoi n'est pas terminé. Attendez la fin de l'envoi.")
     }

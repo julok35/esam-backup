@@ -30,6 +30,7 @@ import fr.julok.esamsauvegarde.run.Lane
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunNotifications
+import fr.julok.esamsauvegarde.send.QUEUE_CLOSED
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendCheck
 import fr.julok.esamsauvegarde.send.SendJobService
@@ -85,13 +86,18 @@ internal data class BackupUi(
     /** Sauvegarde commencée et pas encore terminée : elle peut reprendre avec sa carte. */
     val interrupted: Operation? get() = operation?.takeIf { it.safety == null }
 
+    /** La copie se fait, mais rien ne permet de promettre que l'envoi suivra. */
+    val sendBlocked: Boolean get() = error == WITHOUT_QUEUE || error == NOT_SAVED
+
     /** Rien n'a échoué pour ces messages : ils disent quoi faire. */
-    val errorTone: Tone get() = if (error == EMPTY_CARD || error == SUPPORTS_CHANGED || error == DRIVE_CHANGED || error == SEND_REFUSED) Tone.WARNING else Tone.FAILURE
+    val errorTone: Tone
+        get() = if (error in setOf(EMPTY_CARD, SUPPORTS_CHANGED, DRIVE_CHANGED, SEND_REFUSED) || sendBlocked) Tone.WARNING else Tone.FAILURE
 }
 
 internal const val EMPTY_CARD = "Rien à sauvegarder : cette carte est vide. " +
     "Si l'appareil y montre des fichiers, ne la formatez pas : rebranchez-la et analysez de nouveau."
 internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
+internal const val WITHOUT_QUEUE = "$QUEUE_CLOSED La copie vers le SSD marche quand même."
 private const val NOT_SAVED = "La copie continue, mais le téléphone n'a pas pu enregistrer ce choix pour l'envoi. Libérez de la place, puis réessayez."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
 internal const val DRIVE_CHANGED = "Des fichiers viennent de partir à la corbeille de Drive. Analysez de nouveau la carte."
@@ -215,7 +221,9 @@ internal object BackupModel {
         val changes = UnplugWatcher.changes
         val card = presentCard(context, memory)
         val ssd = memory.ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() }
-        val queue = QueueStore.get(context).state.value
+        val queue = QueueStore.getOrNull(context)?.state?.value
+        // Rouverte depuis : ce message serait faux.
+        if (queue != null) mutable.update { if (it.error == WITHOUT_QUEUE) it.copy(error = null) else it }
         val mine = BackupMemory(context)
         val now = System.currentTimeMillis()
         val analysis = mutable.value.prepared
@@ -226,12 +234,12 @@ internal object BackupModel {
             card, memory.ssd.takeIf { ssd != null },
             // Le nombre de copies : le passage à deux se voit aussitôt, chaque fichier envoyé non.
             listOf(era) + mine.operation?.let { listOf(it.startedAt, it.safety?.copies) }.orEmpty(),
-            queue.items.count { it.status.isArrived }, now, changes,
+            queue?.items.orEmpty().count { it.status.isArrived }, now, changes,
         )
         if (watched?.covers(seen) == true) return
         if (watched?.sameSupports(seen) != true) mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
         val plugged = try {
-            if (ssd != null) mine.settle(context, queue)
+            if (ssd != null && queue != null) mine.settle(context, queue)
             when {
                 card == null -> PluggedCard.Absent
                 ssd == null -> PluggedCard.SsdAbsent
@@ -306,9 +314,9 @@ internal object BackupModel {
         mutable.update { it.copy(prepared = null) }
         requireUsableVolumes(context.contentResolver, cardTree, ssdTree)?.let { return@act it }
         val ssd = SsdStore(context, ssdTree)
-        val queue = QueueStore.get(context).state.value
+        val queue = QueueStore.getOrNull(context)?.state?.value
         // D'abord ce que Drive a confirmé : rien de déjà arrivé ne doit être proposé à l'envoi.
-        BackupMemory(context).settle(context, queue)
+        if (queue != null) BackupMemory(context).settle(context, queue)
         hiddenSinceAnalysis = false
         changesAtAnalysis = UnplugWatcher.changes
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
@@ -317,7 +325,7 @@ internal object BackupModel {
         val new = prepared.toCopy.ifEmpty { prepared.plan.files.map { it.candidate } }
         val date = mostFrequentCaptureDate(new.map { it.mtime }, System.currentTimeMillis(), ZoneId.systemDefault())
         val nearby = TargetFinder(ssd).nearby(date)
-        val (waiting, unsent) = missingOnDrive(prepared).partition { entry -> queue.isWaiting(entry.sha256) }
+        val (waiting, unsent) = missingOnDrive(prepared).partition { entry -> queue?.isWaiting(entry.sha256) == true }
         mutable.update {
             if (it.era != era) it
             else it.copy(
@@ -325,7 +333,7 @@ internal object BackupModel {
                 unsent = unsent.mapNotNull(::targetOf).groupingBy { target -> target }.eachCount(),
             )
         }
-        if (mutable.value.era != era) DRIVE_CHANGED else null
+        if (mutable.value.era != era) DRIVE_CHANGED else if (queue == null) WITHOUT_QUEUE else null
     }
 
     private fun missingOnDrive(prepared: PreparedBackup): List<IndexEntry> {
@@ -410,9 +418,10 @@ internal object BackupModel {
 
     /** L'envoi est posé tout de suite, appli visible comme Android l'exige : il attendra son premier fichier. */
     private suspend fun launch(context: Context, prepared: PreparedBackup?, allowMobileData: Boolean?): String? {
-        val queue = QueueStore.get(context)
+        // La copie vers le SSD se passe de la file.
+        val queue = QueueStore.getOrNull(context)
         // La copie est prioritaire : un envoi en cours s'arrête, puis reprend après elle.
-        val interrupted = SendJobService.running.value && queue.state.value.hasWork
+        val interrupted = SendJobService.running.value && queue != null && queue.state.value.hasWork
         if (interrupted) {
             SendJobService.pause(context)
             withTimeoutOrNull(PAUSE_WAIT_MS) { RunHub.runs.first { it.active.isEmpty() } }
@@ -425,9 +434,14 @@ internal object BackupModel {
         CopyService.startBackup(context)
         mutable.update { it.copy(prepared = null, departure = null) }
         refresh(context)
-        if (send) checkDeparture(context, operation.target.yearNumber, allowMobileData ?: queue.state.value.settings.allowMobileData)
         if (!send && !interrupted) return null
-        queue.updateSettings { it.copy(allowMobileData = allowMobileData ?: it.allowMobileData, paused = false, blockedBy = null) }
+        if (queue == null) return WITHOUT_QUEUE
+        try {
+            queue.updateSettings { it.copy(allowMobileData = allowMobileData ?: it.allowMobileData, paused = false, blockedBy = null) }
+        } catch (_: IOException) {
+            return NOT_SAVED
+        }
+        if (send) checkDeparture(context, operation.target.yearNumber, queue.state.value.settings.allowMobileData)
         val scheduled = scheduleSend(context, queue, prepared?.scan?.bytes ?: 0)
         return if (scheduled) null else SEND_REFUSED
     }
