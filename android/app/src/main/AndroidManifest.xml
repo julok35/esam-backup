@@ -47,7 +47,13 @@
 
         <receiver
             android:name=".send.SendOrderReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <!-- Android efface alors les notifications : celle de l'envoi en pause est remise. -->
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

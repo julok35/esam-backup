@@ -113,6 +113,9 @@ abstract class QueueDatabase : RoomDatabase() {
 }
 
 /** File d'envoi en base, dans le stockage privé et hors de toute sauvegarde d'Android. */
+/** Téléphone plein, le plus souvent. Rien à voir avec le réseau. */
+internal class QueueNotSavedException(cause: Throwable) : IOException("File non enregistrée", cause)
+
 private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
     override fun load(): QueueSnapshot {
         val batches = dao.batches().map { QueueBatch(it.id, it.title, it.createdAtMs) }
@@ -142,7 +145,7 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
     private fun saving(action: () -> Unit) = try {
         action()
     } catch (e: SQLException) {
-        throw IOException("File non enregistrée", e)
+        throw QueueNotSavedException(e)
     }
 
     private fun QueueFolder.toRow() = FolderRow(id, parentId, name, driveId)

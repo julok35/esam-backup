@@ -38,7 +38,8 @@ le téléphone.
   est déjà arrivé reste où il est et n'est pas renvoyé.
 - Dossier d'arrivée à la corbeille ou introuvable : l'appli dit combien de fichiers y étaient déjà arrivés, ce qu'ils risquent et
   quoi faire.
-- Notification d'envoi : « Mettre en pause », puis « Reprendre », sans ouvrir l'appli.
+- Notification d'envoi : « Mettre en pause », puis « Reprendre », sans ouvrir l'appli. La pause est prise en compte tout de suite, et sa
+  notification revient après un redémarrage du téléphone.
 - « Retiré de la file » se rattrape avec « Annuler » pendant une dizaine de secondes : le fichier reprend sa place et son avancement.
 - Après « Se reconnecter à Drive », l'envoi reprend seul.
 - Mots communs : « Reprendre » pour ce qui est arrêté ou en pause, « Relancer » pour ce qui a échoué.
