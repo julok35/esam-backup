@@ -87,11 +87,11 @@ fun CopyScreen() {
 
         state.ssdQuestion?.let { (question, tree) ->
             Notice(question, Tone.WARNING)
-            SecondaryAction("Oui, c'est le SSD", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
-            SecondaryAction("Non, choisir un autre support", free) {
+            SecondaryAction("Choisir un autre support", free) {
                 CopyModel.forgetSsdQuestion()
                 pickSsd.launch(null)
             }
+            SecondaryAction("C'est le SSD, écrire dessus", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
         }
 
         SectionTitle("3. Vidéo à copier")
@@ -102,6 +102,15 @@ fun CopyScreen() {
             "Copier et vérifier",
             enabled = free && state.hasCard && state.hasSsd && selected != null,
         ) { if (selected != null) CopyService.startCopy(context, selected) }
+
+        val missing = when {
+            running -> "Attendez la fin du travail en cours."
+            !state.hasCard -> "Il manque la carte : voir le point 1."
+            !state.hasSsd -> "Il manque le SSD : voir le point 2."
+            selected == null -> "Il manque la vidéo : voir le point 3."
+            else -> null
+        }
+        if (missing != null) Detail(missing)
 
         state.done?.let { done ->
             SectionTitle("Contrôle après rebranchement")

@@ -22,6 +22,7 @@ import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.ChoiceChip
 import fr.julok.esamsauvegarde.ui.FoldLine
+import fr.julok.esamsauvegarde.ui.Folded
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.files
@@ -33,7 +34,7 @@ internal fun OrderFold(order: CopyOrder, toCopy: List<ImportCandidate>, onChange
     val shown = remember(toCopy, order) { order.limitedTo(toCopy.map { it.name }) }
     SectionTitle("Par quoi commencer ?")
     FoldLine(shown.label, open) { open = !open }
-    if (open) OrderSection(order, toCopy, onChange)
+    Folded(open) { OrderSection(order, toCopy, onChange) }
 }
 
 /** « Vidéos, Thermique (T), puis le reste. Les plus récents d'abord ». */

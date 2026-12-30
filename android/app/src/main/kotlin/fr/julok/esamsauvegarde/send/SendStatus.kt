@@ -24,6 +24,10 @@ internal data class FailureGroup(
     val items: List<QueueItem>,
     /** Vrai : le bon fichier est déjà dans Drive, il n'y a plus rien à réparer. */
     val settled: Boolean = false,
+    /** Vrai : seule une nouvelle sauvegarde de la carte répare, dans l'onglet Carte. */
+    val needsBackup: Boolean = false,
+    /** Vrai : tout est arrivé, il ne reste qu'un fichier faux à supprimer dans Drive. Seul message de l'écran. */
+    val onlyCleaning: Boolean = false,
 )
 
 /** Une ligne par cause : cent fichiers refusés pour la même raison ne demandent qu'un geste. Les fichiers à recopier d'abord. */
@@ -32,7 +36,14 @@ internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
     val (replaced, failed) = items.filter { it.status == ItemStatus.FAILED }.partition { it.id in settled }
     // Sans fichier rattaché : le bon peut être arrivé, et figure alors déjà parmi les arrivés.
     val damaged = QueueRunner.damagedInDrive(items)?.let {
-        FailureGroup("Un fichier abîmé est resté dans Drive.", it, canRetry = false, items = emptyList())
+        val arrived = items.all { item -> item.status.isArrived }
+        val many = items.sumOf { item -> item.upload.damaged.size } > 1
+        FailureGroup(
+            if (!arrived) "Un fichier abîmé est resté dans Drive."
+            else if (many) "Vos fichiers sont arrivés. D'autres, abîmés, sont à supprimer dans Drive."
+            else "Vos fichiers sont arrivés. Un autre, abîmé, est à supprimer dans Drive.",
+            it, canRetry = false, items = emptyList(), onlyCleaning = arrived,
+        )
     }
     val groups = listOfNotNull(damaged) + failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
     if (replaced.isEmpty()) return groups
@@ -51,7 +62,7 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
             "Le contenu sur le SSD n'est plus identique à celui de la carte. Rien n'est envoyé.",
             "Gardez la carte : relancer l'envoi ne sert à rien. Refaites la sauvegarde de cette carte dans l'onglet Carte.",
             canRetry = false,
-        )
+        ).copy(needsBackup = true)
         problem == UNREADABLE_LINE -> group(
             problem,
             "Gardez la carte. Ajoutez de nouveau ce fichier à l'envoi : s'il est déjà arrivé, il ne sera pas envoyé en double. " +

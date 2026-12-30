@@ -497,7 +497,7 @@ class EngineSafetyTest {
         chooseSupports(OTHER)
         chooseSupports()
         assertEquals(CardState.NEVER_SAVED, (watch() as PluggedCard.Known).balance.state)
-        assertEquals("Ne pas formater : carte jamais sauvegardée.", BackupModel.state.value.plugged.advice)
+        assertEquals("Ne pas formater : aucun fichier de cette carte n'est sur ce SSD.", BackupModel.state.value.plugged.advice)
 
         val cardId = recordAsSaved(sd)
         val hashes = hashesOf(cardId)

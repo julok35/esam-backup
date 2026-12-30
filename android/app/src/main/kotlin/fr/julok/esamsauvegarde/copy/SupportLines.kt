@@ -5,12 +5,15 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -34,14 +38,16 @@ import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.core.drive.yearFolderReminder
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.files.SupportNames
-import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
+import fr.julok.esamsauvegarde.ui.FlushStart
 import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.LocalOpenSend
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.QuietAction
@@ -162,23 +168,31 @@ internal fun DriveLine() {
     val context = LocalContext.current
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
     val folder = drive.folder
+    val openSend = LocalOpenSend.current.takeIf { folder == null }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics(mergeDescendants = true) {},
+        Modifier.fillMaxWidth()
+            .then(if (openSend != null) Modifier.clickable(onClickLabel = "Ouvrir l'onglet Envoi", role = Role.Button, onClick = openSend) else Modifier)
+            .heightIn(min = 56.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Ico(R.drawable.ic_cloud_upload, tint = if (folder != null) EsamColors.accent else EsamColors.textSecondary)
         Column(Modifier.weight(1f)) {
             Detail(Place.DRIVE.role)
-            Body("« ${SupportNames.fallback(Place.DRIVE)} »")
-            Detail(folder?.let { "Dossier de l'année : ${it.name}" } ?: "Pas encore connecté : voir l'onglet Envoi.")
+            SupportName("« ${SupportNames.fallback(Place.DRIVE)} »")
+            Detail(folder?.let { "Dossier de l'année : ${it.name}" } ?: "Pas encore connecté. Appuyez pour vous connecter.")
             // En janvier, tant que le dossier de la nouvelle année n'a pas été choisi.
             folder?.let { yearFolderReminder(it.name, LocalDate.now().year) }?.let {
                 StatusLine("$it Changez-le dans les réglages, en haut à droite.", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
             }
         }
+        if (openSend != null) Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
     }
 }
+
+/** Le nom du support d'abord : son rôle et son état se lisent autour. */
+@Composable
+private fun SupportName(text: String) = Text(unbreakable(text), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
 
 /** Refus du dernier choix, ou question quand rien ne prouve que le support est bien le SSD. Réponses : [SsdAnswers]. */
 @Composable
@@ -195,8 +209,9 @@ internal fun SsdAnswers(enabled: Boolean, onPickSsd: () -> Unit) {
     val state by CopyModel.state.collectAsStateWithLifecycle()
     val (_, tree) = state.ssdQuestion ?: return
     val free = enabled && !state.checking
-    MainAction("Oui, c'est le SSD", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
-    SecondaryAction("Non, choisir un autre support", free, onClick = onPickSsd)
+    // En avant, le choix sans risque : un appui par habitude ne doit pas faire écrire sur une carte.
+    MainAction("Choisir un autre support", free, onClick = onPickSsd)
+    SecondaryAction("C'est le SSD, écrire dessus", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
 }
 
 @Composable
@@ -221,7 +236,7 @@ private fun SupportLine(
         Column(Modifier.weight(1f)) {
             Column(Modifier.semantics(mergeDescendants = true) {}) {
                 Detail(place.role)
-                Body(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
+                SupportName(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
                 when {
                     !chosen -> Detail(none)
                     plugged == null -> Detail("Recherche...")
@@ -229,7 +244,7 @@ private fun SupportLine(
                     else -> StatusLine(missing, Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (below) button()
+            if (below) Box(FlushStart) { button() }
         }
         if (!below) button()
     }

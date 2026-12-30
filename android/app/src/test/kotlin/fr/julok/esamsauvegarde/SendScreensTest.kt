@@ -152,7 +152,8 @@ class SendScreensTest : PluggedScreens() {
         fill("DJI_20261018151210_0002_T.MP4" to RECOPY)
         openSend()
         waitFor("n'est plus identique")
-        waitFor("Choisir quoi envoyer")
+        // Le bouton plein mène là où le message envoie.
+        waitFor("Ouvrir l'onglet Carte")
         screen.onAllNodes(contains("Relancer")).assertCountEquals(0)
         shot("envoi-recopier")
     }
@@ -322,6 +323,8 @@ class SendScreensTest : PluggedScreens() {
     @Test
     fun `fichier abime reste dans Drive, nomme sans defiler`() {
         damaged()
+        // Un seul message : pas de vert à côté d'un fichier qu'il reste à supprimer.
+        screen.onAllNodes(contains("arrivés et vérifiés")).assertCountEquals(0)
         assertSeen("« DJI_20261018143205_0001_W_2.MP4 »", above = "Choisir quoi envoyer")
         shot("envoi-abime")
     }
@@ -330,7 +333,7 @@ class SendScreensTest : PluggedScreens() {
     @Config(fontScale = 2f)
     fun `fichier abime reste dans Drive, police doublee`() {
         damaged()
-        screen.onNode(contains("Un fichier abîmé est resté dans Drive.")).assertIsDisplayed()
+        screen.onNode(contains("Vos fichiers sont arrivés. Un autre, abîmé, est à supprimer dans Drive.")).assertIsDisplayed()
         shot("envoi-abime-police-2")
     }
 
@@ -344,7 +347,7 @@ class SendScreensTest : PluggedScreens() {
             )
         }
         openSend()
-        waitFor("Un fichier abîmé est resté dans Drive.")
+        waitFor("Vos fichiers sont arrivés. Un autre, abîmé, est à supprimer dans Drive.")
     }
 
     @Test
@@ -358,7 +361,7 @@ class SendScreensTest : PluggedScreens() {
 
     @Test
     fun `dossier d'arrivee perdu, consigne entiere sans defiler`() {
-        val elsewhere = "Pour un autre dossier : appuyez sur « Vider la file », puis relancez l'envoi vers le nouveau."
+        val elsewhere = "Pour un autre dossier : appuyez sur « Vider la file », qui n'efface aucun fichier, puis choisissez de nouveau quoi envoyer."
         val causes = listOf(
             "Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
             "Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi.",
@@ -436,8 +439,8 @@ class SendScreensTest : PluggedScreens() {
         openSend()
         waitFor("Rien à refaire")
         waitFor("Choisir quoi envoyer")
-        // Déjà réparé : ni alerte, ni relance, ni « Tout est arrivé ».
-        for (text in listOf("incomplet", "en échec", "Relancer", "Tout est arrivé")) screen.onAllNodes(contains(text)).assertCountEquals(0)
+        // Déjà réparé : ni alerte, ni relance, ni bilan vert.
+        for (text in listOf("incomplet", "en échec", "Relancer", "arrivés et vérifiés")) screen.onAllNodes(contains(text)).assertCountEquals(0)
         shot("envoi-rien-a-refaire")
     }
 
@@ -462,8 +465,9 @@ class SendScreensTest : PluggedScreens() {
             waitFor("Nouvel essai automatique dans 10 min")
             shot("envoi-cours-2-google")
             run.message("SSD débranché. Rebranchez-le : l'envoi reprendra où il en était.", needsAction = true)
-            waitFor("SSD débranché")
-            waitFor("En pause")
+            waitFor("SSD débranché. Rebranchez-le")
+            // « En pause » laisserait croire à une pause demandée.
+            screen.onAllNodes(contains("En pause")).assertCountEquals(0)
             shot("envoi-cours-3-ssd")
         } finally {
             run.finish(RunOutcome.CANCELLED, "Essai")
@@ -486,7 +490,8 @@ class SendScreensTest : PluggedScreens() {
         screen.onNode(contains("il manque DJI_20261018143205_0001_T.MP4 dans Drive.")).performScrollTo()
         shot("envoi-bilan-2-fin")
         change("DJI_20261018143205_0001_T.MP4") { it.copy(status = ItemStatus.SENT, problem = null) }
-        waitFor("Tout est arrivé et vérifié.")
+        waitFor("Les fichiers de cette liste sont arrivés et vérifiés.")
+        waitFor("Avant de formater une carte, regardez l'onglet Carte.")
         screen.onAllNodes(contains("1 échec")).assertCountEquals(0)
     }
 }

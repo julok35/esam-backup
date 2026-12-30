@@ -21,10 +21,12 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
 
 /** Couleurs de la charte ESAM, les mêmes dans toutes les applis de l'équipe, de jour comme de nuit. */
@@ -149,6 +151,9 @@ val RunOutcome.tone: Tone
         RunOutcome.CANCELLED -> Tone.INFO
     }
 
+/** Une carte copiée sur le SSD n'a encore qu'une copie : pas de vert, réservé à la réponse de l'onglet Carte. */
+fun RunOutcome.toneFor(kind: RunKind?): Tone = if (this == RunOutcome.VERIFIED && kind == RunKind.BACKUP) Tone.INFO else tone
+
 /** Plus c'est chaud, plus c'est clair : une seule teinte, doublée du texte de l'état. La même dans les deux thèmes. */
 fun thermalColor(status: Int?): Color = when (status) {
     null -> Color(0xFF6B6B6B)
@@ -176,15 +181,19 @@ private val Montserrat = FontFamily(
 /** Chiffres de même largeur : une vitesse qui change ne fait pas bouger le reste de la ligne. */
 fun TextStyle.tabular() = copy(fontFeatureSettings = "tnum")
 
-private fun title(size: Int, line: Int) =
-    TextStyle(fontFamily = Anton, fontWeight = FontWeight.Normal, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.2.sp)
+/** Un titre se coupe en lignes de longueur voisine : jamais un dernier mot seul. */
+private fun title(size: Int, line: Int) = TextStyle(
+    fontFamily = Anton, fontWeight = FontWeight.Normal, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.2.sp, lineBreak = LineBreak.Heading,
+)
 
-private fun text(size: Int, line: Int, weight: FontWeight) =
-    TextStyle(fontFamily = Montserrat, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp)
+private fun text(size: Int, line: Int, weight: FontWeight) = TextStyle(
+    fontFamily = Montserrat, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp, lineBreak = LineBreak.Paragraph,
+)
 
 /** Un cran au-dessus des tailles de Material : lu à bout de bras, dehors, avec des gants. */
 private val typography = Typography(
-    displayLarge = title(84, 92), displayMedium = title(60, 68), displaySmall = title(44, 52),
+    // Un nombre seul, sans accent ni jambage : la hauteur de ligne peut serrer les chiffres.
+    displayLarge = title(84, 84), displayMedium = title(60, 68), displaySmall = title(44, 52),
     headlineLarge = title(30, 38), headlineMedium = title(26, 34), headlineSmall = title(21, 29),
     titleLarge = text(20, 27, FontWeight.Bold), titleMedium = text(17, 23, FontWeight.Bold), titleSmall = text(16, 22, FontWeight.Bold),
     bodyLarge = text(17, 25, FontWeight.Medium), bodyMedium = text(16, 22, FontWeight.Medium), bodySmall = text(14, 19, FontWeight.Medium),
@@ -210,6 +219,13 @@ private fun EsamPalette.scheme(): ColorScheme = (if (dark) darkColorScheme() els
     outline = outline, outlineVariant = grid,
     error = failure, onError = if (dark) EsamBrand.black else Color.White, errorContainer = failureContainer, onErrorContainer = text,
 )
+
+/** Réseau dessiné sous la courbe d'un envoi. Le nom écrit dessus porte le sens ; toujours lu en blanc. */
+fun networkColor(network: String?): Color = when (network) {
+    "Wi-Fi" -> Color(0xFF0F4A96)
+    null -> Color(0xFF6B6B6B)
+    else -> Color(0xFF4B4B4B)
+}
 
 /** Suit le réglage clair ou sombre du téléphone. */
 @Composable

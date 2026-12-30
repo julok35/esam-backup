@@ -11,6 +11,7 @@ import fr.julok.esamsauvegarde.copy.UnplugWatcher
 import fr.julok.esamsauvegarde.copy.requireUsableVolumes
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBalance
+import fr.julok.esamsauvegarde.core.backup.CardState
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.ExistingIntervention
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
@@ -102,6 +103,8 @@ internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'ana
 internal val BackupTarget.yearNumber: Int get() = year.toIntOrNull() ?: LocalDate.now().year
 
 /** La carte branchée, par rapport aux bilans connus. Seul [Known] peut autoriser à la formater. */
+private const val OTHER_SSD = "Ne pas formater : ses fichiers ne sont pas sur le SSD branché. Branchez celui de la dernière sauvegarde."
+
 internal sealed interface PluggedCard {
     /** Pas encore regardé, ou lecture en cours. */
     data object Unchecked : PluggedCard
@@ -119,11 +122,12 @@ internal sealed interface PluggedCard {
 
     val advice: String
         get() = when (this) {
-            Unchecked -> "Ne pas formater : carte pas encore lue."
+            Unchecked -> "Ne pas formater : lecture de la carte en cours."
             Absent -> "Aucune carte branchée."
             SsdAbsent -> "Ne pas formater : branchez le SSD pour contrôler cette carte."
             is Unreadable -> "Ne pas formater : $reason"
-            is Known -> balance.advice
+            // Sauvegardée, mais ailleurs : dire que rien n'est sur ce SSD ferait croire la sauvegarde perdue.
+            is Known -> if (isLast && balance.state == CardState.NEVER_SAVED) OTHER_SSD else balance.advice
         }
 }
 

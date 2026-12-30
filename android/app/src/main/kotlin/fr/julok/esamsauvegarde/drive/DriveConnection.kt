@@ -79,9 +79,9 @@ internal fun DriveConnection(enabled: Boolean) {
     }
 }
 
-/** Résultat de la dernière demande faite à Google. */
+/** Résultat de la dernière demande faite à Google. Sans vert : une connexion ne prouve rien sur les fichiers. */
 @Composable
 internal fun DriveFeedback() {
     val message by DriveEssay.message.collectAsStateWithLifecycle()
-    message?.let { Notice(it.text, if (it.isError) Tone.FAILURE else Tone.SUCCESS) }
+    message?.let { Notice(it.text, if (it.isError) Tone.FAILURE else Tone.INFO) }
 }

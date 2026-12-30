@@ -71,9 +71,9 @@ class CardScreensTest : PluggedScreens() {
         showBackup(target, twoCopies, RunOutcome.VERIFIED, "$finished\n${twoCopies.advice}")
         waitFor("La carte peut être formatée dans l'appareil")
         plugOther()
-        waitFor("Carte jamais sauvegardée.")
+        waitFor("Aucun fichier de cette carte n'est sur ce SSD.")
         // Chaque bloc dit de quelle carte il parle.
-        waitFor("Carte branchée : « 5678-EF00 »")
+        waitFor("Carte branchée : sans nom (5678-EF00)")
         waitFor("Dernière sauvegarde : une autre carte")
         // Le bilan de la première carte reste, sans rien autoriser.
         waitFor("Drive : 3 fichiers vérifiés")
@@ -92,8 +92,8 @@ class CardScreensTest : PluggedScreens() {
         shot("raccord-2-cartes-connues")
         // Dans l'historique, la phrase écrite ce jour-là n'est plus une autorisation.
         screen.onNodeWithText("Historique").performClick()
-        waitFor("Réussi et vérifié")
-        screen.onNode(contains("Réussi et vérifié")).performClick()
+        waitFor("Copiée sur le SSD et vérifiée")
+        screen.onNode(contains("Copiée sur le SSD et vérifiée")).performClick()
         waitFor("Deux copies vérifiées ce jour-là")
         assertNever("peut être formatée")
     }
@@ -109,7 +109,7 @@ class CardScreensTest : PluggedScreens() {
     @Config(fontScale = 2f)
     fun `une autre carte est branchee, police doublee`() {
         otherCardAfterTwoCopies()
-        screen.onNode(contains("Carte branchée : « 5678-EF00 »")).assertIsDisplayed()
+        screen.onNode(contains("Carte branchée : sans nom (5678-EF00)")).assertIsDisplayed()
         screen.onNode(contains("Dernière sauvegarde : une autre carte")).assertIsDisplayed()
         shot("raccord-1-police-2")
     }
@@ -166,7 +166,8 @@ class CardScreensTest : PluggedScreens() {
         analyse()
         waitFor("2 fichiers à copier")
         waitFor("Lu sur la carte : 3 fichiers, 120 Ko.")
-        waitFor("2 vidéos, 1 autre. Comparez avec l'appareil")
+        waitFor("2 vidéos, 1 autre.")
+        waitFor("Comparez avec l'appareil")
         shot("raccord-7-analyse")
         // La carte est échangée pendant la saisie.
         plugOther()
@@ -494,7 +495,7 @@ class CardScreensTest : PluggedScreens() {
         assertEquals("La carte peut être formatée dans l'appareil" to "Deux copies vérifiées, SSD et Drive.", answerOf(advice, Tone.SUCCESS))
         // Sans bilan qui l'autorise, jamais en titre.
         assertEquals("Deux copies vérifiées, SSD et Drive", answerOf(advice, Tone.WARNING).first)
-        assertEquals("Ne pas formater" to "Carte jamais sauvegardée.", answerOf("Ne pas formater : carte jamais sauvegardée.", Tone.WARNING))
+        assertEquals("Ne pas formater" to "Aucun fichier de cette carte n'est sur ce SSD.", answerOf("Ne pas formater : aucun fichier de cette carte n'est sur ce SSD.", Tone.WARNING))
     }
 
     @Test

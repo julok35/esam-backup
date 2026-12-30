@@ -26,6 +26,7 @@ internal sealed interface Departure {
     data class Checked(val readiness: SendReadiness, val mobileWouldHelp: Boolean = false) : Departure
 
     val needsAction: Boolean get() = this is Checked && readiness.level == Level.ACTION
+    val isReady: Boolean get() = this is Checked && readiness.level == Level.READY
 }
 
 /** Ce qu'il faut faire quand l'envoi ne suivrait pas. [text] et [button] annoncent toujours le même geste. */
@@ -60,7 +61,9 @@ internal fun DepartureNotice(departure: Departure, copying: Boolean, onConnect: 
         Level.READY -> Answer(GO, Tone.INFO, STAY_PLUGGED, departure.readiness.text.substringAfter("Prêt : ").replaceFirstChar { it.uppercase() })
         Level.WARNING -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val context = LocalContext.current
-            Answer(GO, Tone.WARNING, STAY_PLUGGED, departure.readiness.text)
+            // Sans réseau autorisé, l'envoi partira plus tard : rien d'anormal. Google muet, rien n'est sûr.
+            if (SendReadiness.UNVERIFIED in departure.readiness.text) Answer("Départ possible, envoi non garanti", Tone.WARNING, STAY_PLUGGED, departure.readiness.text)
+            else Answer("$GO, sans envoi pour l'instant", Tone.INFO, STAY_PLUGGED, departure.readiness.text)
             if (departure.mobileWouldHelp) SecondaryAction("Autoriser les données mobiles") { BackupModel.allowMobileData(context) }
         }
         Level.ACTION -> Blocked(departureFix(departure.readiness.text), copying, onConnect)

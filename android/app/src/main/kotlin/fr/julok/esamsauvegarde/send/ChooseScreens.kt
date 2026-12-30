@@ -32,9 +32,9 @@ import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
 import fr.julok.esamsauvegarde.files.SupportNames
 import fr.julok.esamsauvegarde.files.supportNames
-import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.CheckLine
 import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.EmptyState
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldLine
 import fr.julok.esamsauvegarde.ui.Ico
@@ -46,6 +46,7 @@ import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.number
+import fr.julok.esamsauvegarde.ui.rowPanel
 
 @Composable
 internal fun BrowseScreen(ui: SendUi) {
@@ -67,10 +68,10 @@ internal fun BrowseScreen(ui: SendUi) {
             ) { SendModel.review(context) }
         },
     ) {
-        ListBody {
+        ListBody(gap = 8.dp) {
             ui.error?.let { item { Notice(it) } }
             if (ui.entries.isNotEmpty()) item { Detail("Cochez un dossier pour l'envoyer en entier, ou appuyez sur son nom pour l'ouvrir.") }
-            else if (free && ui.error == null) item { Body("Ce dossier est vide. Revenez en arrière pour en choisir un autre.") }
+            else if (free && ui.error == null) item { EmptyState(R.drawable.ic_folder, "Ce dossier est vide", "Revenez en arrière pour en choisir un autre.") }
             if (ui.entries.size > 1) {
                 item(key = "tout") {
                     val all = ui.chosen.size == ui.entries.size
@@ -89,20 +90,20 @@ internal fun BrowseScreen(ui: SendUi) {
 @Composable
 private fun EntryLine(entry: LocalEntry, chosen: Boolean, free: Boolean) {
     val context = LocalContext.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.rowPanel(chosen), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(48.dp, 56.dp).toggleable(chosen, role = Role.Checkbox) { SendModel.toggle(entry) }
+            Modifier.size(56.dp).toggleable(chosen, role = Role.Checkbox) { SendModel.toggle(entry) }
                 .semantics { contentDescription = "Choisir ${entry.name}" },
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = Alignment.Center,
         ) { Checkbox(chosen, onCheckedChange = null) }
         Row(
             Modifier.weight(1f).clickable(enabled = free) { if (entry.isFolder) SendModel.openFolder(context, entry) else SendModel.toggle(entry) }
-                .heightIn(min = 56.dp).padding(vertical = 8.dp),
+                .heightIn(min = 56.dp).padding(end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Ico(if (entry.isFolder) R.drawable.ic_folder else R.drawable.ic_file, tint = if (entry.isFolder) EsamColors.accent else EsamColors.textSecondary)
-            Text(entry.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(entry.name, Modifier.weight(1f), style = if (entry.isFolder) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
             if (entry.isFolder) Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary) else Detail(formatBytes(entry.size))
         }
     }

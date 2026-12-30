@@ -53,7 +53,7 @@ class AppSmokeTest {
         screen.onNodeWithText("Fichiers").performClick()
         screen.onNodeWithText("Source originelle", substring = true).assertIsDisplayed()
         screen.onNodeWithText("Historique").performClick()
-        screen.waitUntil(30_000) { screen.onAllNodesWithText("Rien pour l'instant.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        screen.waitUntil(30_000) { screen.onAllNodesWithText("Rien pour l'instant", substring = true).fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithContentDescription("Réglages").performClick()
         screen.onNodeWithText("Essais techniques").performScrollTo().performClick()
         screen.onNodeWithText("1. Carte mémoire").assertExists()

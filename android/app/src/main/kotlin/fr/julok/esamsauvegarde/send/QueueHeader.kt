@@ -16,10 +16,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.metrics.formatRate
@@ -32,7 +34,7 @@ import fr.julok.esamsauvegarde.run.timeLeft
 import fr.julok.esamsauvegarde.ui.CONTENT_WIDTH
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
-import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.LeadIcon
 import fr.julok.esamsauvegarde.ui.LimitedFont
 import fr.julok.esamsauvegarde.ui.Percent
 import fr.julok.esamsauvegarde.ui.ProgressBar
@@ -90,18 +92,24 @@ private fun step(phase: Phase) = if (phase == Phase.HASH) "Lecture du SSD" else 
 /** Cause entière, puis ce qu'il faut faire : jamais coupées. Les fichiers viennent en dessous. */
 @Composable
 internal fun FailureNotice(group: FailureGroup) {
-    val tone = if (group.settled) Tone.INFO else Tone.FAILURE
+    val tone = if (group.settled) Tone.INFO else if (group.onlyCleaning) Tone.WARNING else Tone.FAILURE
     Row(
-        Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Ico(tone.icon, tint = EsamColors.of(tone))
+        LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.titleMedium)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val count = if (group.items.size > 1) "${files(group.items.size)} : " else ""
             Text(readable(count + group.cause), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
-            Text(readable(group.advice), color = EsamColors.text, style = MaterialTheme.typography.bodyMedium)
+            LongNames(readable(group.advice), MaterialTheme.typography.bodyMedium)
         }
     }
 }
+
+/** Un long nom de fichier se coupe après un tiret bas, pas au milieu de l'heure. TalkBack et la recherche gardent le vrai nom. */
+@Composable
+internal fun LongNames(shown: String, style: TextStyle) = Text(
+    shown.replace("_", "_\u200B"), Modifier.clearAndSetSemantics { text = AnnotatedString(shown) }, color = EsamColors.text, style = style,
+)
 
 private const val LARGEST_HEADER_FONT = 1.3f

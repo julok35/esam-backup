@@ -26,6 +26,8 @@ import fr.julok.esamsauvegarde.ui.Answer
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldLine
+import fr.julok.esamsauvegarde.ui.Folded
+import fr.julok.esamsauvegarde.ui.MessageLines
 import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.Tone
@@ -80,9 +82,19 @@ internal fun CardVerdict(plugged: PluggedCard, cardName: String? = null) {
     val tone = plugged.tone
     val (answer, reason) = answerOf(plugged.advice, tone)
     // Le nom du support est lu à part et peut dater de la carte d'avant : jamais à côté d'une autorisation.
-    val name = (plugged as? PluggedCard.Known)?.let { it.balance.label ?: if (tone == Tone.SUCCESS) null else cardName?.let { "« $it »" } }
-    Answer(answer, tone, reason, name?.let { "Carte branchée : $it" })
+    val name = (plugged as? PluggedCard.Known)?.let { it.balance.label ?: if (tone == Tone.SUCCESS) null else cardName?.let(::readableCardName) }
+    Answer(
+        answer, tone,
+        // L'appli n'interroge pas Drive de nouveau : ne pas laisser croire que cette copie vient d'être relue.
+        if (tone == Tone.SUCCESS) "$reason La copie dans Drive a été vérifiée au moment de l'envoi." else reason,
+        name?.let { "Carte branchée : $it" }, reading = plugged == PluggedCard.Unchecked,
+    )
 }
+
+/** « 5678-EF00 » est un numéro donné par Android à une carte sans nom : il ne dit rien à personne, mais distingue deux cartes. */
+internal fun readableCardName(name: String): String = if (VOLUME_NUMBER.matches(name)) "sans nom ($name)" else "« $name »"
+
+private val VOLUME_NUMBER = Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
 
 /** Replié : le titre dit déjà combien de cartes ne doivent pas être formatées. */
 @Composable
@@ -91,11 +103,12 @@ internal fun KnownCards(cards: List<CardBalance>) {
     var open by rememberSaveable { mutableStateOf(false) }
     val atRisk = cards.count { it.copies < 2 }
     FoldLine("Cartes connues : ${cards.size}" + if (atRisk > 0) ", dont $atRisk à ne pas formater" else "", open) { open = !open }
-    if (!open) return
-    Panel {
-        cards.forEachIndexed { i, card ->
-            if (i > 0) HorizontalDivider(color = EsamColors.grid)
-            KnownCard(card)
+    Folded(open) {
+        Panel {
+            cards.forEachIndexed { i, card ->
+                if (i > 0) HorizontalDivider(color = EsamColors.grid)
+                KnownCard(card)
+            }
         }
     }
 }
@@ -111,7 +124,7 @@ private fun KnownCard(card: CardBalance) = Column(Modifier.semantics(mergeDescen
     }
     StatusLine(copies, if (card.copies == 2) Tone.SUCCESS else Tone.WARNING)
     // La phrase du moteur, sans répéter la ligne du dessus.
-    Detail(card.advice.removePrefix("Deux copies vérifiées, SSD et Drive. "))
+    MessageLines(listOf(card.advice.removePrefix("Deux copies vérifiées, SSD et Drive. ")))
 }
 
 private fun cardDate(iso: String?): String? = try {
