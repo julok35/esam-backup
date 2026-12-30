@@ -3,6 +3,7 @@ package fr.julok.esamsauvegarde.core.presence
 
 import fr.julok.esamsauvegarde.core.backup.CopyStage
 import fr.julok.esamsauvegarde.core.index.IndexEntry
+import fr.julok.esamsauvegarde.core.index.canComeFrom
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
@@ -47,7 +48,7 @@ class PresenceBook(private val inventory: Inventory, private val activity: Activ
         val index = inventory.ssd?.index
         val hashes = when (file.place) {
             Place.CARD -> file.mtime?.takeIf { it > 0 && (index == null || inventory.card?.isAmbiguous(file, index) != true) }
-                ?.let { index?.quickMatches(file.name, file.size, it) }.orEmpty().map { it.sha256 }
+                ?.let { index?.quickMatches(file.name, file.size, it) }.orEmpty().filter { it.canComeFrom(file.path, file.mtime) }.map { it.sha256 }
             Place.SSD -> listOfNotNull(
                 indexed(file)?.sha256
                     // Copié à la main : seule son empreinte calculée pour l'envoi est connue.

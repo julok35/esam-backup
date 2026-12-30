@@ -61,10 +61,13 @@ class CardProofTest {
         first.put("DCIM/b.MP4", bytes(900), shot)
 
         // L'écran d'analyse lit ce statut pour dire « deux copies vérifiées, SSD et Drive ».
-        assertTrue(prepare(first).plan.nothingNew)
         assertFalse(balance(first).canFormat)
         assertEquals(CardStatus.SAVED, prepare(first).known?.status)
-        assertEquals(BackupStatus.COMPLETE, run(first).status)
+        val again = run(first)
+        assertEquals(BackupStatus.COMPLETE, again.status)
+        assertTrue("reconnu par son contenu, pas recopié", again.copied.isEmpty())
+        assertTrue(prepare(first).plan.nothingNew)
+        assertFalse(balance(first).canFormat)
         assertEquals(CardStatus.SAVED, record(first).status)
     }
 

@@ -78,7 +78,7 @@ class IndexStore(private val ssd: BackupStore) {
     fun dropMissing(index: MediaIndex, cardSizes: Set<Long>): MediaIndex = check(index, cardSizes).index
 
     /** [unread] : entrées écartées seulement parce que leur dossier ne s'est pas laissé lire. À garder dans l'index écrit. */
-    class Checked(val index: MediaIndex, val unread: List<IndexEntry>)
+    class Checked(val index: MediaIndex, val unread: List<IndexEntry>, /** Le reste : fichiers disparus. */ val gone: List<IndexEntry>)
 
     /** Comme [dropMissing], sans confondre un fichier disparu et un dossier illisible pour l'instant. */
     fun check(index: MediaIndex, cardSizes: Set<Long>): Checked {
@@ -102,8 +102,8 @@ class IndexStore(private val ssd: BackupStore) {
                 null !in sizes && sizes.sumOf { it ?: 0 } == entry.size
             }
         }
-        val unread = dropped.filter { entry -> storedPaths(entry).any { it.split('/').dropLast(1) in unreadFolders } }
-        return Checked(MediaIndex(kept), unread)
+        val (unread, gone) = dropped.partition { entry -> storedPaths(entry).any { it.split('/').dropLast(1) in unreadFolders } }
+        return Checked(MediaIndex(kept), unread, gone)
     }
 
     private companion object {

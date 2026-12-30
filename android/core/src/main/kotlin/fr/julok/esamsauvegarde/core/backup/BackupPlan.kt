@@ -6,13 +6,11 @@ import fr.julok.esamsauvegarde.core.card.CardRecord
 import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.cardFingerprint
 import fr.julok.esamsauvegarde.core.card.matchCard
-import fr.julok.esamsauvegarde.core.index.DEFAULT_MTIME_TOLERANCE_MS
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.ImportPlan
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
-import fr.julok.esamsauvegarde.core.index.planImport
-import fr.julok.esamsauvegarde.core.index.sameMtime
+import fr.julok.esamsauvegarde.core.index.planCard
 import fr.julok.esamsauvegarde.core.naming.RESCUE_FOLDER
 import fr.julok.esamsauvegarde.core.naming.fallbackInterventionName
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
@@ -102,6 +100,8 @@ class PreparedBackup(
     val readAtMs: Long = 0,
     /** Copies connues dont le dossier du SSD ne se lit pas pour l'instant : pas comptées, mais pas oubliées. */
     internal val unread: List<IndexEntry> = emptyList(),
+    /** Copies que l'index écrit sur le SSD connaît, mais dont le fichier a disparu. */
+    internal val gone: List<IndexEntry> = emptyList(),
 ) {
     val hasRoom: Boolean get() = freeBytes == null || freeBytes > plan.summary.copy.bytes
 
@@ -149,13 +149,8 @@ class PreparedBackup(
             val checked = IndexStore(ssd).check(stored, scan.files.mapTo(HashSet()) { it.candidate.size })
             val index = checked.index
             val card = matchCard(CardBook(ssd).load().orEmpty(), fingerprint)?.card
-            val proven = card?.proven.orEmpty().associateBy { it.relativePath }
-            val plan = planImport(index, scan.files.map { it.candidate }) { file ->
-                proven[file.relativePath]
-                    ?.takeIf { file.mtime > 0 && it.size == file.size && sameMtime(it.mtime, file.mtime, DEFAULT_MTIME_TOLERANCE_MS) }
-                    ?.let { index.bySha(it.sha256).firstOrNull { entry -> entry.size == file.size } }
-            }
-            return PreparedBackup(scan, index, plan, fingerprint, card, warning, ssd.freeBytes(), readAtMs, checked.unread)
+            val plan = planCard(index, scan.files.map { it.candidate }, card?.id ?: fingerprint.id, card?.proven.orEmpty())
+            return PreparedBackup(scan, index, plan, fingerprint, card, warning, ssd.freeBytes(), readAtMs, checked.unread, checked.gone)
         }
     }
 }

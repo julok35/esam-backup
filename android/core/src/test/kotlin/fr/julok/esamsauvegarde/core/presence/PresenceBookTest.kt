@@ -115,6 +115,17 @@ class PresenceBookTest {
     }
 
     @Test
+    fun `copie venue d'un autre dossier ou d'une autre seconde, le fichier de la carte n'est pas dit sauvegarde`() {
+        for (other in listOf(entry.copy(cardPath = "DCIM/DJI_002/DJI_1_W.MP4"), entry.copy(cardPath = cardPath, mtime = date - 1_000))) {
+            val inventory = Inventory(card, ssd(other), drive)
+            assertEquals(listOf(Signal.CONFORM, Signal.UNPROVEN, Signal.UNPROVEN), signals(fromCard, inventory))
+            assertEquals(Signal.UNPROVEN, signals(fromSsd, inventory).first())
+        }
+        val own = Inventory(CardFiles(listOf(ImportCandidate("DJI_1_W.MP4", 10, date, cardPath))), ssd(entry.copy(cardPath = cardPath)), drive)
+        assertEquals(List(3) { Signal.CONFORM }, signals(fromCard, own))
+    }
+
+    @Test
     fun `copie vers le SSD, puis relecture, puis terminee`() {
         val start = Inventory(card, emptySsd, emptyDrive)
         fun ssdSignal(file: SeenFile, stage: CopyStage) = signals(file, start, Activity(CopyInProgress(cardPath, stage)))[1]

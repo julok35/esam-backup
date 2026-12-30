@@ -7,6 +7,7 @@ import fr.julok.esamsauvegarde.core.index.DEFAULT_MTIME_TOLERANCE_MS
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
+import fr.julok.esamsauvegarde.core.index.canComeFrom
 import fr.julok.esamsauvegarde.core.index.lookAlikes
 import fr.julok.esamsauvegarde.core.index.sameMtime
 import fr.julok.esamsauvegarde.core.index.storedPaths
@@ -24,9 +25,9 @@ class CardFiles(val files: List<ImportCandidate>) {
         return group.size > 1 && lookAlikes(index, group).any { it.relativePath == file.path }
     }
 
-    /** Même règle que la sauvegarde : mêmes nom, taille et date que le fichier dont l'empreinte est connue. */
+    /** Mêmes nom, taille et date que le fichier dont l'empreinte est connue, et même chemin s'il a été noté. */
     fun hasOriginalOf(entry: IndexEntry) = byNameAndSize[entry.name to entry.size].orEmpty()
-        .any { it.mtime > 0 && sameMtime(it.mtime, entry.mtime, DEFAULT_MTIME_TOLERANCE_MS) }
+        .any { it.mtime > 0 && sameMtime(it.mtime, entry.mtime, DEFAULT_MTIME_TOLERANCE_MS) && entry.canComeFrom(it.relativePath, it.mtime) }
 }
 
 /**

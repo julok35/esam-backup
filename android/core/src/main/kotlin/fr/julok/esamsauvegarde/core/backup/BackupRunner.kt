@@ -24,7 +24,7 @@ import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.index.PlanDecision
 import fr.julok.esamsauvegarde.core.index.addEntry
 import fr.julok.esamsauvegarde.core.index.decideAfterHash
-import fr.julok.esamsauvegarde.core.index.planImport
+import fr.julok.esamsauvegarde.core.index.planCard
 import fr.julok.esamsauvegarde.core.index.storedPaths
 import fr.julok.esamsauvegarde.core.journal.Journal
 import fr.julok.esamsauvegarde.core.metrics.Phase
@@ -177,6 +177,9 @@ class BackupRunner(
 
     /** Voir [PreparedBackup.unread]. */
     private var unread = emptyList<IndexEntry>()
+
+    /** Voir [PreparedBackup.gone]. */
+    private var gone = emptyList<IndexEntry>()
     private val copied = mutableListOf<Kept>()
     private val alreadySaved = mutableListOf<Kept>()
     private val failed = LinkedHashMap<String, FailedFile>()
@@ -210,6 +213,7 @@ class BackupRunner(
         val prepared = analysed.against(ssd)
         index = prepared.index
         unread = prepared.unread
+        gone = prepared.gone
         record = prepared.record
         cardId = prepared.record?.id ?: prepared.fingerprint.id
         fileCount = prepared.scan.files.size
@@ -396,7 +400,7 @@ class BackupRunner(
     private fun adopt(file: ImportCandidate, twin: StoredEntry, sha256: String) {
         listener.log("backup_adopted")
         noteNewContent()
-        val entry = entry(file.name, file.size, file.mtime, twin.name, sha256)
+        val entry = entry(file, twin.name, sha256)
         record(entry)
         alreadySaved += Kept(file, entry)
         listener.onSaved(listOf(entry))
@@ -416,7 +420,7 @@ class BackupRunner(
     ) {
         val candidate = file.candidate
         noteNewContent()
-        val name = resolveFileNameCollision(candidate.name, names.values.mapNotNull { it?.name } + partOwners())
+        val name = resolveFileNameCollision(candidate.name, names.values.mapNotNull { it?.name } + partOwners() + staleNames(candidate))
         val progress = object : CopyListener {
             override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) {
                 if (phase == Phase.COPY) bytesCopied = startCopied + bytesDone
@@ -431,7 +435,7 @@ class BackupRunner(
         when (val result = engine.copy(source, folder, name, cancel, progress)) {
             is CopyResult.Verified -> {
                 logCopy(result.report, "verified")
-                val entry = entry(candidate.name, candidate.size, candidate.mtime, result.finalName, result.sha256)
+                val entry = entry(candidate, result.finalName, result.sha256)
                 record(entry)
                 copied += Kept(candidate, entry)
                 reserve(result.finalName, StoredEntry(result.finalName, false, candidate.size))
@@ -556,12 +560,12 @@ class BackupRunner(
 
     /**
      * Fichiers que la prochaine analyse ne retrouverait pas seule dans l'index : le même contenu deux fois sur la
-     * carte (dossier BACKUP des caméras, copie faite dans l'appareil). Sans cette note, la carte resterait
-     * « à sauvegarder » pour toujours. Tous les fichiers d'un même contenu sont notés ensemble.
+     * carte (dossier BACKUP des caméras, copie faite dans l'appareil), ou déjà copié d'une autre carte. Sans cette
+     * note, la carte resterait « à sauvegarder » pour toujours. Tous les fichiers d'un même contenu sont notés ensemble.
      */
     private fun provenFiles(prepared: PreparedBackup): List<ProvenFile> {
         val hashes = (copied + alreadySaved).associate { it.file.relativePath to it.entry.sha256 }
-        val lost = planImport(index, prepared.scan.files.map { it.candidate }).files
+        val lost = planCard(index, prepared.scan.files.map { it.candidate }, cardId ?: prepared.fingerprint.id).files
             .filter { it.match?.sha256 != hashes[it.candidate.relativePath] }
             .mapNotNullTo(HashSet()) { hashes[it.candidate.relativePath] }
         return prepared.scan.files.map { it.candidate }.filter { it.mtime > 0 && hashes[it.relativePath] in lost }
@@ -584,13 +588,23 @@ class BackupRunner(
         lastSave = now()
     }
 
-    private fun entry(name: String, size: Long, mtime: Long, storedName: String, sha256: String) = IndexEntry(
-        sha256, size, name, mtime, "$folderPath/$storedName", target.source, target.intervention, isoInstant(now()), cardId,
+    private fun entry(file: ImportCandidate, storedName: String, sha256: String) = IndexEntry(
+        sha256, file.size, file.name, file.mtime, "$folderPath/$storedName", target.source, target.intervention, isoInstant(now()), cardId,
+        cardPath = file.relativePath,
     )
 
     private fun reserve(name: String, entry: StoredEntry?) {
         names[nameKey(name)] = entry
     }
+
+    /**
+     * Noms libres sur le SSD, mais auxquels l'index encore écrit attribue un autre contenu de même taille. Après une
+     * coupure avant l'écriture du nouvel index, un fichier posé là passerait pour ce contenu disparu.
+     */
+    private fun staleNames(file: ImportCandidate) = gone.filter {
+        it.size == file.size && nameKey(it.path.substringBeforeLast('/', "")) == nameKey(folderPath) &&
+            !(it.cardId == cardId && it.cardPath == file.relativePath && it.mtime == file.mtime && file.mtime > 0)
+    }.map { it.path.substringAfterLast('/') }
 
     /** « DJI_0001.MP4.001 » occupe aussi le nom « DJI_0001.MP4 ». */
     private fun partOwners() = names.values.mapNotNull { it?.name }.filter { PART.containsMatchIn(it) }.map { it.replace(PART, "") }

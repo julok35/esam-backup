@@ -197,7 +197,10 @@ abstract class PluggedScreens {
             File(FakeDocuments.volumes.getValue("SSD1-0001"), "ESAM/" + path.joinToString("/")).apply { parentFile?.mkdirs() }
                 .writeBytes(ByteArray(file.candidate.size.toInt()))
             val sha = MessageDigest.getInstance("SHA-256").digest(path.joinToString("/").toByteArray()).joinToString("") { "%02x".format(it) }
-            IndexEntry(sha, file.candidate.size, file.candidate.name, file.candidate.mtime, path.joinToString("/"), target.source, target.intervention, "2026-10-18T10:00:00.000Z")
+            IndexEntry(
+                sha, file.candidate.size, file.candidate.name, file.candidate.mtime, path.joinToString("/"), target.source, target.intervention,
+                "2026-10-18T10:00:00.000Z", card.fingerprint.id, cardPath = file.candidate.relativePath,
+            )
         }
         val ssd = store()
         IndexStore(ssd).save(MediaIndex(IndexStore(ssd).peek().entries + entries))
