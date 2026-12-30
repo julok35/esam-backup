@@ -108,8 +108,8 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
     EsamTheme {
         Surface(Modifier.fillMaxSize(), color = EsamColors.background) {
             Column {
-                // Le bandeau se prolonge derrière la barre d'état du téléphone, dont les signes sont toujours noirs.
-                Spacer(Modifier.fillMaxWidth().background(EsamBrand.glacier).windowInsetsTopHeight(WindowInsets.safeDrawing))
+                // Le bandeau se prolonge derrière la barre d'état du téléphone, dont les signes suivent le thème (MainActivity).
+                Spacer(Modifier.fillMaxWidth().background(EsamColors.band).windowInsetsTopHeight(WindowInsets.safeDrawing))
                 BoxWithConstraints(
                     Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),

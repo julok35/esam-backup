@@ -109,7 +109,7 @@ internal fun ScreenFrame(
     }
 }
 
-/** Bandeau bleu glacier commun aux applis ESAM. Dans un onglet : logo, nom et version. Plus loin : retour et titre. */
+/** Bandeau bleu commun aux applis ESAM, assombri la nuit. Dans un onglet : logo, nom et version. Plus loin : retour et titre. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Band(title: String, onBack: (() -> Unit)?, name: Boolean) = LimitedFont(LARGEST_BAND_FONT) {
@@ -117,18 +117,18 @@ private fun Band(title: String, onBack: (() -> Unit)?, name: Boolean) = LimitedF
     TopAppBar(
         title = { if (onBack == null) AppName() else BandTitle(title, name) },
         navigationIcon = {
-            if (onBack != null) IconButton(onBack, Modifier.size(56.dp)) { Ico(R.drawable.ic_arrow_back, "Retour", EsamBrand.black) }
+            if (onBack != null) IconButton(onBack, Modifier.size(56.dp)) { Ico(R.drawable.ic_arrow_back, "Retour", EsamColors.onBand) }
         },
         actions = {
             if (onBack == null && openSettings != null) {
-                IconButton(openSettings, Modifier.size(56.dp)) { Ico(R.drawable.ic_settings, "Réglages", EsamBrand.black) }
+                IconButton(openSettings, Modifier.size(56.dp)) { Ico(R.drawable.ic_settings, "Réglages", EsamColors.onBand) }
             }
         },
         expandedHeight = BAND_HEIGHT,
         windowInsets = WindowInsets(0),
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = EsamBrand.glacier),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = EsamColors.band),
     )
-    Box(Modifier.fillMaxWidth().height(3.dp).background(EsamBrand.black))
+    Box(Modifier.fillMaxWidth().height(if (EsamColors.dark) 2.dp else 3.dp).background(EsamColors.bandLine))
 }
 
 @Composable
@@ -138,20 +138,20 @@ private fun AppName() = Row(
     Image(painterResource(R.drawable.logo_esam), contentDescription = null, Modifier.size(44.dp))
     Column {
         Text(
-            stringResource(R.string.app_name).uppercase(Locale.FRENCH), color = EsamBrand.black,
+            stringResource(R.string.app_name).uppercase(Locale.FRENCH), color = EsamColors.onBand,
             style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        Text("Version ${BuildConfig.VERSION_NAME}", color = EsamBrand.black, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("Version ${BuildConfig.VERSION_NAME}", color = EsamColors.onBand, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun BandTitle(title: String, name: Boolean) =
     if (name) Text(
-        title, Modifier.semantics { heading() }, color = EsamBrand.black, fontWeight = FontWeight.Bold,
+        title, Modifier.semantics { heading() }, color = EsamColors.onBand, fontWeight = FontWeight.Bold,
         style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
     )
-    else Title(title, MaterialTheme.typography.headlineSmall, color = EsamBrand.black)
+    else Title(title, MaterialTheme.typography.headlineSmall, color = EsamColors.onBand)
 
 @Composable
 private fun BottomActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.surface) {
