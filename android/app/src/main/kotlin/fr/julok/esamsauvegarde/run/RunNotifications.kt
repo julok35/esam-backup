@@ -9,7 +9,6 @@ import android.content.Intent
 import fr.julok.esamsauvegarde.core.journal.Redactor
 import fr.julok.esamsauvegarde.MainActivity
 import fr.julok.esamsauvegarde.R
-import fr.julok.esamsauvegarde.core.metrics.formatRemaining
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
 
@@ -59,7 +58,8 @@ object RunNotifications {
             ?: percentDone(state.bytesDone, state.bytesTotal)
         return builder
             .setContentText(progressText(state))
-            .setSubText(listOfNotNull(phaseLabel(state.phase), state.remaining?.let { "reste ${formatRemaining(it)}" }).joinToString(", "))
+            // Le temps restant est déjà en tête du texte : une seule durée par notification.
+            .setSubText(phaseLabel(state.phase))
             .setProgress(100, percent ?: 0, percent == null)
             .build()
     }
