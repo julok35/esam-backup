@@ -462,7 +462,7 @@ class ScreensTest : PluggedScreens() {
         screen.onNodeWithContentDescription("Choisir 2026-08-02 Rex - Chamrousse").performClick()
         shot("envoi-2-choix")
         screen.onNodeWithText("Continuer avec 1 élément").performClick()
-        waitFor("1 fichier, 9 Ko")
+        waitFor("1 fichier · 9 Ko")
         shot("envoi-3-verification")
         screen.onNodeWithContentDescription("Retour").performClick()
         waitFor("Continuer avec 1 élément")
