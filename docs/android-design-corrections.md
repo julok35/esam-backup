@@ -206,7 +206,10 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 | P2 Chemin sous la liste, avec le dossier déjà en titre (R6, R12) | En tête, sans le répéter | `envoi-2-choix` |
 | P2 Compte écrit « 1 fichier sur 3 - 4,2 Go » (R6) | Points médians à l'écran ; notifications inchangées | `carte-4-en-cours`, `envoi-dix-mille` |
 | P2 Bandeau de l'envoi : fond et trait (R1) | Trait seul, comme la zone du bouton | `envoi-dix-mille` |
-| P2 Où finit « Dernière sauvegarde » ne se voyait plus (R1) | L'espace ne suffisait pas : un filet avant « Cartes connues » | `carte-7-bilan` |
+| P2 Où finit « Dernière sauvegarde » ne se voyait plus (R1) | L'espace ne suffisait pas : un filet juste dessous, aussi en très grands caractères | `carte-7-bilan`, `double-police-1b-cartes-connues` |
+| P2 Consigne « Cochez un dossier... ou appuyez sur son nom... » (R6) | Retirée : la case, la flèche et le bouton « Cochez ce qu'il faut envoyer » le disent | `envoi-2-choix` |
+| P2 Bande « Annuler » : marge de 12 dp, bouton de 56 dp, bouton à côté du texte en très grands caractères (R5, R8) | Marge de la page, 60 dp, bouton sous le texte au-delà de 130 % ; un essai vérifie qu'elle ne couvre pas l'action principale | `envoi-retrait-1-annuler`, `envoi-retrait-3-police-2` |
+| P2 Trois points d'un fichier à 16 dp du bord (R5) | Au bord droit | `envoi-echecs-1-haut` |
 | P2 Nom et état d'un support sur trois lignes (R6) | « SSD · Branché · 34,4 Go libres » | `etat-supports-ouverts` |
 | P2 Icône à 12 ou 16 dp du texte, au milieu de trois lignes (R9) | 8 dp, sur la première ligne | `carte-1-prete`, `etat-essais-police-2` |
 | P2 Interlignes de 17 à 38 sp sans rapport (R10) | Tous multiples de 4 | `Theme.kt` |
@@ -215,6 +218,40 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 | P2 Couleur de marque écrite dans les boutons et les onglets (R13) | Rôles `primary` et `onPrimary` de la palette | `Theme.kt`, `Components.kt` |
 | P2 Fenêtre « Abandonner ? » de quatre phrases (R6) | Deux phrases, les trois conséquences gardées (R7) | `dur-abandon` |
 | P2 Légende « Pas présent », moins précise que le cahier des charges (R7) | « Absent alors qu'il devrait y être » | `fichiers-4-legende` |
+
+### Les trois états, image par image
+
+Même nom dans `avant/`, `apres/` et `apres-regles/`.
+
+| Image | Avant | Après impeccable | Après règles |
+|---|---|---|---|
+| `carte-1-prete` | « Carte pas encore lue », supports sur trois lignes chacun | La raison : aucun fichier sur ce SSD (image prise une fois la carte lue) | Supports sans cadre, nom et état sur une ligne |
+| `carte-2-analysee` | Résumé et choix encadrés | Conseil sur l'intervention existante | Plus de cadre, un seul fond : l'intervention choisie |
+| `carte-4-en-cours` | Consigne en gris, sous le dossier | Consigne lisible, avant le dossier | « Laissez la carte et le SSD branchés. » seule en clair |
+| `carte-6-interrompue` | Deux triangles, supports jusque sous le bouton | Supports repliés | Un seul triangle, « Sauvegarde interrompue » en titre |
+| `carte-7-bilan` | « Carte jamais sauvegardée » | Trois fichiers à une seule copie, supports repliés | Seule la réponse est encadrée ; un filet finit la dernière sauvegarde |
+| `carte-8-deux-copies` | Bouton plein pour analyser de nouveau | Bouton secondaire, contrôle de Drive daté | Comme `carte-7-bilan` |
+| `dur-question-ssd` | « Oui » en bouton principal, deux alertes de même poids | Le choix prudent en premier | Boutons de même hauteur, « Se connecter » au bord droit |
+| `dur-ssd-plein` | Bouton grisé | « Changer de SSD » | Résumé sans cadre |
+| `envoi-abime` | Un message rouge et un vert | Un seul message orange | Icône à 8 dp, texte plus large |
+| `envoi-cours-3-ssd` | « En pause » | « SSD débranché » | Bandeau sans fond, points médians |
+| `envoi-dix-mille` | « Relancer » sous le premier fichier | « Relancer tous les échecs » | Points médians, trois points au bord droit |
+| `envoi-echecs-1-haut` | Rien sur le formatage | « Ne pas formater la carte » en tête | Comme `envoi-dix-mille` |
+| `envoi-recopier` | « Choisir quoi envoyer » | « Ouvrir l'onglet Carte » | « incomplet » dit une fois, manque sans cadre |
+| `essais` | Bouton grisé sans explication | Ce qui manque est écrit | Choix sans cadre |
+| `etat-fichiers-ssd` | Source originelle, stockage temporaire, définitif | Carte, Disque dur, Cloud | Choix et dossiers sur la même verticale, sans cadre |
+| `etat-historique-ouvert` | Vert pour une seule copie | Neutre, rangé par jour | Plus de cadre |
+| `premier-1-carte` | Trois supports, sans explication | « Pour commencer » | « À choisir » retiré : le bouton le dit |
+| `premier-2-envoi` | Une phrase | Un titre et un signe | Inchangé |
+| `raccord-1-autre-carte` | Supports entre le bilan et la suite | Supports repliés, « Au dernier contrôle » | Dernière sauvegarde sans cadre, finie par un filet |
+| `raccord-9-rien-deux-copies` | Titre en capitales étroites | Titre en minuscules, contrôle de Drive daté | Compte rendu sans cadre |
+| `raccord-10-depart-avertissement` | Orange pour « Vous pouvez partir » | Neutre, « sans envoi pour l'instant » | Information neutre sans trait |
+| `raccord-16-police-2` | La raison pousse tout le reste hors de l'écran | Texte raccourci | Interlignes réguliers |
+| `reglages` | Trois rubriques, dont « Autres » | Notifications ajoutées | Sans cadre, « Disque dur » et « Cloud » en titres |
+
+Ajoutées dans `apres-regles/` : détail et légende des fichiers, historique, cartes connues, fenêtre « Abandonner ? »,
+choix des fichiers, dossier d'arrivée, retrait annulable, thème clair, très grands caractères, téléphone couché et
+grande largeur.
 
 ### L'exercice du retrait
 
