@@ -32,6 +32,8 @@ le téléphone.
 - Nouvelle présentation aux couleurs de l'ESAM, thèmes clair et sombre (bandeau bleu nuit la nuit), grandes polices.
 - La réponse en grand, la raison dessous : « Vous pouvez partir », « Ne pas formater », « La carte peut être
   formatée dans l'appareil ».
+- Dossier d'arrivée disparu, plein ou refusé : « Choisir un autre dossier » garde la liste et la continue ailleurs. Ce qui
+  est déjà arrivé reste où il est et n'est pas renvoyé.
 - Après « Se reconnecter à Drive », l'envoi reprend seul.
 - Mots communs : « Reprendre » pour ce qui est arrêté ou en pause, « Relancer » pour ce qui a échoué.
 - Historique : le nom de l'intervention et de l'appareil en titre, les travaux rangés par jour.
@@ -53,6 +55,7 @@ le téléphone.
 - **Grave** : un fichier jamais copié pouvait être écarté parce qu'il avait le même nom, la même taille et presque
   la même date qu'une copie connue, alors que l'appli disait « Sauvegarde terminée ». Un fichier n'est plus écarté
   sans lecture que s'il a déjà été contrôlé sur cette carte.
+- Droit d'écriture retiré sur un dossier déjà utilisé : l'envoi s'arrête et l'explique, au lieu d'échouer fichier par fichier.
 - Un fichier marqué « abîmé, ne pas utiliser » ne compte plus comme copie dans Drive : il est renvoyé.
 - Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double.
 - « Se reconnecter à Drive » ne lève plus une pause demandée ; l'appli ne se ferme plus quand la file ne

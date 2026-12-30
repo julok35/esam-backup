@@ -28,6 +28,8 @@ internal data class FailureGroup(
     val needsBackup: Boolean = false,
     /** Vrai : tout est arrivé, il ne reste qu'un fichier faux à supprimer dans Drive. Seul message de l'écran. */
     val onlyCleaning: Boolean = false,
+    /** Vrai : c'est le dossier d'arrivée qui refuse, un autre peut convenir. */
+    val otherFolder: Boolean = false,
 )
 
 /** Une ligne par cause : cent fichiers refusés pour la même raison ne demandent qu'un geste. Les fichiers à recopier d'abord. */
@@ -89,7 +91,8 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
             group(problem, "Demandez l'accès au responsable de Drive, puis relancez.")
         // Le dossier d'arrivée est gardé avec le fichier : relancer irait au même endroit.
         "hoisissez" in problem ->
-            group(problem, "Relancer irait au même endroit : ajoutez de nouveau ces fichiers à l'envoi, vers un autre dossier.", canRetry = false)
+            group(problem, "Appuyez sur « Choisir un autre dossier » : la liste est gardée. Relancer irait au même endroit.", canRetry = false)
+                .copy(otherFolder = true)
         else -> group(
             problem.ifEmpty { "Cause inconnue." },
             "Relancez. Si l'échec revient, gardez la carte et envoyez ce fichier avec l'appli Google Drive.",
@@ -119,6 +122,8 @@ internal data class Standing(
     val needsWifi: Boolean = false,
     /** Android attend avant de relancer : un appui évite l'attente. */
     val canHurry: Boolean = false,
+    /** Le dossier d'arrivée est perdu : en choisir un autre passe avant la reprise. */
+    val needsFolder: Boolean = false,
 )
 
 /**
@@ -137,7 +142,7 @@ internal fun standingOf(
                 if (queue.settings.paused) "Ensuite, appuyez sur « Reprendre l'envoi »." else "L'envoi reprendra ensuite tout seul.",
             Tone.WARNING, "Envoi arrêté : reconnectez-vous à Drive. $left", needsResume = true, needsLogin = true,
         )
-        blocked != null -> Standing(blocked, Tone.WARNING, "Envoi arrêté, action nécessaire. $left", needsResume = true)
+        blocked != null -> Standing(blocked, Tone.WARNING, "Envoi arrêté, action nécessaire. $left", needsResume = true, needsFolder = queue.settings.needsAnotherFolder)
         queue.settings.paused -> Standing(
             "Envoi en pause, à votre demande. Appuyez sur « Reprendre l'envoi » : il reprendra où il en était.",
             Tone.WARNING, "Envoi en pause. $left", needsResume = true,
