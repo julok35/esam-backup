@@ -61,7 +61,6 @@ import fr.julok.esamsauvegarde.ui.LocalOpenSend
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.QuietAction
-import fr.julok.esamsauvegarde.ui.Rule
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.Tone
@@ -189,11 +188,9 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(false) }
     val lines: @Composable () -> Unit = {
-        Group {
+        Group(gap = 16.dp) {
             CardLine(presence, enabled, onPickCard)
-            Rule()
             SsdLine(presence, enabled, onPick = onPickSsd)
-            Rule()
             DriveLine()
         }
     }

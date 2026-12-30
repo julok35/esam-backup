@@ -223,8 +223,9 @@ private fun BandTitle(title: String, name: Boolean) =
     )
     else Title(title, MaterialTheme.typography.headlineSmall, color = EsamColors.onBand)
 
+/** Séparée du contenu par un seul trait : le même fond que la page. */
 @Composable
-private fun BottomActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.surface) {
+private fun BottomActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.background) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         HorizontalDivider(color = EsamColors.grid)
         Column(
@@ -236,7 +237,7 @@ private fun BottomActions(action: @Composable ColumnScope.() -> Unit) = Surface(
 }
 
 @Composable
-private fun SideActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.surface) {
+private fun SideActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.background) {
     Row {
         VerticalDivider(color = EsamColors.grid)
         Column(

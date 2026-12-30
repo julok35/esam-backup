@@ -211,15 +211,25 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 « Autres », mot « Emplacement », « À choisir » à côté de « Choisir », « Pas encore connecté » à côté de « Se connecter »,
 triangle de « Sauvegarde interrompue », deuxième alerte par carte.
 
-**Remis, car leur absence gêne** : trait des messages orange, rouges et verts (le fond clair disparaît au soleil), filets
-entre les trois supports (sans eux, on ne sait plus à qui appartient « Changer »), trait au-dessus du bouton fixe
-(le texte qui défile semblait coupé).
+**Fait en images**, trois variantes complètes comparées à l'écran normal : sans filets, sans traits, sans fonds.
+Elles ont fait retirer de plus les filets entre les trois supports (l'icône et l'espace suffisent) et le fond de la
+zone du bouton fixe (son trait suffit).
+
+**Remis, car leur absence gêne**
+
+| Élément | Sans lui |
+|---|---|
+| Filets entre cartes connues, fichiers, travaux | Les blocs se touchent dès qu'une ligne a trois phrases ou s'ouvre |
+| Trait au-dessus du bouton fixe | Le texte qui défile semble coupé au milieu |
+| Contour des puces | « Vidéos » ne ressemble plus à quelque chose qui se touche |
+| Fond de la ligne choisie | Le rond plein suffit de près, moins à bout de bras |
+| Trait des alertes | Rien ne manque dans l'image. Gardé par prudence pour le plein soleil, qu'aucune image ne montre |
 
 ### Règles non respectées, et pourquoi
 
 | Règle | Écart | Raison |
 |---|---|---|
-| R1 un seul signal | Messages d'alerte : fond, trait et signe | `DESIGN.md` et lecture en plein soleil passent avant |
+| R1 un seul signal | Messages d'alerte : fond, trait et signe | `DESIGN.md` passe avant. Le trait seul ou le fond seul se lisent dans l'image ; à trancher au soleil, sur le téléphone |
 | R1 un seul signal | Puces choisies : fond, trait et coche | Choix multiple avec des gants : la coche seule se voit mal |
 | R4 rayons imbriqués | Fenêtre à 16 dp autour de boutons à 10 dp | La règle donnerait 34 dp, étranger aux formes de la charte ; à 24 dp de distance, l'écart ne se voit pas |
 | R5 une seule verticale | Boutons au texte centré, temps restant à droite du pourcentage | Usage d'Android ; en grande police, le temps passe à gauche, dessous |
