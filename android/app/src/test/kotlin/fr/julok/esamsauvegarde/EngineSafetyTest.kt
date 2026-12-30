@@ -662,6 +662,25 @@ class EngineSafetyTest {
     }
 
     @Test
+    fun `copie abimee datee du futur par une horloge fausse, elle ne compte plus non plus`() {
+        chooseSupports()
+        recordAsSaved(sd)
+        val index = IndexStore(SsdStore(context, FakeDocuments.tree(SSD)))
+        val tomorrow = isoInstant(System.currentTimeMillis() + 86_400_000)
+        index.save(MediaIndex(index.peek().entries.map { it.copy(importedAt = tomorrow) }))
+        val bad = index.peek().entries.single { it.name == "DJI_0002.SRT" }
+        val failed = item(1, bad.sha256, ItemStatus.FAILED).let {
+            it.copy(
+                name = bad.name, problem = DriveUpload.NOT_THE_CARD_COPY_TEXT,
+                upload = it.upload.copy(startedAtMs = System.currentTimeMillis(), sha256 = null, expectedSha256 = bad.sha256),
+            )
+        }
+        BackupMemory(context).settle(context, QueueSnapshot(listOf(QueueBatch(1, "x", 7)), items = listOf(failed)))
+        val balance = (replug() as PluggedCard.Known).balance
+        assertEquals("$balance", CardState.INCOMPLETE to 1, balance.state to balance.missing)
+    }
+
+    @Test
     fun `carte vide branchee, rien a sauvegarder et non pas debranchee`() {
         sd.deleteRecursively()
         sd.mkdirs()

@@ -208,11 +208,13 @@ internal class BackupMemory(context: Context) {
         try {
             val indexes = IndexStore(ssd)
             val index = indexes.peek()
+            val now = isoInstant(System.currentTimeMillis())
             val kept = index.entries.filterNot { entry ->
                 changed.any {
                     // Une copie plus récente que cet envoi a été relue depuis : elle est bonne.
                     entry.sha256 == it.upload.expectedSha256 && entry.path.substringAfterLast('/') == it.name &&
-                        entry.importedAt <= isoInstant(it.upload.startedAtMs)
+                        // Datée du futur, par une horloge fausse ce jour-là : rien ne dit qu'elle est plus récente.
+                        (entry.importedAt <= isoInstant(it.upload.startedAtMs) || entry.importedAt > now)
                 }
             }
             if (kept.size != index.entries.size) indexes.save(MediaIndex(kept))
