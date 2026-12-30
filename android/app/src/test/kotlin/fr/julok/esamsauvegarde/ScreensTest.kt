@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.os.Environment
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -25,7 +24,6 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -131,10 +129,10 @@ private fun ComposeTestRule.checkTargets(name: String) {
     }
 }
 
-/** Contrôle l'écran, puis en garde l'image si un dossier de captures est demandé. */
-internal fun ComposeTestRule.shot(name: String) {
+/** Contrôle l'écran, puis en garde l'image si un dossier de captures est demandé. [ours] : faux pour une fenêtre dessinée par Android. */
+internal fun ComposeTestRule.shot(name: String, ours: Boolean = true) {
     waitForIdle()
-    checkTargets(name)
+    if (ours) checkTargets(name)
     val folder = File(System.getProperty("esam.captures") ?: return).apply { mkdirs() }
     File(folder, "$name.png").outputStream().use {
         window().compress(Bitmap.CompressFormat.PNG, 100, it)
@@ -248,8 +246,11 @@ abstract class PluggedScreens {
         shown.any { text in it.replace('\u00A0', ' ') }
     }
 
-    /** « Branché », suivi de la place libre une fois l'index écrit. */
-    protected fun waitForSsd() = screen.waitUntil(20_000) { (screen.onAllNodesWithText("Branché").fetchSemanticsNodes() + screen.onAllNodes(contains("Branché :")).fetchSemanticsNodes()).isNotEmpty() }
+    /** « Branché », suivi de la place libre une fois l'index écrit. Avec un bilan, les supports tiennent en une ligne. */
+    protected fun waitForSsd() = screen.waitUntil(20_000) {
+        listOf(hasText("Branché"), contains("Branché :"), hasText("Carte et SSD branchés"), hasText("Carte pas branchée"))
+            .any { screen.onAllNodes(it).fetchSemanticsNodes().isNotEmpty() }
+    }
 
     protected fun shot(name: String) = screen.shot(name)
 
@@ -399,7 +400,7 @@ class ScreensTest : PluggedScreens() {
         screen.onAllNodes(contains("Ne pas formater")).assertCountEquals(0)
         shot("carte-8-deux-copies")
         screen.onNodeWithText("Historique").performClick()
-        waitFor("Réussi et vérifié")
+        waitFor("Copiée sur le SSD et vérifiée")
         shot("historique")
     }
 
@@ -538,7 +539,7 @@ class HardScreensTest : PluggedScreens() {
     fun `carte incomplete, rien ne laisse croire a une reussite`() {
         showBackup(
             target, CardSafety(complete = false, saved = 81, toSend = 84, sent = 40, sendFailed = 2), RunOutcome.FAILED,
-            "3 fichiers n'ont pas pu être copiés. Nettoyez les contacts de la carte, puis relancez.",
+            "3 fichiers n'ont pas pu être copiés. Nettoyez les contacts de la carte, rebranchez-la, puis appuyez sur « Analyser la carte ».",
         )
         waitFor("Ne pas formater")
         waitFor("1 fichier de cette carte n'est pas sauvegardé.")
@@ -568,7 +569,7 @@ class HardScreensTest : PluggedScreens() {
         shot("dur-support-refuse")
         CopyModel.error(null)
         CopyModel.pickSsd(context, FakeDocuments.tree("9999-0000"))
-        waitFor("Oui, c'est le SSD")
+        waitFor("C'est le SSD, écrire dessus")
         shot("dur-question-ssd")
     }
 
@@ -651,7 +652,8 @@ class HardScreensTest : PluggedScreens() {
         waitFor("Deux copies vérifiées")
         shot("clair-2-deux-copies")
         File(FakeDocuments.volumes.getValue("1234-ABCD"), "DCIM/DJI_001/DJI_20261018153205_0002_W.MP4").writeBytes(ByteArray(40_000))
-        screen.onNodeWithText("Analyser la carte").performClick()
+        // « de nouveau » tant que la carte n'a pas été relue avec ce fichier de plus.
+        screen.onNode(hasText("Analyser la carte") or hasText("Analyser de nouveau")).performClick()
         waitFor("1 fichier à copier")
         shot("clair-3-analysee")
         screen.onNodeWithContentDescription("Retour").performClick()
@@ -664,7 +666,7 @@ class HardScreensTest : PluggedScreens() {
         waitFor("Accès refusé au dossier")
         shot("clair-4-file")
         screen.onNodeWithText("Historique").performClick()
-        waitFor("Réussi et vérifié")
+        waitFor("Copiée sur le SSD et vérifiée")
         shot("clair-5-historique")
         screen.onNodeWithText("Fichiers").performClick()
         waitFor("Actualiser")
@@ -754,7 +756,10 @@ class PreparedScreensTest {
     @Test
     fun `dix mille fichiers, SSD trop petit, dossier illisible`() {
         show(10_000, freeBytes = 120_000_000_000, unreadable = listOf("DCIM/DJI_002", "DCIM/DJI_003/DJI_0042.MP4"))
-        screen.onNodeWithText("Sauvegarder").assertIsNotEnabled()
+        // La sauvegarde est impossible : son bouton n'est pas là, et la raison est à sa place.
+        screen.onNodeWithText("Pas assez de place sur le SSD").assertIsDisplayed()
+        screen.onAllNodes(hasText("Sauvegarder", substring = true)).assertCountEquals(0)
+        screen.onNodeWithText("Changer de SSD").assertIsEnabled()
         screen.shot("dur-ssd-plein")
     }
 

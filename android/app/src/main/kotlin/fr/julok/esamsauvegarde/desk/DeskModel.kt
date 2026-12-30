@@ -41,6 +41,8 @@ internal data class DeskUi(
     /** Phrase décrivant l'action en cours, ou null. */
     val busy: String? = null,
     val message: ActionMessage? = null,
+    /** « Ne pas formater » : après une demande de corbeille, même refusée ensuite par Google. */
+    val advice: String? = null,
     /** Dossiers ouverts. Vide : accueil, avec le dossier de l'année, les favoris et les récents. */
     val path: List<DriveFolder> = emptyList(),
     /** Texte cherché, quand [entries] vient d'une recherche. */
@@ -141,8 +143,16 @@ internal object DeskModel {
     /** Le bilan de la carte est corrigé fichier par fichier, avant chaque demande à Google. */
     fun trash(context: Context) = mutable.value.chosen.toList().let { ids ->
         change(context, "Mise à la corbeille...") { organizer ->
-            if (CopyMemory(context).ssd?.let { SsdStore(context, it).isReachable() } != true) problem(SSD_FIRST)
-            else summary(organizer.trash(ids) { withdraw(context, it) }, "mis à la corbeille de Drive", "mis à la corbeille de Drive")
+            var withdrawn = false
+            val result = if (CopyMemory(context).ssd?.let { SsdStore(context, it).isReachable() } != true) problem(SSD_FIRST)
+            else summary(
+                organizer.trash(ids) {
+                    withdraw(context, it)
+                    withdrawn = true
+                }, "mis à la corbeille de Drive", "mis à la corbeille de Drive",
+            )
+            if (withdrawn) mutable.update { it.copy(advice = ONE_COPY_LEFT) }
+            result
         }
     }
 
@@ -227,7 +237,7 @@ internal object DeskModel {
     /** Une action à la fois. [action] retourne ce qu'il faut dire, ou null. */
     private fun act(label: String, action: suspend () -> ActionMessage?) {
         if (!turn.tryLock()) return
-        mutable.update { it.copy(busy = label, message = null) }
+        mutable.update { it.copy(busy = label, message = null, advice = null) }
         scope.launch {
             val message = try {
                 action()
@@ -245,5 +255,6 @@ internal object DeskModel {
 
     private const val BUSY = "Une copie ou un envoi est en cours. Attendez la fin, ou mettez l'envoi en pause."
     private const val SSD_FIRST = "Branchez le SSD pour mettre à la corbeille : l'appli doit d'abord y noter que la carte n'a plus ses deux copies."
+    private const val ONE_COPY_LEFT = "Ne pas formater la carte d'origine avant un nouvel envoi vérifié."
     private const val SHOWN_PROBLEMS = 4
 }

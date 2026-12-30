@@ -2,13 +2,17 @@
 package fr.julok.esamsauvegarde.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
@@ -22,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -45,9 +50,12 @@ internal fun InterventionFields(
     enabled: Boolean,
     last: Boolean = false,
 ) {
-    DateLine(date, enabled, onMoveDate)
-    Field("Animal ou animaux", animals, onAnimals)
-    Field("Commune ou lieu", place, onPlace, last)
+    // Le champ garde déjà 8 dp au-dessus de lui pour son libellé.
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DateLine(date, enabled, onMoveDate)
+        Field("Animal ou animaux", animals, onAnimals)
+        Field("Commune ou lieu", place, onPlace, last)
+    }
 }
 
 /** [last] : le clavier se ferme au lieu de passer au champ suivant. */
@@ -73,7 +81,11 @@ private fun DateLine(date: LocalDate, enabled: Boolean, onMove: (Long) -> Unit) 
         OutlinedIconButton({ onMove(1) }, Modifier.size(56.dp), enabled, shape = ButtonShape, border = outline(enabled)) { Ico(R.drawable.ic_chevron_right, "Jour d'après") }
     }
     if (choosing) {
-        val picker = rememberDatePickerState(date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        // Téléphone couché, le calendrier ne tient pas : la date s'écrit.
+        val low = LocalConfiguration.current.screenHeightDp < CALENDAR_HEIGHT_DP
+        val picker = rememberDatePickerState(
+            date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), initialDisplayMode = if (low) DisplayMode.Input else DisplayMode.Picker,
+        )
         DatePickerDialog(
             onDismissRequest = { choosing = false },
             confirmButton = {
@@ -84,9 +96,10 @@ private fun DateLine(date: LocalDate, enabled: Boolean, onMove: (Long) -> Unit) 
                 }
             },
             dismissButton = { QuietAction("Annuler") { choosing = false } },
-        ) { DatePicker(picker) }
+        ) { DatePicker(picker, Modifier.verticalScroll(rememberScrollState()), showModeToggle = false) }
     }
 }
 
+private const val CALENDAR_HEIGHT_DP = 560
 private const val DAY_MS = 86_400_000L
 private val DATE = DateTimeFormatter.ofPattern("EEE d MMMM yyyy", Locale.FRENCH)

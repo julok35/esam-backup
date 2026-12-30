@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +37,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,9 +46,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -86,6 +92,7 @@ class Screens(
     val send: @Composable () -> Unit,
     val files: @Composable () -> Unit,
     val copyEssay: @Composable () -> Unit,
+    val copyAction: @Composable () -> Unit,
     val driveEssay: @Composable () -> Unit,
 )
 
@@ -122,7 +129,11 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
                     Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                 ) {
-                    CompositionLocalProvider(LocalOpenSettings provides { go(Place.SETTINGS) }, LocalOpenDesk provides { go(Place.DESK) }) {
+                    CompositionLocalProvider(
+                        LocalOpenSettings provides { go(Place.SETTINGS) }, LocalOpenBackup provides { go(Place.BACKUP) },
+                        LocalOpenSend provides { go(Place.SEND) }, LocalOpenDesk provides { go(Place.DESK) },
+                        LocalSnackbar provides remember { SnackbarHostState() },
+                    ) {
                         if (maxWidth >= RAIL_WIDTH) {
                             Row(Modifier.navigationBarsPadding().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
                                 Rail(place, go)
@@ -150,21 +161,36 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
     }
 }
 
+/** Chaque écran garde ses saisies et son défilement pendant qu'on en regarde un autre. */
 @Composable
-private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: (Place) -> Unit, onCancelEssay: (RunKind) -> Unit) = when (place) {
-    Place.BACKUP -> screens.backup()
-    Place.SEND -> screens.send()
-    Place.FILES -> screens.files()
-    Place.HISTORY -> HistoryScreen(runs)
-    Place.SETTINGS -> SettingsScreen(onBack = { go(tab) }, onEssays = { go(Place.ESSAYS) })
-    Place.DESK -> DeskScreen(onClose = { go(tab) })
-    Place.ESSAYS -> Essays(screens, runs, onBack = { go(Place.SETTINGS) }, onCancelEssay)
+private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: (Place) -> Unit, onCancelEssay: (RunKind) -> Unit) {
+    val kept = rememberSaveableStateHolder()
+    // Le nouvel écran apparaît en fondu, sans que l'ancien reste dessous : jamais deux verdicts à la fois.
+    val opened = remember { booleanArrayOf(false) }
+    val shown = remember(place) { Animatable(if (opened[0]) HALF_SHOWN else 1f).also { opened[0] = true } }
+    LaunchedEffect(place) { shown.animateTo(1f, tween(FADE_MS)) }
+    Box(Modifier.graphicsLayer { alpha = shown.value }) {
+        kept.SaveableStateProvider(place) {
+            when (place) {
+                Place.BACKUP -> screens.backup()
+                Place.SEND -> screens.send()
+                Place.FILES -> screens.files()
+                Place.HISTORY -> HistoryScreen(runs)
+                Place.SETTINGS -> SettingsScreen(onBack = { go(tab) }, onEssays = { go(Place.ESSAYS) })
+                Place.DESK -> DeskScreen(onClose = { go(tab) })
+                Place.ESSAYS -> Essays(screens, runs, onBack = { go(Place.SETTINGS) }, onCancelEssay)
+            }
+        }
+    }
 }
+
+private const val FADE_MS = 150
+private const val HALF_SHOWN = 0.4f
 
 /** Agrandi moins que le reste : au-delà, « Historique » se couperait en deux dans un quart d'écran. */
 @Composable
 private fun TabLabel(text: String, largest: Float) = LimitedFont(largest) {
-    Text(text, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+    Text(text, maxLines = 1, style = MaterialTheme.typography.labelSmall)
 }
 
 @Composable
@@ -205,11 +231,12 @@ private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerCo
 @Composable
 private fun Essays(screens: Screens, runs: Runs, onBack: () -> Unit, onCancel: (RunKind) -> Unit) {
     var drive by rememberSaveable { mutableStateOf(runs.send?.kind == RunKind.UPLOAD) }
-    ScreenFrame(Place.ESSAYS.label, onBack) {
+    ScreenFrame(Place.ESSAYS.label, onBack, action = if (drive) null else { { screens.copyAction() } }) {
         ScrollBody {
             runs.all.filter { it.kind.place == Place.ESSAYS }.forEach { run -> key(run.runId) { RunPanel(run) { onCancel(run.kind) } } }
-            RadioLine(RunKind.COPY.label, !drive) { drive = false }
-            RadioLine(RunKind.UPLOAD.label, drive) { drive = true }
+            Body("Mesure de vitesse, avec un gros fichier. Pour une intervention : onglet Carte.")
+            RadioLine(RunKind.UPLOAD.label, drive, "Envoie un fichier du SSD vers Drive.") { drive = true }
+            RadioLine(RunKind.COPY.label, !drive, "Copie de la carte vers le SSD.") { drive = false }
             if (drive) screens.driveEssay() else screens.copyEssay()
         }
     }

@@ -116,7 +116,7 @@ class CopyService : Service() {
                 }
             } catch (error: Throwable) {
                 session.log("copy_crash", mapOf("type" to error.javaClass.simpleName))
-                session.finish(RunOutcome.FAILED, "Arrêt à cause d'une erreur de l'appli. Gardez la carte intacte et relancez.")
+                session.finish(RunOutcome.FAILED, "Arrêt à cause d'une erreur de l'appli. Gardez la carte intacte et recommencez.")
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
                 main.post { end(app) }

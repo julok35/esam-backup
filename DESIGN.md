@@ -43,6 +43,7 @@ typography:
   display:
     fontFamily: "Anton"
     fontSize: "84sp"
+    lineHeight: "84sp"
   headline-large:
     fontFamily: "Anton"
     fontSize: "30sp"
@@ -120,7 +121,7 @@ Les couleurs ont un rôle, pas une place. `EsamColors` donne la bonne valeur sel
 | Glacier `#AFC8E8` | bandeau du thème clair, bouton principal, onglet choisi, avancement (thème sombre) | pour dire « réussi » |
 | Accent clair `#1D4F86` | même rôle sur fond blanc, où le glacier ne se lit pas | dans le bandeau, glacier ou bleu nuit |
 | Bleu nuit `#24384F` | bandeau du thème sombre, souligné d'un trait glacier ; ligne choisie | en thème clair |
-| Vert | réussite **prouvée** : empreintes comparées | pour « copié », « envoyé » ou « branché » sans vérification |
+| Vert | réussite **prouvée et complète** : deux copies vérifiées, ou ce qu'un contrôle vient de confirmer | pour « copié », « envoyé » ou « branché » sans vérification, ni pour une sauvegarde sur le SSD seul, un réglage ou une connexion |
 | Orange | quelque chose à faire ou à ne pas faire : rebrancher, « Ne pas formater » | pour décorer ou mettre en valeur |
 | Rouge | échec, ou fichier absent d'un support | pour un simple avertissement |
 | Jaune `#FFD400` | logo, repère du clavier | pour un état : trop proche de l'orange |
@@ -154,23 +155,34 @@ Deux polices embarquées, sous licence OFL (`assets/licences`).
 - **Anton**, pour les titres et les grands chiffres seulement. En capitales à l'écran ; TalkBack reçoit le texte d'origine (`Title`).
 - **Montserrat**, pour tout le reste, à partir de la graisse 500 : les graisses fines disparaissent au soleil.
 
+Un titre se coupe en lignes équilibrées (`LineBreak.Heading`), un texte sans mot isolé en bas (`LineBreak.Paragraph`). Un nom de fichier DJI se coupe après un tiret bas, jamais au milieu de l'heure (`LongNames`).
+
 Le pourcentage fait 84 sp : il se lit à bout de bras. Les textes courants font 16 ou 17 sp. Seuls le nom des onglets, la version et la légende des courbes descendent à 13 ou 14 sp.
 
 **Un nom ne se met jamais en capitales** : intervention, fichier, dossier et appareil s'affichent en Montserrat, tels qu'écrits sur le SSD.
 
-Les grands nombres prennent une espace (« 10 000 fichiers »), et un nombre ne se sépare pas de son unité en fin de ligne (`readable`). Police du système agrandie : tout suit jusqu'à 2 fois, sauf le bandeau, le pourcentage et les onglets, qui s'arrêtent avant de se couper.
+Les grands nombres prennent une espace (« 10 000 fichiers »), et un nombre ne se sépare pas de son unité en fin de ligne (`readable`). Police du système agrandie : tout suit jusqu'à 2 fois, sauf le bandeau, le pourcentage et les onglets, qui s'arrêtent avant de se couper. Les icônes suivent la police jusqu'à 1,6 fois, et se centrent sur la première ligne du texte (`LeadIcon`).
 
 ## Layout
 
-- `ScreenFrame` : bandeau, contenu qui défile, action fixe en bas. Téléphone couché, l'action passe à droite pour laisser la hauteur au contenu.
-- Bords de 16 dp, 12 dp entre deux éléments, 8 dp entre deux boutons. Largeur du contenu limitée sur grand écran.
-- L'ordre d'un écran : la réponse, en Anton, puis ce qui l'explique, puis l'état des supports, puis le détail replié.
+- `ScreenFrame` : bandeau, contenu qui défile, action fixe en bas. Téléphone couché, l'action passe à droite pour laisser la hauteur au contenu, et le titre de l'écran remplace le nom de l'appli dans le bandeau.
+- Bords de 16 dp, 8 dp à l'intérieur d'un groupe (pourcentage, barre, compte), 12 dp entre deux éléments, 20 à 24 dp avant un nouveau groupe, 8 dp entre deux boutons. Largeur du contenu limitée sur grand écran.
+- L'ordre d'un écran : la réponse, en Anton, puis ce qui l'explique, puis l'état des supports, puis le détail replié. S'il y a un bilan à lire, les supports se résument en une ligne (`Supports`), avant lui.
 - Le geste annoncé par le texte est le bouton fixe en bas, jamais un bouton que la police agrandie pousse hors de l'écran.
 - Une longue liste passe par `ListBody`, qui ne construit que ce qui se voit.
 
 ## Elevation & Depth
 
 Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh`) et d'un trait. Le trait est obligatoire : en plein soleil, deux fonds voisins se confondent.
+
+## Motion
+
+Le mouvement montre ce qui change, il ne décore pas.
+
+- Changement d'onglet ou d'écran : le nouvel écran apparaît en 150 ms. L'ancien part d'un coup : jamais deux verdicts superposés.
+- Détail replié (`Folded`) : 200 ms, la flèche suit.
+- Lecture en cours : un petit cercle, toujours à côté d'une phrase.
+- Aucune animation à la réussite, aucun rebond. Tout s'arrête si les animations sont coupées dans Android.
 
 ## Shapes
 
@@ -186,8 +198,16 @@ Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh
 - **Réponse** (`Answer`) : la réponse en Anton, la raison dessous, une précision au besoin. Pour le bilan d'une carte, le départ, un support débranché, une carte vide. Lue par TalkBack dès qu'elle change.
 - **Bilan d'une carte** (`CardVerdict`) : les mots du moteur. Orange tant qu'il n'y a pas deux copies vérifiées. En vert seulement, l'ordre s'inverse : « La carte peut être formatée dans l'appareil », puis « Deux copies vérifiées, SSD et Drive. »
 - **De quelle carte parle-t-on** : la réponse nomme la carte branchée (l'appareil, sinon le nom du support). Si la dernière sauvegarde concerne une autre carte, son titre le dit et ses coches perdent le vert.
-- **Question sur le SSD** (`SupportQuestion`, `SsdAnswers`) : la question en haut, les deux réponses fixes en bas.
-- **Message** (`Notice`) : encadré avec icône, lu par TalkBack dès qu'il apparaît.
+- **Question sur le SSD** (`SupportQuestion`, `SsdAnswers`) : la question en haut, les deux réponses fixes en bas. Tant qu'elle est posée, la consigne « Ne pas formater » reste, mais sur une ligne : une seule alerte encadrée.
+- **Supports** (`Supports`) : trois lignes, ou une seule qui s'ouvre à côté d'un bilan. Jamais repliée s'il reste un choix à faire.
+- **Saisie de l'intervention** : date, animal et lieu se voient ensemble sans défiler, en taille normale. Un texte ajouté au-dessus se paie ailleurs.
+- **Le bouton plein suit la phrase** : si elle dit de changer de SSD, il le fait. Un seul triangle orange par problème.
+- **Échec dans la file** : « Ne pas formater » en tête, sur une ligne, puis les causes. Un bouton commun relance tout. Un fichier seul se relance depuis son menu, pas par un bouton sur chaque ligne.
+- **Message** (`Notice`) : encadré avec icône. TalkBack ne lit de lui-même que les échecs et les réponses : trop d'annonces couvrent celle qui compte.
+- **Confirmation brève** (`LocalSnackbar`) : au-dessus de l'action fixe, pour un geste déjà fait et sans suite (« Retiré de la file. Le fichier reste sur le SSD. »). Jamais pour une erreur ni pour une consigne.
+- **État vide** (`EmptyState`) : une icône, ce qui manque, la première chose à faire. Le bouton fixe en bas fait cette chose. **Lecture** (`Loading`) : une phrase, pas un écran vide.
+- **Feuille du bas** : une aide à consulter sans quitter l'écran (légende des voyants), avec un bouton « Fermer ».
+- **Ligne cliquable** (`rowPanel`, `FolderRow`) : un panneau d'un seul tenant, avec une flèche quand elle ouvre autre chose.
 - **Ligne d'état** (`StatusLine`) : icône et mot de la même couleur. Une phrase du moteur qui commence par « Ne pas formater » en devient toujours une (`MessageLines`).
 - **Panneau** (`Panel`) : regroupe ce qui va ensemble. Jamais un panneau dans un autre.
 - **Ligne à choisir** (`RadioLine`), **puce** (`ChoiceChip`) : le choix se voit au fond, au trait et au signe.
@@ -221,6 +241,8 @@ Source originelle, Stockage temporaire, Stockage définitif et les voyants SD, S
 - **Do** ajouter à `ScreensTest` chaque nouvel état, en police agrandie et dans les deux thèmes.
 - **Don't** mettre du vert sur ce qui n'est pas vérifié, même terminé.
 - **Don't** montrer deux boutons pleins à la fois.
+- **Don't** nommer dans un texte un bouton que l'écran ne montre pas, ni promettre un son quand les notifications sont coupées.
+- **Don't** mettre un bouton gris sans écrire, à côté, ce qui manque.
 - **Don't** écrire une couleur ou une taille en dur dans un écran : passer par `EsamColors` et `MaterialTheme.typography`.
 - **Don't** annoncer que l'envoi suivra tant que Drive n'a pas répondu.
 - **Don't** cacher dans une notification ou un détail replié ce qui demande un geste.

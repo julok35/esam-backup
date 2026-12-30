@@ -4,6 +4,7 @@ package fr.julok.esamsauvegarde.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -59,7 +61,7 @@ private val RunState.percent: Int?
 /** Ce qui compte pendant un travail : où il en est, combien de temps encore, et s'il faut agir. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+internal fun RunProgress(state: RunState) = Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val percent = state.percent
     if (state.needsAction) ToDo(state.message)
     // Police agrandie : le temps restant passe à la ligne au lieu d'être coupé.
@@ -114,7 +116,8 @@ internal fun Percent(value: Int?) = LimitedFont(LARGEST_PERCENT_FONT) {
 internal fun ProgressBar(percent: Int?, color: Color = EsamColors.accent) {
     val modifier = Modifier.fillMaxWidth().height(14.dp)
     if (percent == null) LinearProgressIndicator(modifier, color = color, trackColor = EsamColors.grid)
-    else LinearProgressIndicator({ percent / 100f }, modifier, color = color, trackColor = EsamColors.grid, drawStopIndicator = {})
+    // Le pourcentage est toujours écrit à côté : TalkBack ne le lit pas deux fois.
+    else LinearProgressIndicator({ percent / 100f }, modifier.clearAndSetSemantics {}, color = color, trackColor = EsamColors.grid, drawStopIndicator = {})
 }
 
 /** Vitesses, température et courbe : utiles pour comprendre une lenteur, cachées sinon. */
@@ -122,7 +125,11 @@ internal fun ProgressBar(percent: Int?, color: Color = EsamColors.accent) {
 internal fun RunDetails(state: RunState) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     var open by rememberSaveable { mutableStateOf(false) }
     FoldLine("Vitesse et température", open) { open = !open }
-    if (!open) return@Column
+    Folded(open) { Measures(state) }
+}
+
+@Composable
+private fun ColumnScope.Measures(state: RunState) {
     val stats = state.phases.find { it.phase == state.kind.mainPhase }
     Figures(
         "Actuelle" to formatRate(state.currentSpeed),
@@ -144,7 +151,7 @@ internal fun RunDetails(state: RunState) = Column(verticalArrangement = Arrangem
 internal fun RunVerdict(state: RunState) {
     val outcome = state.outcome ?: return
     Panel {
-        Verdict(outcomeLabel(outcome), outcome.tone)
+        Verdict(outcomeLabel(outcome, state.kind), outcome.toneFor(state.kind))
         outcomeGap(outcome)?.let { Body(it) }
         MessageLines(withoutFormatPermission(state.message).lines())
     }
@@ -152,8 +159,8 @@ internal fun RunVerdict(state: RunState) {
 
 @Composable
 internal fun Verdict(text: String, tone: Tone) =
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Ico(tone.icon, tint = EsamColors.of(tone))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.titleLarge)
         Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.of(tone), style = MaterialTheme.typography.titleLarge)
     }
 

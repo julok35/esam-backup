@@ -39,6 +39,7 @@ SSD et Drive). Formater dans l'appareil. Au moindre doute, garder la carte.
 | L'appli a été fermée | La rouvrir, **Reprendre la sauvegarde** ou **Reprendre l'envoi** |
 | Pas de Wi-Fi | Attendre, ou **Autoriser les données mobiles** |
 | Google redemande l'accord | **Se reconnecter à Drive** (si l'envoi était en pause : **Reprendre l'envoi**) |
+| Changer de carte ou de SSD | Onglet **Carte**, appuyer sur « Carte et SSD branchés », puis **Changer** |
 | Envois en échec | Onglet **Envoi**, lire la cause, **Relancer** |
 | « N'est plus identique à celui de la carte » | Garder la carte, refaire sa sauvegarde |
 | « La file d'envoi ne s'ouvre pas » | La copie sur SSD marche. Libérer de la place, analyser de nouveau, envoyer |

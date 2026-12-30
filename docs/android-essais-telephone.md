@@ -63,7 +63,7 @@ de secours.
 3. Ouvrez l'appli, onglet **Carte**.
 
 **Réussi si** : la carte et le SSD sont reconnus en quelques secondes, et l'appli dit en grand « Ne pas formater »
-(carte jamais sauvegardée, ou des fichiers pas encore sauvegardés).
+(aucun fichier de cette carte sur ce SSD, ou des fichiers pas encore sauvegardés).
 
 - [ ] Réussi. Notes : ______
 

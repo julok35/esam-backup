@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import fr.julok.esamsauvegarde.backup.BackupScreen
+import fr.julok.esamsauvegarde.copy.CopyAction
 import fr.julok.esamsauvegarde.copy.CopyEssay
 import fr.julok.esamsauvegarde.copy.CopyScreen
 import fr.julok.esamsauvegarde.drive.DriveEssay
@@ -27,7 +28,7 @@ class MainActivity : ComponentActivity() {
             EsamRoot(
                 Screens(
                     backup = { BackupScreen() }, send = { SendScreen() }, files = { FilesScreen() },
-                    copyEssay = { CopyScreen() }, driveEssay = { DriveScreen() },
+                    copyEssay = { CopyScreen() }, copyAction = { CopyAction() }, driveEssay = { DriveScreen() },
                 ),
                 onCancelEssay = { kind ->
                     when (kind) {

@@ -196,9 +196,9 @@ internal class BackupJob(
                 // Un fichier sans empreinte ne pourra jamais être confirmé : il compte, et empêche d'annoncer deux copies.
                 safety = safety.copy(toSend = hashes.size + plan?.files.orEmpty().count { it.sha256 == null })
             } catch (_: StorageException) {
-                problem = "L'envoi n'a pas pu être préparé. Relancez « Sauvegarder et envoyer » : rien ne sera recopié."
+                problem = "L'envoi n'a pas pu être préparé. Appuyez sur « Analyser la carte » : rien ne sera recopié."
             } catch (_: IOException) {
-                problem = "L'envoi n'a pas pu être mis en file. Relancez « Sauvegarder et envoyer » : rien ne sera recopié."
+                problem = "L'envoi n'a pas pu être mis en file. Appuyez sur « Analyser la carte » : rien ne sera recopié."
             }
         }
         if (finished) {

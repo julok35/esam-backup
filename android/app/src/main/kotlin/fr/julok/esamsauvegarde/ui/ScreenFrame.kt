@@ -29,6 +29,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -48,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.BuildConfig
 import fr.julok.esamsauvegarde.R
@@ -55,6 +59,13 @@ import java.util.Locale
 
 /** Ouvre les réglages. Null là où ils n'ont pas de sens. */
 internal val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Ouvrent l'onglet où se trouve la suite. Null hors de la navigation. */
+internal val LocalOpenBackup = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalOpenSend = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Confirmations brèves, qui ne demandent rien. Un problème ou une consigne reste écrit dans la page. */
+internal val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
 
 /** Titre d'un onglet, posé en tête de son contenu : le bandeau porte déjà le nom de l'appli. */
 private val LocalScreenTitle = compositionLocalOf<String?> { null }
@@ -93,32 +104,42 @@ internal fun ScreenFrame(
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val side = maxHeight < LOW_HEIGHT && maxWidth > SIDE_WIDTH * 2
     Column {
-        Band(title, onBack, name)
-        CompositionLocalProvider(LocalScreenTitle provides title.takeIf { onBack == null && pinned == null }) {
+        Band(title, onBack, name, low = side)
+        // Téléphone couché, le titre est dans le bandeau : sa ligne revient au contenu.
+        CompositionLocalProvider(LocalScreenTitle provides title.takeIf { onBack == null && pinned == null && !side }) {
             if (side) {
                 Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         pinned?.invoke()
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) { content() }
+                        Page(Modifier.weight(1f), content)
                     }
                     if (action != null) SideActions(action)
                 }
             } else {
                 pinned?.invoke()
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) { content() }
+                Page(Modifier.weight(1f), content)
                 if (action != null) BottomActions(action)
             }
         }
     }
 }
 
-/** Bandeau bleu commun aux applis ESAM, assombri la nuit. Dans un onglet : logo, nom et version. Plus loin : retour et titre. */
+/** Le contenu, et la confirmation posée au-dessus des actions sans jamais les cacher. */
+@Composable
+private fun Page(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    content()
+    SnackbarHost(LocalSnackbar.current, Modifier.align(Alignment.BottomCenter)) {
+        Snackbar(it, shape = ButtonShape, containerColor = EsamColors.text, contentColor = EsamColors.background)
+    }
+}
+
+/** Bandeau bleu commun aux applis ESAM, assombri la nuit. Dans un onglet : logo, nom et version, ou le titre si la hauteur manque. Plus loin : retour et titre. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Band(title: String, onBack: (() -> Unit)?, name: Boolean) = LimitedFont(LARGEST_BAND_FONT) {
+private fun Band(title: String, onBack: (() -> Unit)?, name: Boolean, low: Boolean) = LimitedFont(LARGEST_BAND_FONT) {
     val openSettings = LocalOpenSettings.current
     TopAppBar(
-        title = { if (onBack == null) AppName() else BandTitle(title, name) },
+        title = { if (onBack != null) BandTitle(title, name) else if (low) LogoTitle(title) else AppName() },
         navigationIcon = {
             if (onBack != null) IconButton(onBack, Modifier.size(56.dp)) { Ico(R.drawable.ic_arrow_back, "Retour", EsamColors.onBand) }
         },
@@ -146,6 +167,12 @@ private fun AppName() = Row(
         )
         Text("Version ${BuildConfig.VERSION_NAME}", color = EsamColors.onBand, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+@Composable
+private fun LogoTitle(title: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Image(painterResource(R.drawable.logo_esam), contentDescription = null, Modifier.size(44.dp))
+    BandTitle(title, name = false)
 }
 
 @Composable
@@ -200,14 +227,14 @@ internal fun ScrollBody(content: @Composable ColumnScope.() -> Unit) = Column(
     }
 }
 
-/** Longue liste : seules les lignes visibles sont construites. */
+/** Longue liste : seules les lignes visibles sont construites. [gap] : plus serré entre des lignes qui se ressemblent. */
 @Composable
-internal fun ListBody(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+internal fun ListBody(state: LazyListState = rememberLazyListState(), gap: Dp = 12.dp, content: LazyListScope.() -> Unit) {
     val titled = LocalScreenTitle.current != null
     LazyColumn(
         Modifier.widthIn(max = CONTENT_WIDTH).fillMaxSize(), state,
         contentPadding = BODY_PADDING,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         if (titled) item(key = "titre") { PageTitle() }
         content()

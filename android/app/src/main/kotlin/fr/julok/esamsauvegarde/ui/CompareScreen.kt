@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.journal.ComparisonLine
 import fr.julok.esamsauvegarde.core.journal.compareRuns
 import fr.julok.esamsauvegarde.core.metrics.Phase
@@ -29,7 +30,7 @@ internal fun CompareScreen(entries: List<JournalEntry>, onBack: () -> Unit) {
     }
     ScreenFrame("Comparer les vitesses", onBack) {
         ScrollBody {
-            if (groups.isEmpty()) Body("Pas encore de quoi comparer. Il faut au moins un transfert de 100 Mo fait avec cette version de l'appli.")
+            if (groups.isEmpty()) EmptyState(R.drawable.ic_history, "Pas encore de quoi comparer", "Il faut au moins un transfert de 100 Mo fait avec cette version de l'appli.")
             groups.forEach { (title, lines) ->
                 SectionTitle(title)
                 Panel { lines.forEach { Line(it) } }

@@ -100,15 +100,15 @@ class GoogleAuth(context: Context) : AccessTokens {
 
         private fun temporary(reason: String, cause: Throwable) = DriveException(
             DriveErrorKind.TEMPORARY, reason,
-            "Google n'a pas pu répondre (code : $reason). Si le réglage Google Cloud n'est pas encore fait, ou date " +
-                "de moins de quelques heures, c'est la cause la plus probable. Sinon, vérifiez le réseau.",
+            "Google n'a pas répondu. Vérifiez le réseau, puis réessayez. Si cela continue, prévenez le " +
+                "responsable de l'appli (code : $reason).",
             cause = cause, noAnswer = true,
         )
 
         private fun notConfigured(reason: String, cause: Throwable) = DriveException(
             DriveErrorKind.ACTION_REQUIRED, reason,
-            "Google ne reconnaît pas cette appli (code : $reason). Le réglage Google Cloud n'est pas fait, ou pas " +
-                "encore pris en compte. Vérifiez le client Android : package fr.julok.esamsauvegarde et empreinte SHA-1.",
+            "Google ne reconnaît pas cette appli. Prévenez son responsable (code : $reason). Pour lui : réglage " +
+                "Google Cloud pas fait, ou pas encore pris en compte. Vérifier le client Android : package fr.julok.esamsauvegarde et empreinte SHA-1.",
             cause = cause,
         )
 

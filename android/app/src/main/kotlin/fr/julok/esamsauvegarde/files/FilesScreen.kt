@@ -8,14 +8,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -25,8 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,23 +40,23 @@ import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.presence.Place
-import fr.julok.esamsauvegarde.core.presence.SeenFolder
 import fr.julok.esamsauvegarde.core.presence.isMoving
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.send.SendModel
-import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.EmptyState
 import fr.julok.esamsauvegarde.ui.EsamColors
-import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.FoldSign
+import fr.julok.esamsauvegarde.ui.Folded
+import fr.julok.esamsauvegarde.ui.FolderRow
 import fr.julok.esamsauvegarde.ui.ListBody
+import fr.julok.esamsauvegarde.ui.Loading
 import fr.julok.esamsauvegarde.ui.Notice
-import fr.julok.esamsauvegarde.ui.PanelShape
-import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.Title
 import fr.julok.esamsauvegarde.ui.Tone
-import fr.julok.esamsauvegarde.ui.panel
+import fr.julok.esamsauvegarde.ui.rowPanel
 import kotlinx.coroutines.delay
 
 private const val WATCH_MS = 5_000L
@@ -88,24 +90,26 @@ internal fun FilesScreen() {
     val phase = blinkPhase(ui.rows.any { row -> row.presences.values.any { it.signal.isMoving } })
 
     val list = rememberLazyListState()
-    // Dossier ouvert : ses fichiers en haut de l'écran, le choix du support juste au-dessus.
-    LaunchedEffect(ui.path) { list.scrollToItem(if (ui.path.isEmpty()) 0 else 1) }
+    // Chaque dossier s'ouvre à son début.
+    LaunchedEffect(ui.path) { list.scrollToItem(0) }
     val name = names[ui.place] ?: SupportNames.fallback(ui.place)
     ScreenFrame(
         ui.path.lastOrNull()?.name ?: "Fichiers", if (ui.path.isEmpty()) null else FilesModel::back, name = ui.path.isNotEmpty(),
         action = { Actions(ui.loading.isEmpty()) },
     ) {
-        ListBody(list) {
-            item(key = "supports") {
+        ListBody(list, gap = 8.dp) {
+            // Dans un dossier, l'emplacement suffit : la place va aux fichiers. Le retour ramène au choix du support.
+            if (ui.path.isEmpty()) item(key = "supports") {
                 SupportsChoice(ui.place, { if (it in ui.loading) "lecture..." else if (it in ui.problems) "non lu" else null }, FilesModel::show)
             }
             item(key = "messages") { Messages(ui, name) }
-            items(ui.folders, key = { "dossier:${it.key}" }) { FolderLine(it) }
+            items(ui.folders, key = { "dossier:${it.key}" }) { FolderRow(it.name) { FilesModel.open(it) } }
             items(ui.rows, key = { "fichier:${it.file.key}" }) { FileLine(it, names, phase) }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Actions(free: Boolean) {
     val context = LocalContext.current
@@ -115,42 +119,33 @@ private fun Actions(free: Boolean) {
         SecondaryAction("Légende", modifier = Modifier.weight(1f)) { legend = true }
     }
     if (legend) {
-        AlertDialog(
-            onDismissRequest = { legend = false },
-            title = { Title("Voyants SD, SSD et Cloud", MaterialTheme.typography.headlineSmall) },
-            text = { Legend() },
-            confirmButton = { QuietAction("Fermer") { legend = false } },
-        )
+        // Une aide, pas une question : elle glisse depuis le bas et se referme d'un geste.
+        ModalBottomSheet({ legend = false }, sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = EsamColors.surface) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Title("Voyants SD, SSD et Cloud", MaterialTheme.typography.headlineSmall)
+                Legend()
+                SecondaryAction("Fermer") { legend = false }
+            }
+        }
     }
 }
 
 @Composable
 private fun Messages(ui: FilesUi, name: String) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val problem = ui.problems[ui.place]
-    if (problem == null) Detail("Emplacement : ${(listOf(name) + ui.path.map { it.name }).joinToString(" / ")}") else Notice(problem, Tone.WARNING)
+    if (problem != null) Notice(problem, Tone.WARNING)
+    else if (ui.path.isNotEmpty()) Detail("Emplacement : ${(listOf(name) + ui.path.map { it.name }).joinToString(" / ")}")
     if (ui.unreadable.isNotEmpty()) {
         Notice("Illisible sur la carte : ${ui.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis appuyez sur « Actualiser ».")
     }
     if (ui.place == Place.DRIVE && problem == null) {
         Detail("Google ne montre ici que ce que l'appli a envoyé ou créé. Un fichier envoyé autrement n'apparaît pas.")
     }
-    if (ui.isEmpty && ui.place !in ui.loading && problem == null) Body("Aucun fichier ici.")
-    if (ui.isEmpty && ui.place in ui.loading && problem == null) Body("Lecture en cours...")
-}
-
-/** Même fond pour un dossier et un fichier : les deux se touchent. */
-@Composable
-private fun Modifier.line(label: String, onClick: () -> Unit) = this.fillMaxWidth().clip(PanelShape).panel()
-    .clickable(onClickLabel = label, onClick = onClick).heightIn(min = 56.dp).padding(16.dp)
-
-@Composable
-private fun FolderLine(folder: SeenFolder) = Row(
-    Modifier.line("Ouvrir le dossier") { FilesModel.open(folder) },
-    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-) {
-    Ico(R.drawable.ic_folder, tint = EsamColors.accent)
-    Text(folder.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-    Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
+    if (ui.isEmpty && ui.place !in ui.loading && problem == null) EmptyState(R.drawable.ic_folder, "Aucun fichier ici", null)
+    if (ui.isEmpty && ui.place in ui.loading && problem == null) Loading("Lecture en cours...")
 }
 
 /** Un appui déplie l'explication des trois voyants. */
@@ -158,19 +153,19 @@ private fun FolderLine(folder: SeenFolder) = Row(
 private fun FileLine(row: SeenRow, names: Map<Place, String>, phase: State<Float>) {
     var open by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.line(if (open) "Masquer le détail" else "Voir le détail") { open = !open },
+        Modifier.rowPanel().clickable(onClickLabel = if (open) "Masquer le détail" else "Voir le détail") { open = !open }.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(row.file.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Ico(R.drawable.ic_expand_more, tint = EsamColors.textSecondary, modifier = Modifier.rotate(if (open) 180f else 0f))
+            FoldSign(open)
         }
         // Police agrandie : les voyants passent à la ligne au lieu d'être coupés.
         FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Detail(formatBytes(row.file.size))
             PresenceLights(row.presences, phase)
         }
-        if (open) {
+        Folded(open) {
             for ((place, presence) in row.presences) {
                 Text("${names[place] ?: SupportNames.fallback(place)} : ${presence.detail}", style = MaterialTheme.typography.bodyMedium)
             }

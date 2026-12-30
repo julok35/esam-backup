@@ -172,7 +172,7 @@ class DeskScreensTest : PluggedScreens() {
         screen.waitForIdle()
         reveal("Rex - Chamrousse")
         tap("Rex - Chamrousse")
-        waitFor("Aucun sous-dossier ici.")
+        waitFor("Aucun sous-dossier ici")
         shot("rangement-4-arrivee-$look")
         tap("Déplacer ici, 2 fichiers")
         waitFor("2 fichiers déplacés.")
@@ -185,7 +185,7 @@ class DeskScreensTest : PluggedScreens() {
         tap("Nouveau dossier")
         screen.onNode(hasSetTextAction()).performTextInput("Jour 2")
         tap("Créer ce dossier")
-        waitFor("Rien de visible ici.")
+        waitFor("Rien de visible ici")
         // Relu comme à la prochaine ouverture : favori et dossiers récents sont gardés.
         val settings = DriveSettingsStore.get(context).settings.value
         assertEquals(listOf("rex"), settings.favorites.map { it.id })
@@ -208,7 +208,7 @@ class DeskScreensTest : PluggedScreens() {
         waitFor("Ficelle - Vif")
         shot("rangement-7-intervention")
         tap("Créer ce dossier")
-        waitFor("Rien de visible ici.")
+        waitFor("Rien de visible ici")
         assertTrue(entries.getValue("nouveau").name.endsWith(" Ficelle - Vif"))
         assertEquals("annee", entries.getValue("nouveau").parent)
     }
@@ -259,6 +259,8 @@ class DeskScreensTest : PluggedScreens() {
         selectSecond()
         confirmTrash()
         waitFor("0 fichier mis à la corbeille de Drive.")
+        waitFor("Ne pas formater la carte d'origine avant un nouvel envoi vérifié.")
+        shot("rangement-12-corbeille-refusee")
         assertFalse(entries.getValue("b2").trashed)
         assertCorrectedBeforeGoogle(hashes[1])
         assertFalse(plugged().canFormat)
