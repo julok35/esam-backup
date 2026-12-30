@@ -44,7 +44,7 @@ Quatre onglets en bas : **Carte** (sauvegarde), **Envoi** (Drive), **Fichiers** 
 1. Choisir la carte, puis le SSD, comme au lot 1.
 2. **Analyser la carte** : nombre de fichiers, volume, fichiers déjà sauvegardés.
 3. Choisir une intervention proposée, ou en saisir une nouvelle, et le nom de l'appareil.
-4. Couper **Envoyer aussi vers le Drive**, appuyer sur **Sauvegarder**, et éteindre l'écran.
+4. Couper **Envoyer aussi vers Drive**, appuyer sur **Sauvegarder**, et éteindre l'écran.
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
@@ -90,7 +90,7 @@ intervention créée à la main dans Google Drive n'apparaît pas dans la liste.
 | E5 | Débrancher le SSD en plein fichier, puis le rebrancher | Son et message, puis reprise seule | |
 | E6 | Redémarrer le téléphone pendant l'envoi, le déverrouiller | File intacte. L'envoi repart seul, ou avec **Reprendre l'envoi** | |
 | E7 | Même dossier relancé dans la même intervention | « Déjà dans Drive », aucun doublon | |
-| E8 | **Pause**, puis **Reprendre l'envoi** | Reprise au bon endroit | |
+| E8 | **Mettre en pause**, puis **Reprendre l'envoi** | Reprise au bon endroit | |
 | E9 | Pourcentage total pendant E1 et E4 | Toujours croissant et cohérent | |
 | E10 | Comparer avec l'appli Google Drive, même lieu, même réseau | Au moins aussi rapide | |
 
@@ -115,7 +115,7 @@ Même parcours, en activant **Envoyer chaque fichier dès qu'il est copié** :
 | P3 | Débrancher la carte pendant la copie | L'envoi continue avec ce qui est déjà copié, puis la copie reprend toute seule | |
 | P4 (SSD sans données uniques) | Débrancher le SSD pendant les deux | Copie et envoi attendent, puis reprennent tous les deux | |
 | P5 | **Arrêter la sauvegarde**, puis **Reprendre la sauvegarde** | Les fichiers déjà copiés partent quand même. Aucun doublon dans Drive | |
-| P6 | Onglet **Envoi**, **Pause** pendant la copie, puis **Reprendre l'envoi** | La copie n'est pas touchée, l'envoi repart | |
+| P6 | Onglet **Envoi**, **Mettre en pause** pendant la copie, puis **Reprendre l'envoi** | La copie n'est pas touchée, l'envoi repart | |
 | P7 | **Vider la file** pendant la copie | La copie va au bout, plus rien ne part, et « Ne pas formater » reste affiché | |
 | P8 | Téléphone chaud, fin d'une longue carte | Pas d'arrêt par Android. Noter la température affichée | |
 
