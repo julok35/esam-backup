@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.os.Environment
+import android.os.Looper
 import android.os.Process
 import android.os.storage.StorageManager
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -152,6 +154,23 @@ class FilesTest {
         assertEquals(listOf(Signal.UNKNOWN, Signal.CONFORM, Signal.UNKNOWN), ui { Place.CARD in it.problems }.signals("a.MP4"))
         unplug("5678-EF01")
         assertEquals("SSD débranché : plus rien à montrer", true, ui { Place.SSD in it.problems }.isEmpty)
+    }
+
+    @Test
+    fun `carte remplacee par une autre de meme numero, ses fichiers remplacent ceux de la premiere`() {
+        FilesModel.show(Place.CARD)
+        runBlocking { FilesModel.watch(context) }
+        open("DCIM", "DJI_001")
+        ui { it.rows.size == 2 }
+        val media = File(FakeDocuments.volumes.getValue("1234-ABCD"), "DCIM/DJI_001")
+        media.listFiles().orEmpty().forEach { it.delete() }
+        File(media, "z.MP4").writeText("autre carte")
+        for (action in listOf(Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_MOUNTED)) {
+            context.sendBroadcast(Intent(action, Uri.fromFile(media)))
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        runBlocking { FilesModel.watch(context) }
+        assertEquals(listOf("z.MP4"), ui { it.rows.size == 1 }.rows.map { it.file.name })
     }
 
     /** L'écran met des espaces insécables : le test écrit des espaces simples. */

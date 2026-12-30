@@ -3,6 +3,8 @@ package fr.julok.esamsauvegarde
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Looper
 import android.os.Environment
 import android.os.Process
 import android.os.storage.StorageManager
@@ -52,6 +54,7 @@ import fr.julok.esamsauvegarde.run.RunSession
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -397,6 +400,78 @@ class EngineSafetyTest {
         FakeDocuments.before = { _, id -> if (id.startsWith("$CARD:")) memory.card = FakeDocuments.tree(OTHER) }
         BackupModel.presentCard(context, memory)
         assertEquals(FakeDocuments.tree(OTHER), memory.card)
+    }
+
+    /** Retire la carte et en remet une autre de même numéro de volume, entre deux contrôles : Android prévient, l'adresse ne change pas. */
+    private fun swapCard() {
+        sd.deleteRecursively()
+        File(sd, "DCIM").mkdirs()
+        File(sd, "DCIM/GOPR0001.MP4").writeBytes(bytes(700, 8))
+        val volume = Uri.fromFile(sd)
+        for (action in listOf(Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_MOUNTED)) context.sendBroadcast(Intent(action, volume))
+        if (Looper.myLooper() == Looper.getMainLooper()) ShadowLooper.idleMainLooper()
+    }
+
+    @Test
+    fun `carte remplacee entre deux controles par une autre de meme numero, le feu vert disparait`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        assertTrue(CardBook(SsdStore(context, FakeDocuments.tree(SSD))).confirmOnDrive(cardId, hashesOf(cardId).toSet(), isoInstant(2)))
+        assertTrue((replug() as PluggedCard.Known).balance.canFormat)
+        swapCard()
+        // Avant même le contrôle suivant, l'ancien bilan n'est plus affiché.
+        assertEquals(PluggedCard.Unchecked, BackupModel.state.value.plugged)
+        val other = watch() as PluggedCard.Known
+        assertFalse("$other", other.balance.canFormat)
+        assertEquals(CardState.NEVER_SAVED, other.balance.state)
+    }
+
+    @Test
+    fun `carte remplacee pendant sa lecture, ce bilan n'est pas affiche`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        assertTrue(CardBook(SsdStore(context, FakeDocuments.tree(SSD))).confirmOnDrive(cardId, hashesOf(cardId).toSet(), isoInstant(2)))
+        FakeDocuments.unplugged += CARD
+        watch()
+        FakeDocuments.unplugged.clear()
+        // Le contrôle lit le SSD après la carte : c'est là que la carte est remplacée.
+        var swapped = false
+        FakeDocuments.before = { action, id ->
+            if (!swapped && action == "ouvrir:r" && id.startsWith("$SSD:")) {
+                swapped = true
+                swapCard()
+                // Le fil principal, resté libre comme sur le téléphone, reçoit la nouvelle avant la fin de la lecture.
+                Thread.sleep(500)
+            }
+        }
+        val reading = thread { runBlocking { BackupModel.watchCard(context) } }
+        while (reading.isAlive) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+        assertTrue(swapped)
+        val seen = BackupModel.state.value.plugged
+        assertFalse("$seen", seen is PluggedCard.Known && seen.balance.canFormat)
+    }
+
+    @Test
+    fun `carte remplacee apres l'analyse par une autre de meme numero, la sauvegarde relit la carte`() {
+        fun settle() {
+            val end = System.currentTimeMillis() + 20_000
+            while (BackupModel.state.value.busy != null && System.currentTimeMillis() < end) {
+                ShadowLooper.idleMainLooper()
+                Thread.sleep(20)
+            }
+        }
+        chooseSupports()
+        watch()
+        BackupModel.analyse(context)
+        settle()
+        assertTrue(BackupModel.state.value.prepared != null)
+        swapCard()
+        BackupModel.start(context, null, "Dolly", "Mont Granier", "Drone", send = false, allowMobileData = false)
+        settle()
+        assertEquals("l'analyse de l'autre carte ne sert pas", null, BackupModel.takePrepared())
     }
 
     @Test

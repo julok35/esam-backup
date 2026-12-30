@@ -10,6 +10,7 @@ import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.copy.CopyModel
+import fr.julok.esamsauvegarde.copy.UnplugWatcher
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.presence.Activity
@@ -94,6 +95,9 @@ internal object FilesModel {
     @Volatile private var readFrom: List<Any?>? = null
     @Volatile private var readAtMs = 0L
 
+    /** [UnplugWatcher.changes] à la dernière lecture : une autre carte peut avoir la même adresse. */
+    @Volatile private var readChanges = 0
+
     val state: StateFlow<FilesUi> = combine(
         combine(card, ssd, drive, ::Sources),
         position,
@@ -131,6 +135,7 @@ internal object FilesModel {
         }
         readFrom = choices
         readAtMs = System.currentTimeMillis()
+        readChanges = UnplugWatcher.changes
         readCard(app)
         readSsd(app)
         readDrive(app)
@@ -139,7 +144,16 @@ internal object FilesModel {
     /** Un support débranché ou rebranché doit se voir sans rien toucher : à appeler régulièrement. */
     suspend fun watch(context: Context) = withContext(Dispatchers.IO) {
         val app = context.applicationContext
+        UnplugWatcher.start(app)
         if (choices(app) != readFrom) return@withContext refresh(app)
+        val changes = UnplugWatcher.changes
+        // Une lecture en cours a pu commencer avant : ce sera refait au passage suivant.
+        if (changes != readChanges && !card.value.loading && !ssd.value.loading) {
+            readChanges = changes
+            readCard(app)
+            readSsd(app)
+            return@withContext
+        }
         val memory = CopyMemory(app)
         val cardThere = memory.card?.let { SdCard(app, it).isReachable() } == true
         if (cardThere != (card.value.content != null)) readCard(app)
