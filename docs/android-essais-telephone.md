@@ -31,6 +31,9 @@ Après un essai raté : onglet **Historique**, toucher la ligne, **Partager le j
 
 - [ ] Fait. Version lue : ______
 
+Après l'installation, vérifiez aussi que le SSD est toujours reconnu et que la ligne « Cartes connues » est
+toujours là (une carte d'avant la mise à jour peut y être à ne pas formater : c'est attendu).
+
 Si l'installation est refusée, ne désinstallez pas tout de suite : notez le message.
 
 ## 1. Essai de confiance (30 à 45 minutes)
@@ -162,7 +165,9 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | P16 Batterie faible | Sous 20 %, hub sans alimentation, lancer un travail | Une notification « Batterie faible » avec sonnerie (une autre à 10 %) ; disparaît en rebranchant | Un hub qui recharge trop peu est vu comme « en charge » : surveiller le pourcentage | [ ] |
 | P17 Autre carte | Carte A sauvegardée et envoyée (vert), brancher la carte B jamais sauvegardée | Le vert disparaît en quelques secondes, « Ne pas formater : carte jamais sauvegardée » | Le vert vaut pour la carte branchée seulement | [ ] |
 | P18 Deux cartes à la suite | Lancer B pendant l'envoi de A, tout laisser finir, rebrancher A | Deux copies vérifiées pour A | Chaque carte garde son bilan. Avant : ne formater qu'après avoir rebranché la carte | [ ] |
-| P19 Carte échangée après l'analyse | **Analyser**, retirer, filmer, remettre. Refaire téléphone verrouillé pendant l'échange | L'appli demande une nouvelle analyse, ou le nouveau film est copié | Limite connue : écran allumé, un retrait de moins de 3 secondes peut passer inaperçu | [ ] |
+| P19 Carte échangée après l'analyse | **Analyser**, retirer, filmer, remettre. Refaire téléphone verrouillé pendant l'échange | L'appli demande une nouvelle analyse, ou le nouveau film est copié | Une analyse faite avant un retrait n'est plus réutilisée | [ ] |
+| P19 bis Échange éclair | Carte à deux copies affichée (vert) : la retirer et en mettre une autre en moins de 3 secondes, si possible une copie conforme portant le même numéro | Le vert disparaît aussitôt | Cela suppose qu'Android annonce le retrait ; s'il se tait, l'ancien bilan peut tenir 60 secondes. Avant : toujours attendre le bilan après un échange | [ ] |
+| P19 ter Lecteur qui décroche | Retirer la carte pendant « Lecture de la carte », 5 fois de suite | Arrêt avec « La carte ou le SSD se débranche à chaque lecture... », puis **Reprendre la sauvegarde** fonctionne | Pas de boucle sans fin avec un lecteur abîmé | [ ] |
 | P20 Fichier effacé du SSD | Après une analyse, effacer depuis un ordinateur un fichier déjà sauvegardé, rebrancher, lancer | Il est recopié | L'index seul ne suffit pas à dire « déjà sauvegardé » | [ ] |
 | P21 Carte vide | Loquet ouvert puis fermé | Les deux fois « Rien à sauvegarder : cette carte est vide. » | Une carte vide n'est pas un vert | [ ] |
 | P22 Plein soleil, thème clair | Lire à bout de bras pendant une copie, puis le bilan d'une carte à risque | Pourcentage et « Ne pas formater » lus en moins de 2 secondes. Le soir en thème sombre, pas d'éblouissement (surveiller le bandeau bleu clair) | La lisibilité dehors | [ ] |
@@ -184,6 +189,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R9 TalkBack | Écouter le bilan d'une carte à risque | « Ne pas formater » est lu avant les détails | [ ] |
 | R10 Carte intacte | Empreintes de la carte sur ordinateur avant et après tous les essais | Identiques : l'appli n'écrit jamais sur la carte (essai S9 des lots précédents) | [ ] |
 | R11 Icônes | Regarder l'icône de l'appli et des notifications | Reconnaissables | [ ] |
+| R12 Drive plein | Envoyer vers un Drive qui n'a plus de place (seulement si cela se présente) | L'envoi s'arrête et le dit, sans réessayer sans fin ; la carte reste « Ne pas formater » | [ ] |
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des
@@ -197,6 +203,8 @@ Des limites à garder en tête, même après tous les essais (détail dans
 
 - Un fichier supprimé ou modifié **directement dans Google Drive** ne fait pas repasser la carte à « Ne pas
   formater ». L'onglet **Fichiers** montre alors le voyant Cloud rouge.
-- « Déjà sauvegardé » est reconnu au nom, à la taille et à la date, sans relire le contenu.
+- « Déjà sauvegardé » est reconnu au nom, à la taille et à la date, sans relire le contenu (sauf quand
+  plusieurs fichiers de la carte se ressemblent trop : ils sont alors tous relus).
+- Un fichier du SSD modifié sans changer de taille n'est repéré que quand l'envoi le relit.
 - Une carte dont un dossier ne se lit pas peut sembler plus petite qu'elle n'est : **comparez toujours le
   nombre de fichiers avec l'appareil**.

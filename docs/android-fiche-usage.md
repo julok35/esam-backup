@@ -36,6 +36,8 @@ la carte peut être formatée ». Formater dans l'appareil, pas dans le téléph
 | Problème | Geste |
 |---|---|
 | Carte ou SSD débranché | Rebrancher. La reprise est seule (après 30 minutes : **Reprendre la sauvegarde**) |
+| « Se débranche à chaque lecture » | Autre lecteur, câble ou prise, puis **Reprendre la sauvegarde**. Garder la carte |
+| « Les fiches des cartes ne se lisent plus » | Garder toutes les cartes : l'appli ne peut plus donner de feu vert sur ce SSD |
 | SSD débranché longtemps pendant l'envoi | Rebrancher et ouvrir l'onglet **Envoi** |
 | L'appli a été fermée | La rouvrir, **Reprendre la sauvegarde** ou **Reprendre l'envoi** |
 | Pas d'Internet ou pas de Wi-Fi | Rien, l'envoi partira seul. Pour forcer : **Autoriser les données mobiles** |

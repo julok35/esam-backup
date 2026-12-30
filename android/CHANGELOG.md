@@ -27,7 +27,12 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 
 ### Corrigé
 
-- La copie ne peut plus annoncer un faux succès.
+- La copie ne peut plus annoncer un faux succès. En particulier : deux fichiers de même nom, taille et date dans
+  deux dossiers ne sont plus confondus après un échec (dans l'onglet Fichiers, deux vrais doublons restent orange).
+- Une carte remplacée par une autre efface aussitôt le bilan affiché, quand Android annonce le retrait.
+- Un lecteur qui décroche à chaque lecture arrête la sauvegarde et le dit, au lieu de boucler.
+- Un dossier du SSD illisible un instant ne fait plus oublier ses copies.
+- Des fiches de cartes illisibles sont signalées.
 - Un fichier différent de la carte n'est plus annoncé envoyé. Un fichier abîmé dans Drive est renommé
   « (abîmé, ne pas utiliser) » et le bon est renvoyé. Rien n'est supprimé.
 - Une copie abîmée sur le SSD est refaite à côté, sous un nom finissant par `_2`, à la sauvegarde suivante de la
