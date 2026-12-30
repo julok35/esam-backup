@@ -95,8 +95,9 @@ fun planImport(
 }
 
 /**
- * Fichiers de la carte qui se ressemblent (mêmes nom, taille et date) plus nombreux que les contenus connus. Lequel
- * est déjà sauvegardé ? Au hasard, celui qui manque passerait pour l'autre et ne serait jamais copié : tous sont relus.
+ * Fichiers de la carte qui se ressemblent (mêmes nom, taille et date) sans qu'il y ait un contenu connu pour chacun.
+ * Lequel est déjà sauvegardé ? Au hasard, celui qui manque passerait pour l'autre et ne serait jamais copié : tous sont
+ * relus, y compris ceux qui ne se ressemblent que de proche en proche.
  */
 internal fun lookAlikes(
     index: MediaIndex,
@@ -111,12 +112,29 @@ internal fun lookAlikes(
         val contents = group.associateWith { file ->
             index.quickMatches(file.name, file.size, file.mtime, toleranceMs).mapNotNullTo(HashSet()) { entry -> entry.sha256.takeIf { it !in claimed } }
         }.filterValues { it.isNotEmpty() }
-        for ((file, own) in contents) {
-            val rivals = contents.values.filter { other -> other.any { it in own } }
-            if (rivals.flatMapTo(HashSet()) { it }.size < rivals.size) ambiguous += file
+        val left = contents.keys.toMutableSet()
+        while (left.isNotEmpty()) {
+            val linked = ArrayDeque(listOf(left.first().also { left -= it }))
+            val rivals = ArrayList<ImportCandidate>()
+            while (linked.isNotEmpty()) {
+                val file = linked.removeFirst().also { rivals += it }
+                val near = left.filter { other -> contents.getValue(other).any { it in contents.getValue(file) } }
+                left -= near.toSet()
+                linked += near
+            }
+            if (!eachHasItsContent(rivals.map { contents.getValue(it) })) ambiguous += rivals
         }
     }
     return ambiguous
+}
+
+/** Vrai si chaque fichier peut recevoir un contenu différent de tous les autres. */
+private fun eachHasItsContent(choices: List<Set<String>>): Boolean {
+    val owner = HashMap<String, Int>()
+    fun place(file: Int, tried: MutableSet<String>): Boolean = choices[file].any { content ->
+        tried.add(content) && (owner[content]?.let { place(it, tried) } ?: true).also { if (it) owner[content] = file }
+    }
+    return choices.indices.all { place(it, HashSet()) }
 }
 
 sealed interface HashDecision {

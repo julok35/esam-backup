@@ -8,22 +8,22 @@ Comptez toujours les fichiers et comparez avec l'appareil.
 1. Brancher le hub (avec son alimentation), le SSD, puis le lecteur avec la carte.
 2. Onglet **Carte** : **Analyser la carte**. Comparer le nombre de fichiers avec l'appareil.
 3. Choisir l'intervention (ou saisir animal et commune), puis l'appareil ou le prénom.
-4. **Sauvegarder et envoyer**. Attendre quelques secondes si l'appli le demande, puis verrouiller.
+4. **Sauvegarder et envoyer**. Attendre « Vous pouvez partir », puis verrouiller.
 5. Au son de fin de copie, la carte peut être retirée. **Garder le SSD branché** jusqu'à la fin de l'envoi.
 6. Avant de formater : **rebrancher la carte** et lire son bilan.
 
 ## Quand formater une carte
 
-**Seulement** si la carte est branchée et que l'onglet Carte dit « Deux copies vérifiées, SSD et Drive :
-la carte peut être formatée ». Formater dans l'appareil, pas dans le téléphone. Au moindre doute : garder la carte.
+**Seulement** si la carte est branchée et que l'onglet Carte dit en grand « La carte peut être formatée dans
+l'appareil », avec « Deux copies vérifiées, SSD et Drive ». Formater dans l'appareil, pas dans le téléphone. Au moindre doute : garder la carte.
 
 ## Ce que dit l'appli
 
 | Elle dit | Ça veut dire |
 |---|---|
 | Sauvegarde terminée, 0 échec | Tout est sur le SSD, relu et vérifié. Une seule copie |
-| Envoyés et vérifiés, 0 échec | Le Drive a le même contenu |
-| Deux copies vérifiées... peut être formatée | Seul feu vert pour formater |
+| Envoyés et vérifiés, 0 échec | Drive a le même contenu |
+| La carte peut être formatée dans l'appareil | Seul feu vert pour formater |
 | Ne pas formater | Il manque une copie. Lire la phrase qui suit |
 | Sauvegarde incomplète | Garder la carte, régler le problème, relancer |
 | Rien de nouveau | Tout est déjà sur le SSD. Regarder s'il reste à envoyer |
@@ -35,11 +35,15 @@ la carte peut être formatée ». Formater dans l'appareil, pas dans le téléph
 
 | Problème | Geste |
 |---|---|
+| « À faire avant de partir » | Appuyer sur le bouton du bas avant de prendre la route |
 | Carte ou SSD débranché | Rebrancher. La reprise est seule (après 30 minutes : **Reprendre la sauvegarde**) |
+| « Se débranche à chaque lecture » | Autre lecteur, câble ou prise, puis **Reprendre la sauvegarde**. Garder la carte |
+| « Les fiches des cartes ne se lisent plus » | Garder toutes les cartes : l'appli ne peut plus donner de feu vert sur ce SSD |
 | SSD débranché longtemps pendant l'envoi | Rebrancher et ouvrir l'onglet **Envoi** |
 | L'appli a été fermée | La rouvrir, **Reprendre la sauvegarde** ou **Reprendre l'envoi** |
 | Pas d'Internet ou pas de Wi-Fi | Rien, l'envoi partira seul. Pour forcer : **Autoriser les données mobiles** |
-| Google redemande l'accord | **Se reconnecter au Drive**, puis **Reprendre l'envoi** |
+| Google redemande l'accord | **Se reconnecter à Drive** : l'envoi reprend seul |
+| Échec marqué « ancienne copie » | Rien à refaire |
 | Des fichiers en échec à l'envoi | Onglet **Envoi**, lire la cause, **Relancer** |
 | « N'est plus identique à celui de la carte » | Garder la carte. Refaire sa sauvegarde dans l'onglet **Carte** |
 | SSD plein | Brancher un autre SSD, ne rien formater |

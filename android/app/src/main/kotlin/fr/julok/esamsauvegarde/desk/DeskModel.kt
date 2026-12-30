@@ -142,7 +142,7 @@ internal object DeskModel {
             var ssdMissing = false
             val report = organizer.trash(ids) { if (!withdraw(context, it)) ssdMissing = true }
             val said = summary(report, "mis à la corbeille de Drive", "mis à la corbeille de Drive")
-            if (ssdMissing) said.copy(text = "${said.text}\n$SSD_LATER") else said
+            if (ssdMissing) said.copy(text = "${said.text}\n$SSD_LATER", needsAction = true) else said
         }
     }
 

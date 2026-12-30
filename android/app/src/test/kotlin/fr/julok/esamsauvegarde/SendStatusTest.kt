@@ -1,6 +1,7 @@
 // Phrases de l'onglet Envoi : cause et consigne de chaque échec, et raison d'une file qui n'avance pas.
 package fr.julok.esamsauvegarde
 
+import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.metrics.PhaseStats
@@ -67,6 +68,18 @@ class SendStatusTest {
             val group = failureGroups(listOf(damaged, other)).single()
             assertTrue(group.advice, !group.settled && "Gardez la carte" in group.advice)
         }
+    }
+
+    @Test
+    fun `fichier abime reste dans Drive sous un vrai nom, dit meme si le bon est arrive`() {
+        val sent = item(status = ItemStatus.SENT).let {
+            it.copy(upload = it.upload.copy(name = "A_2.MP4", damaged = listOf(DamagedCopy("id-secret", "A.MP4"))))
+        }
+        val group = failureGroups(listOf(sent)).single()
+        assertTrue(group.advice, "« A.MP4 »" in group.advice && "« A_2.MP4 »" in group.advice && "id-secret" !in group.advice)
+        assertFalse(group.canRetry)
+        // Le fichier est déjà listé parmi les arrivés : le lister deux fois fermerait l'écran.
+        assertTrue(group.items.isEmpty())
     }
 
     @Test

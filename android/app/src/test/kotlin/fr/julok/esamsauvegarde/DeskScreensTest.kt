@@ -285,6 +285,7 @@ class DeskScreensTest : PluggedScreens() {
         selectSecond()
         confirmTrash()
         waitFor("Le SSD n'est pas branché : gardez la carte.")
+        shot("rangement-10-ssd-absent")
         assertTrue(entries.getValue("b2").trashed)
         assertTrue("les fiches du SSD absent disent encore deux copies", rawOnDrive().all { hashes[1] in it })
         FakeDocuments.unplugged.clear()

@@ -4,9 +4,7 @@ import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.formatRate
 import fr.julok.esamsauvegarde.core.metrics.formatRemaining
-import fr.julok.esamsauvegarde.core.metrics.overallSpeed
 import fr.julok.esamsauvegarde.core.metrics.percentDone
-import fr.julok.esamsauvegarde.core.metrics.remainingMs
 
 /*
  * Textes communs à l'écran, aux notifications et à la liste des journaux.
@@ -46,14 +44,12 @@ fun outcomeGap(outcome: RunOutcome): String? = when (outcome) {
     else -> null
 }
 
-/** Temps restant de toute l'opération, selon la vitesse constatée. Null tant que rien n'avance : il serait trompeur. */
+/**
+ * Temps restant de toute l'opération. Un seul calcul pour l'écran, l'en-tête de la file et la notification
+ * ([remaining], vitesse des dernières minutes) : deux durées différentes côte à côte ne se croient plus.
+ */
 val RunState.timeLeft: Long?
-    get() {
-        if (phase == Phase.WAITING || needsAction || outcome != null) return null
-        val total = overall ?: return remainingMs(bytesDone, bytesTotal, currentSpeed)
-        val counted = if (kind.mainPhase == Phase.COPY) setOf(Phase.COPY, Phase.VERIFY) else setOf(Phase.UPLOAD)
-        return remainingMs(total.bytesDone, total.bytesTotal, overallSpeed(phases, counted))
-    }
+    get() = remaining
 
 /** « 42 %, 2,1 Go sur 5 Go, 85,3 Mo/s ». Le temps restant vient en premier : une notification repliée coupe la fin. */
 fun progressText(state: RunState): String = state.overall?.let {

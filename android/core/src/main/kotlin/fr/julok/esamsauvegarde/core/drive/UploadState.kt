@@ -2,11 +2,15 @@ package fr.julok.esamsauvegarde.core.drive
 
 import java.io.IOException
 import java.util.UUID
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * Tout ce qu'il faut pour reprendre un envoi après l'arrêt de l'appli. Contient l'adresse de
@@ -40,6 +44,8 @@ data class UploadState(
     val confirmedBytes: Long = 0,
     /** Connu une fois l'envoi terminé : il ne reste qu'à vérifier. */
     val fileId: String? = null,
+    /** Fichiers faux restés dans Drive sous un vrai nom, parce que Google a refusé de les renommer. */
+    val damaged: List<DamagedCopy> = emptyList(),
 ) {
     /** Même fichier, envoi à refaire depuis le début. */
     fun restarted() =
@@ -66,6 +72,9 @@ data class UploadState(
         put("sessionUri", sessionUri)
         put("confirmedBytes", confirmedBytes)
         put("fileId", fileId)
+        if (damaged.isNotEmpty()) {
+            putJsonArray("damaged") { damaged.forEach { addJsonObject { put("id", it.id); put("name", it.name) } } }
+        }
     }.toString()
 
     companion object {
@@ -95,10 +104,17 @@ data class UploadState(
                 sessionUri = json.text("sessionUri"),
                 confirmedBytes = number("confirmedBytes") ?: 0,
                 fileId = json.text("fileId"),
+                damaged = (json["damaged"] as? JsonArray).orEmpty().mapNotNull {
+                    val copy = it as? JsonObject ?: return@mapNotNull null
+                    DamagedCopy(copy.text("id") ?: return@mapNotNull null, copy.text("name") ?: return@mapNotNull null)
+                },
             )
         }
     }
 }
+
+/** Fichier de Drive au contenu faux, qui porte encore le nom [name]. */
+data class DamagedCopy(val id: String, val name: String)
 
 /** [save] doit être atomique et durable, ou lever [IOException]. */
 interface UploadStateStore {

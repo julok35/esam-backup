@@ -22,12 +22,22 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 - Alerte batterie à 20 % puis 10 % quand le téléphone ne se recharge pas.
 - L'envoi va dans le dossier de l'année de l'intervention, s'il a déjà été choisi une fois.
 - « Créer un dossier dans Drive » depuis l'onglet Envoi quand la file est vide.
-- Nouvelle présentation aux couleurs de l'ESAM, thèmes clair et sombre, grandes polices.
+- Nouvelle présentation aux couleurs de l'ESAM, thèmes clair et sombre (bandeau bleu nuit la nuit), grandes polices.
+- La réponse en grand, la raison dessous : « Vous pouvez partir », « Ne pas formater », « La carte peut être
+  formatée dans l'appareil ».
+- Après « Se reconnecter à Drive », l'envoi reprend seul.
+- Mots communs : « Reprendre » pour ce qui est arrêté ou en pause, « Relancer » pour ce qui a échoué.
 - Historique : le nom de l'intervention et de l'appareil en titre.
 
 ### Corrigé
 
-- La copie ne peut plus annoncer un faux succès.
+- La copie ne peut plus annoncer un faux succès. En particulier : deux fichiers de même nom, taille et date dans
+  deux dossiers ne sont plus confondus après un échec (dans l'onglet Fichiers, deux vrais doublons restent orange).
+- Une carte remplacée par une autre efface aussitôt le bilan affiché, quand Android annonce le retrait.
+- Un lecteur qui décroche à chaque lecture arrête la sauvegarde et le dit, au lieu de boucler.
+- Un dossier du SSD illisible un instant ne fait plus oublier ses copies.
+- Des fiches de cartes illisibles sont signalées.
+- Onglet Fichiers : après un changement de carte ou de SSD, les voyants de l'ancien support ne restent plus affichés.
 - Un fichier différent de la carte n'est plus annoncé envoyé. Un fichier abîmé dans Drive est renommé
   « (abîmé, ne pas utiliser) » et le bon est renvoyé. Rien n'est supprimé.
 - Une copie abîmée sur le SSD est refaite à côté, sous un nom finissant par `_2`, à la sauvegarde suivante de la
@@ -42,6 +52,7 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 - Une suppression faite directement dans Google Drive n'est pas détectée par le bilan de la carte.
 - La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli. Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
 - La notification peut afficher deux « temps restant » différents.
+- Onglet Envoi : un échec déjà réparé reste compté dans la ligne d'avancement.
 
 ## Versions précédentes
 

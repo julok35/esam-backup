@@ -100,7 +100,7 @@ internal fun DeskScreen(onClose: () -> Unit) {
                 DeskModel.rename(context, file.id, it)
             }
         settings.folder == null -> ScreenFrame(TITLE, onClose) {
-            ScrollBody { Body("Connectez-vous d'abord au Drive, dans l'onglet Envoi ou dans les réglages.") }
+            ScrollBody { Body("Connectez-vous d'abord à Drive, dans l'onglet Envoi ou dans les réglages.") }
         }
         else -> Contents(ui, settings, idle, back) { naming = it }
     }
@@ -116,7 +116,8 @@ private fun Contents(ui: DeskUi, settings: DriveSettings, idle: Boolean, onBack:
         action = { Actions(ui, settings, wanted, free, idle, onName) },
     ) {
         ListBody {
-            ui.message?.let { item { Notice(it.text, if (it.isError) Tone.FAILURE else Tone.SUCCESS) } }
+            // Pas de vert : il ne dit qu'une copie vérifiée.
+            ui.message?.let { item { Notice(it.text, if (it.isError) Tone.FAILURE else if (it.needsAction) Tone.WARNING else Tone.INFO) } }
             if (!idle) item { Notice("Un travail est en cours : Drive se consulte, mais ne se range qu'ensuite.", Tone.INFO) }
             if (ui.atHome) {
                 item(key = "recherche") { Field("Animal, lieu ou fichier", wanted, { wanted = it }, last = true) }
