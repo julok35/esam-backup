@@ -141,6 +141,25 @@ class BackupHonestyTest {
     }
 
     @Test
+    fun `deux fichiers de memes nom, taille et date, seul le second sauvegarde, le premier est copie`() {
+        // Numérotation repartie de zéro et horloge de l'appareil jamais réglée : tout se ressemble, sauf le contenu.
+        card.put("DCIM/100MEDIA/DJI_0001.DNG", bytes(6_000, 1), shot)
+        card.put("DCIM/101MEDIA/DJI_0001.DNG", bytes(6_000, 2), shot)
+        card.beforeRead = { path, _ -> if ("100MEDIA" in path) throw ioError(StorageSide.SOURCE) }
+        val first = run()
+        assertEquals(BackupStatus.INCOMPLETE, first.status)
+        assertEquals(listOf("DCIM/100MEDIA/DJI_0001.DNG"), first.failed.map { it.path })
+        // Contact nettoyé, reprise : le premier fichier ne doit pas passer pour la copie du second.
+        card.beforeRead = { _, _ -> }
+        val report = run()
+        assertEquals(BackupStatus.COMPLETE, report.status)
+        assertTrue("le premier fichier manque sur le SSD", ssd.files.values.any { it.contentEquals(bytes(6_000, 1)) })
+        assertTrue(ssd.files.values.any { it.contentEquals(bytes(6_000, 2)) })
+        later()
+        assertTrue(prepare().plan.nothingNew)
+    }
+
+    @Test
     fun `carte archivee, nouveaux fichiers copies ailleurs puis arret, plus jamais archivee`() {
         media("a.MP4")
         run()
