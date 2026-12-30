@@ -74,13 +74,14 @@ internal fun answerOf(advice: String, tone: Tone): Pair<String, String> {
     return if (tone == Tone.SUCCESS && after.isNotEmpty()) after.removeSuffix(".") to "$before." else before to after
 }
 
-/** Réponse à la seule question qui compte : cette carte peut-elle être formatée ? */
+/** Réponse à la seule question qui compte : cette carte peut-elle être formatée ? [cardName] : nom du support, pour une carte jamais vue. */
 @Composable
-internal fun CardVerdict(plugged: PluggedCard) {
+internal fun CardVerdict(plugged: PluggedCard, cardName: String? = null) {
     val tone = plugged.tone
     val (answer, reason) = answerOf(plugged.advice, tone)
-    val label = (plugged as? PluggedCard.Known)?.balance?.label
-    Answer(answer, tone, reason, label?.let { "Carte branchée : $it" })
+    // Le nom du support est lu à part et peut dater de la carte d'avant : jamais à côté d'une autorisation.
+    val name = (plugged as? PluggedCard.Known)?.let { it.balance.label ?: if (tone == Tone.SUCCESS) null else cardName?.let { "« $it »" } }
+    Answer(answer, tone, reason, name?.let { "Carte branchée : $it" })
 }
 
 /** Replié : le titre dit déjà combien de cartes ne doivent pas être formatées. */

@@ -48,6 +48,7 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
             ui.error?.let { Notice(it, ui.errorTone) }
             CardVerdict(verdictFor(ui.plugged, prepared))
             CardChanged(ui.plugged, prepared)
+            SsdWarning(prepared)
             Panel {
                 if (!unreadable) Body("Rien de nouveau : tout ce qui a été lu sur la carte est déjà sur le SSD.")
                 CardContent(prepared)
@@ -81,6 +82,12 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
 
 private val BackupTarget.shortName get() = path.joinToString("/")
 
-/** Le bilan de l'analyse sert en attendant la lecture suivante, mais jamais pour autoriser à formater. */
-internal fun verdictFor(plugged: PluggedCard, prepared: PreparedBackup): PluggedCard =
-    if (plugged == PluggedCard.Unchecked && !prepared.balance.canFormat) PluggedCard.Known(prepared.balance, isLast = false) else plugged
+/**
+ * Le bilan de l'analyse sert en attendant la lecture suivante, mais jamais pour autoriser à formater. « Absente » date
+ * d'avant l'analyse : une carte vraiment retirée ferme cet écran.
+ */
+internal fun verdictFor(plugged: PluggedCard, prepared: PreparedBackup): PluggedCard = when {
+    plugged != PluggedCard.Unchecked && plugged != PluggedCard.Absent -> plugged
+    prepared.balance.canFormat -> PluggedCard.Unchecked
+    else -> PluggedCard.Known(prepared.balance, isLast = false)
+}

@@ -139,7 +139,8 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
     val presence = rememberPresence(active = !running)
     val free = ui.busy == null && !running
     val operation = ui.operation
-    val plugged = ui.plugged
+    // Le voyant de la carte la voit parfois avant le bilan : ne pas dire « aucune carte » à côté de « Branchée ».
+    val plugged = if (ui.plugged == PluggedCard.Absent && presence.card == true) PluggedCard.Unchecked else ui.plugged
     // Le bilan ou la reprise ne concernent que leur carte. Une autre a pu être branchée depuis.
     val otherCard = plugged is PluggedCard.Known && !plugged.isLast
 
@@ -156,8 +157,8 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
                 DepartureNotice(departure, copying = false, onReconnect)
             }
             // D'abord la carte branchée : peut-elle être formatée ?
-            val answered = showsVerdict(ui, supports.hasCard, running)
-            if (answered) CardVerdict(plugged)
+            val answered = showsVerdict(ui, plugged, supports.hasCard, running)
+            if (answered) CardVerdict(plugged, supports.cardName ?: presence.cardName)
             ui.interrupted?.let { Interrupted(it, run, otherCard, answered) }
             if (safety != null) LastBackup(ui, operation, safety, run)
             // Arrêt avant tout début de copie : la seule explication est ici.
@@ -176,7 +177,7 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
 }
 
 /** Sans carte branchée, le voyant de la carte suffit, sauf si le bilan d'une autre peut prêter à confusion. */
-private fun showsVerdict(ui: BackupUi, hasCard: Boolean, running: Boolean): Boolean = when (val plugged = ui.plugged) {
+private fun showsVerdict(ui: BackupUi, plugged: PluggedCard, hasCard: Boolean, running: Boolean): Boolean = when (plugged) {
     PluggedCard.Absent -> ui.operation?.safety != null
     // La reprise dit déjà « Ne pas formater » pour cette carte.
     is PluggedCard.Known -> ui.error != EMPTY_CARD && !(plugged.isLast && ui.interrupted != null)
@@ -245,8 +246,10 @@ private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, r
     // Écrit à la fin de la copie : l'envoi a pu avancer depuis, et le conseil changer.
     val outdated = setOf(safety.advice, safety.copy(sent = 0, sendFailed = 0).advice, SEND_STARTS, SEND_CONTINUES)
     val lines = run?.message.orEmpty().lines().filter { it.isNotBlank() && it !in outdated && withoutFormatPermission(it) == it }
-    val isPlugged = (ui.plugged as? PluggedCard.Known)?.isLast == true
-    SectionTitle("Dernière sauvegarde")
+    val plugged = ui.plugged as? PluggedCard.Known
+    val isPlugged = plugged?.isLast == true
+    // Ses coches vertes ne disent rien de la carte branchée.
+    SectionTitle(if (plugged?.isLast == false) "Dernière sauvegarde : une autre carte" else "Dernière sauvegarde")
     Panel {
         Column {
             Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)

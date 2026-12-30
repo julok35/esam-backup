@@ -72,6 +72,9 @@ class CardScreensTest : PluggedScreens() {
         waitFor("La carte peut être formatée dans l'appareil")
         plugOther()
         waitFor("Carte jamais sauvegardée.")
+        // Chaque bloc dit de quelle carte il parle.
+        waitFor("Carte branchée : « 5678-EF00 »")
+        waitFor("Dernière sauvegarde : une autre carte")
         // Le bilan de la première carte reste, sans rien autoriser.
         waitFor("Drive : 3 fichiers vérifiés")
         waitFor("Rebranchez la carte avant de la formater")
@@ -393,6 +396,52 @@ class CardScreensTest : PluggedScreens() {
         // Fixe en bas : la réparation ne demande pas de défiler.
         screen.onNodeWithText("Se reconnecter à Drive").assertIsDisplayed()
         shot("raccord-16-police-2")
+    }
+
+    private fun spoilCards() {
+        val system = File(FakeDocuments.volumes.getValue("SSD1-0001"), "ESAM/_systeme")
+        for (name in listOf("cartes.json", "cartes.copie.json")) File(system, name).writeText("{\"vers")
+    }
+
+    private fun warnedWithoutScrolling(name: String) {
+        waitFor("Gardez toutes les cartes")
+        screen.onNode(contains("Gardez toutes les cartes")).assertIsDisplayed()
+        screen.onNode(contains("Les fiches des cartes ne se lisent plus sur ce SSD")).assertIsDisplayed()
+        assertNever("peut être formatée")
+        shot(name)
+    }
+
+    @Test
+    fun `fiches des cartes illisibles, l'avertissement est en tete`() {
+        recordCard(count = 2, onDrive = true)
+        spoilCards()
+        refresh()
+        analyse()
+        warnedWithoutScrolling("raccord-20-fiches-illisibles")
+    }
+
+    @Test
+    fun `fiches des cartes illisibles, rien de nouveau a copier`() {
+        recordCard(onDrive = true)
+        spoilCards()
+        refresh()
+        analyse()
+        waitFor("Rien de nouveau")
+        assertNever("Aucune carte branchée")
+        warnedWithoutScrolling("raccord-21-fiches-illisibles-rien")
+    }
+
+    @Test
+    fun `lecteur qui decroche sans cesse, la sauvegarde dit quoi essayer`() {
+        showBackup(
+            target, null, RunOutcome.INTERRUPTED,
+            "La carte ou le SSD se débranche à chaque lecture. Essayez un autre lecteur, un autre câble " +
+                "ou une autre prise, puis appuyez sur « Reprendre la sauvegarde ». Gardez la carte.",
+        )
+        waitFor("Ne pas formater la carte")
+        waitFor("se débranche à chaque lecture")
+        screen.onNodeWithText("Reprendre la sauvegarde").assertIsDisplayed()
+        shot("raccord-22-decroche")
     }
 
     @Test
