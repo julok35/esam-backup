@@ -85,7 +85,7 @@ internal class BackupJob(
                 prepared = null
                 if (!cancel.isCancelled && current.fingerprint.id != operation.fingerprint) {
                     return fail("Ce n'est pas la carte de départ, ou son contenu a changé. Remettez la bonne carte et appuyez sur " +
-                        "« Reprendre », ou analysez celle-ci de nouveau.")
+                        "« Reprendre la sauvegarde », ou analysez celle-ci de nouveau.")
                 }
                 session.message("Sauvegarde dans « ${operation.target.intervention} »")
                 val runner = BackupRunner(
@@ -113,7 +113,7 @@ internal class BackupJob(
                 return session.finish(RunOutcome.INTERRUPTED, KEEPS_DROPPING)
             }
             if (!waitForSupports(lost, card, ssd)) {
-                val text = if (cancel.isCancelled) stopText else "$lost Puis appuyez sur « Reprendre »."
+                val text = if (cancel.isCancelled) stopText else "$lost Puis appuyez sur « Reprendre la sauvegarde »."
                 return session.finish(if (cancel.isCancelled) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED, text)
             }
         }
@@ -224,8 +224,8 @@ internal class BackupJob(
     }
 
     private val stopText: String
-        get() = if (timedOut()) "Android a arrêté la sauvegarde : durée permise dépassée. Appuyez sur « Reprendre » plus tard."
-        else "Sauvegarde arrêtée. « Reprendre » copiera la suite, sans recommencer."
+        get() = if (timedOut()) "Android a arrêté la sauvegarde : durée permise dépassée. Appuyez sur « Reprendre la sauvegarde » plus tard."
+        else "Sauvegarde arrêtée. « Reprendre la sauvegarde » copiera la suite, sans recommencer."
 
     private fun fail(message: String) = session.finish(RunOutcome.FAILED, message)
 
@@ -235,7 +235,7 @@ internal class BackupJob(
         private const val POLL_MS = 3_000L
         private const val MAX_FRUITLESS = 5
         private const val KEEPS_DROPPING = "La carte ou le SSD se débranche à chaque lecture. Essayez un autre lecteur, un autre câble " +
-            "ou une autre prise, puis appuyez sur « Reprendre ». Gardez la carte."
+            "ou une autre prise, puis appuyez sur « Reprendre la sauvegarde ». Gardez la carte."
         private val MAX_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
         private val mutableLive = MutableStateFlow(CopyLive())
 

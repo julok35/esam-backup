@@ -9,8 +9,10 @@ import fr.julok.esamsauvegarde.core.metrics.Sample
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunState
+import fr.julok.esamsauvegarde.run.progressText
 import fr.julok.esamsauvegarde.run.recentSpeed
 import fr.julok.esamsauvegarde.run.remaining
+import fr.julok.esamsauvegarde.run.timeLeft
 import fr.julok.esamsauvegarde.run.withoutFormatPermission
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +38,14 @@ class RemainingTimeTest {
         val slowed = samples(Triple(Phase.COPY, 600, 200e6), Triple(Phase.COPY, 180, 20e6))
         assertEquals(20e6, recentSpeed(slowed, copy)!!, 1.0)
         assertEquals(300_000L, state(slowed).remaining)
+    }
+
+    @Test
+    fun `notification et en-tete de la file, meme duree que l'ecran`() {
+        val slowed = state(samples(Triple(Phase.COPY, 600, 200e6), Triple(Phase.COPY, 180, 20e6)))
+        // La moyenne depuis le départ donnerait 30 s : deux durées différentes s'affichaient côte à côte.
+        assertEquals(slowed.remaining, slowed.timeLeft)
+        assertTrue(progressText(slowed), progressText(slowed).startsWith("Reste 5 min"))
     }
 
     @Test

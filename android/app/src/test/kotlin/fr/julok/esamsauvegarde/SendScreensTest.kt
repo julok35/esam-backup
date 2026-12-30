@@ -281,7 +281,7 @@ class SendScreensTest : PluggedScreens() {
         screen.onNodeWithText("Se reconnecter à Drive").assertIsEnabled()
         screen.onAllNodesWithText("Reprendre l'envoi").assertCountEquals(0)
         shot("envoi-pause-5-accord")
-        queue { it.updateSettings { s -> s.copy(blockedBy = "Drive plein. Libérez de la place dans le Drive, puis reprenez l'envoi.") } }
+        queue { it.updateSettings { s -> s.copy(blockedBy = "Drive plein. Libérez de la place dans Drive, puis reprenez l'envoi.") } }
         waitFor("Drive plein")
         screen.onNodeWithText("Reprendre l'envoi").assertIsEnabled()
         shot("envoi-pause-6-plein")
