@@ -43,10 +43,11 @@ internal object CopyModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutable = MutableStateFlow(CopyUiState())
     private val scans = AtomicInteger()
+    private val refreshing = Any()
     val state: StateFlow<CopyUiState> = mutable.asStateFlow()
 
-    /** Relit ce qui est enregistré. Ne parcourt pas la carte. */
-    fun refresh(context: Context) {
+    /** Relit ce qui est enregistré. Ne parcourt pas la carte. Un appel à la fois : une lecture lente effacerait sinon un choix plus récent. */
+    fun refresh(context: Context) = synchronized(refreshing) {
         val app = context.applicationContext
         val memory = CopyMemory(app)
         val card = memory.card?.takeIf { app.contentResolver.canRead(it) }
