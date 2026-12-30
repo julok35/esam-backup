@@ -107,7 +107,7 @@ internal class QueueFeeder(
         // Android n'accepte un nouvel envoi que si l'appli est visible : celui posé au départ attend déjà.
         val waiting = hasWork && !queue.state.value.settings.paused
         if (waiting && !SendJobService.isPending(context) && !SendJobService.running.value && !scheduleSend(context, queue)) {
-            RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, et relancez l'envoi.")
+            RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, puis appuyez sur « Reprendre l'envoi ».")
         }
         return plan
     }

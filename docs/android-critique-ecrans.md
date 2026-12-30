@@ -303,7 +303,7 @@ dépôt. Le skill signale aussi que `DESIGN.md` cite un dossier `assets/licences
   réellement lancé (`critique`, puis `audit` pour appli native). `Method: design review only (detector not applicable, native platform)`.
 - **Preuves : 163 images refaites et regardées**, à côté des 129 de la première passe. Elles viennent des tests :
   **toujours rien de vu sur un téléphone.** `:app:testDebugUnitTest` complet : réussi. Sept images sont restées identiques
-  (moins de 0,4 % d'écart calculé) et n'ont pas été rejugées. Le tableau de `docs/android-design-avant-apres.md` a servi de liste, pas de preuve.
+  (moins de 0,4 % d'écart calculé) et n'ont pas été rejugées. Le tableau de `docs/android-design-avant-apres.md` (devenu `docs/android-design-corrections.md`) a servi de liste, pas de preuve.
 - **Rien n'a été corrigé dans l'appli.** Les paragraphes 1 à 8 ci-dessus décrivent l'ancienne version.
 
 | | Première passe | Seconde passe | Niveau |

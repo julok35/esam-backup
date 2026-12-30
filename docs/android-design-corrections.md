@@ -1,7 +1,7 @@
 # Passe de design Android : constats, corrections, preuves
 
 Images de test, sans carte, compte ni SSD réels. **Rien n'a été vu sur un téléphone.** « Avant » est le commit `64ab060`.
-Les constats P0-1 à P2-14 viennent de `docs/android-critique-ecrans.md` (branche `claude/nuit-critique-ecrans`) ;
+Les constats P0-1 à P2-14 viennent de `docs/android-critique-ecrans.md` (les deux passes de la critique indépendante) ;
 ceux en « D » ont été trouvés pendant cette passe.
 
 Preuve : un nom d'image, sous `captures-design/avant/` et `captures-design/apres/` s'il est en **gras**, sinon à
@@ -65,7 +65,8 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 
 Contrôle de hauteur : les 110 images de même nom qui ont changé, avant et après côte à côte, taille normale. Restent
 deux cas où une alerte en tête repousse les champs « Animal » et « Lieu » : `carte-file-fermee` et `raccord-20-fiches-illisibles`.
-Le choix sélectionné et le bouton y restent visibles.
+Le choix sélectionné et le bouton y restent visibles. Laissé tel quel : il manque environ 118 et 186 points, et descendre
+« Comparez avec l'appareil » n'en rendrait que 52. Il faudrait raccourcir l'alerte ou cacher ce qui va être copié.
 
 ## Seconde critique indépendante (32/40, audit 17/20)
 
