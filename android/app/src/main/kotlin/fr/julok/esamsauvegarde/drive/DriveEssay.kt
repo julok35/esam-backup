@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import fr.julok.esamsauvegarde.backup.noticeGone
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.volumeId
 import fr.julok.esamsauvegarde.core.copy.TEMPORARY_SUFFIX
@@ -68,15 +69,7 @@ object DriveEssay {
     internal fun chooseFolder(context: Context, show: (PendingIntent) -> Unit) =
         act("Ouverture de Google...") {
             if (UploadJobService.isBusy(context)) return@act busyUpload()
-            // Un nouvel accord peut être donné sans que l'appli l'apprenne (réseau coupé juste après). La
-            // date et les preuves de l'ancien ne valent donc plus rien dès maintenant.
-            DriveSettingsStore.get(context).update {
-                it.copy(
-                    consentAtMs = null,
-                    lastsSevenDays = Check(),
-                    renewedScreenOffRunId = it.renewedScreenOffRunId?.takeIf { id -> id.startsWith(RENEWAL_FAILED) },
-                )
-            }
+            forgetConsent(context)
             val result = GoogleAuth(context).requestFolder()
             val screens = result.pendingIntent
             if (result.hasResolution() && screens != null) {
@@ -86,6 +79,18 @@ object DriveEssay {
                 acceptFolder(context, result)
             }
         }
+
+    /**
+     * Avant d'ouvrir les écrans de Google : un nouvel accord peut être donné sans que l'appli l'apprenne (réseau
+     * coupé juste après). La date et les preuves de l'ancien ne valent donc plus rien dès maintenant.
+     */
+    internal fun forgetConsent(context: Context) = DriveSettingsStore.get(context).update {
+        it.copy(
+            consentAtMs = null,
+            lastsSevenDays = Check(),
+            renewedScreenOffRunId = it.renewedScreenOffRunId?.takeIf { id -> id.startsWith(RENEWAL_FAILED) },
+        )
+    }
 
     internal fun onFolderAnswer(context: Context, data: Intent?) = act("Contrôle du dossier choisi...") {
         if (data == null) return@act problem("Connexion annulée.")
@@ -107,7 +112,10 @@ object DriveEssay {
         if (ids.size > 1) return problem("Plusieurs éléments choisis. Recommencez et choisissez un seul dossier.")
         val item = client.getItem(ids.single())
         if (!item.isFolder) return problem("« ${item.name} » n'est pas un dossier. Recommencez.")
-        if (item.trashed) return problem("Ce dossier est dans la corbeille. Choisissez-en un autre.")
+        if (item.trashed) {
+            noticeGone(context, item.id, isFolder = true, drive = client)
+            return problem("Ce dossier est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Choisissez-en un autre.")
+        }
         if (item.canAddChildren == false) {
             return problem("Votre compte n'a pas le droit d'ajouter des fichiers dans « ${item.name} ».")
         }
@@ -121,7 +129,8 @@ object DriveEssay {
                 foldersAccepted = if (sameFolder) base.foldersAccepted else Check(),
                 inSharedDrive = if (sameFolder) base.inSharedDrive else Check(),
                 lastsSevenDays = Check(),
-            )
+                // Le dossier de l'année passée reste à portée de main.
+            ).let { next -> base.folder?.takeIf { !sameFolder }?.let(next::withRecent) ?: next }
         }
         return ActionMessage("Connecté. Dossier choisi : « ${item.name} ».", isError = false)
     }

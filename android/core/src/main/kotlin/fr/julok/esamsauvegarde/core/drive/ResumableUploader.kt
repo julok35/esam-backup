@@ -253,7 +253,7 @@ internal class ResumableUploader(private val context: UploadContext) {
             null
         }
         finished?.let { return finish(it) }
-        if (context.client.folderState(state.parentId).isLost) {
+        if (context.client.folderState(state.parentId).losesCopies) {
             // Rouvrir ici enverrait tout dans la corbeille : l'arrivée doit être choisie de nouveau.
             context.abandon(state, state.redirected())
             throw DriveUpload.gone()

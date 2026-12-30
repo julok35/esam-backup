@@ -90,6 +90,15 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 | T-9 Dossier vide, bouton « Cochez... » | « Revenir en arrière », le geste que dit le message | `dur-dossier-vide` |
 | T-10 « Historique » près du bord, police doublée | Rien changé : à juger sur le téléphone, comme conseillé | - |
 
+## Écrans du lot 5, mêmes règles
+
+| Écran | Aligné | Preuve |
+|---|---|---|
+| Ranger dans Drive | Lignes de dossier et de fichier communes, états vides, raison écrite quand « Renommer » est éteint | `rangement-1` à `rangement-4` |
+| Corbeille | « Ne pas formater la carte d'origine » en tête, même si Google refuse ensuite | `rangement-12-corbeille-refusee` et son test |
+| Drive pas connecté | « Ouvrir l'onglet Envoi » en bouton plein | lecture du code, sans image |
+| Comparer les vitesses | État vide commun | `historique-3-comparaison` ; état vide sans image |
+
 ## Troisième critique indépendante (34/40, audit 17/20)
 
 | Constat | Correction | Preuve |
@@ -302,3 +311,18 @@ choix.
 | R13 jamais un primitif | Notification et étiquettes de la courbe | Hors du thème Compose : Android et le dessin veulent une valeur directe |
 | R14 dégradés | Sans objet | Aucun dégradé |
 | R15 un même objet se transforme | Le bilan ne se transforme pas : il est remplacé | Deux verdicts ne doivent jamais se mélanger |
+
+### Écrans du lot 5
+
+Alignés sur les mêmes règles, le 30 décembre 2026. Images : `DeskScreensTest` et `HistoryScreensTest`, avec `ESAM_CAPTURES`.
+
+| Constat (règle) | Correction | Preuve |
+|---|---|---|
+| Ranger dans Drive : une boîte par fichier et par dossier (R2) | Filets entre les lignes, fichier coché sur fond seul | `rangement-2-dossier`, `rangement-3-fichier-coche` |
+| Tailles de fichier et cases sur des verticales différentes (R5, R9) | Tailles au bord droit, icône ou case à 8 dp du nom, même en police doublée | `rangement-2-dossier-police-200` |
+| Comparaison : un panneau par rubrique (R1) | Titre, espace et filets ; précisions sur une ligne | `historique-3-comparaison` |
+| Fenêtre « Mettre à la corbeille ? » de trois phrases (R6) | Deux phrases, avec les 30 jours, le retour impossible par l'appli et « Ne pas formater » (R7) | `rangement-5-corbeille` |
+| Appareil écrit deux fois dans le détail de l'historique (R6) | Une fois, sous le nom de l'intervention | Lecture du code |
+| Aucun sens entre un dossier et le suivant (R15) | Glissement selon la profondeur | Mouvement jamais vu sur un téléphone |
+
+Gardé malgré R6 : « Ajouter un dossier existant » en quatre mots, car « existant » le distingue de « Nouveau dossier ».

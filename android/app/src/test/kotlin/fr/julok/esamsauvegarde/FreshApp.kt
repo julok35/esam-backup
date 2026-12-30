@@ -9,6 +9,7 @@ import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.UnplugWatcher
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.queue.SendReadiness
+import fr.julok.esamsauvegarde.desk.DeskModel
 import fr.julok.esamsauvegarde.drive.DriveEssay
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.GoogleAuth
@@ -65,6 +66,8 @@ class FreshApp : ExternalResource() {
         SendModel.askDrive = { DriveClient(GoogleAuth(it)) { DriveClient.newHttpClient() } }
         restart(CopyModel::class.java, "mutable")
         restart(SendModel::class.java, "mutable")
+        restart(DeskModel::class.java, "mutable")
+        DeskModel.connect = REAL_DRIVE
         field(SendModel::class.java, "openedQueue").flow().value = null
         restart(RunHub::class.java, "mutable")
         (field(RunHub::class.java, "busy").get(null) as MutableSet<*>).clear()
@@ -131,11 +134,13 @@ class FreshApp : ExternalResource() {
 
     private companion object {
         const val LIMIT_MS = 20_000L
+        val REAL_DRIVE = DeskModel.connect
         const val APP = "fr.julok.esamsauvegarde."
 
         /** Travaux permanents de chacun. Celui de FilesModel tient l'état de l'onglet à jour. */
         val SCOPES = mapOf(
             FilesModel::class.java to 1, BackupModel::class.java to 0, CopyModel::class.java to 0, SendModel::class.java to 0,
+            DeskModel::class.java to 0,
             DriveEssay::class.java to 0, SendJobService::class.java to 0, UploadJobService::class.java to 0,
         )
         val TURNS = listOf(

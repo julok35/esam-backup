@@ -3,14 +3,15 @@
 > **Appli Android native en cours** (`android/`, voir `android/README.md`) : `CAHIER-DES-CHARGES.md`
 > remplace ce fichier là où ils se contredisent, notamment sur l'envoi vers Drive et l'arrière-plan.
 > L'appli web décrite ci-dessous reste en place, sans évolution, jusqu'à la validation du lot 3 natif.
-> Version `0.8.0-bilan` : lots 1 à 4 écrits, **rien de validé sur le téléphone** pour cette version. Point d'entrée des
-> essais : `docs/android-essais-telephone.md` ; usage : `docs/android-fiche-usage.md` ; détail par exigence et
-> risques : `docs/android-etat-du-cahier-des-charges.md` ; notes de version : `android/CHANGELOG.md`.
-> Lot 5 (rangement Drive) : renommage, déplacement, corbeille et comparaison des transferts sont écrits et testés
-> dans `android/core`, pas reliés aux écrans (l'alerte batterie et le rappel du dossier de l'année le sont). Avant de relier la corbeille :
-> toute mise à la corbeille doit retirer la copie du bilan de la carte (`WithdrawnCopies.kt`, et les empreintes
-> `onDrive` des fiches `CardRecord`).
-> Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
+> Version `0.9.2-lot5` : lots 1 à 5 écrits, **rien de validé sur le téléphone** pour cette version. Point d'entrée des
+> essais : `docs/android-essais-telephone.md`, puis `docs/android-lot-5-essais.md` ; usage : `docs/android-fiche-usage.md` ;
+> détail par exigence et risques : `docs/android-etat-du-cahier-des-charges.md` ; notes de version : `android/CHANGELOG.md`.
+> Lot 5 relié aux écrans : rangement dans Drive (`app/desk`), courbe et comparaison dans l'historique. Règle à garder : une
+> mise à la corbeille retire la copie du bilan de la carte **avant** la demande à Google (`app/backup/Withdrawn.kt`,
+> `core/backup/WithdrawnCopies.kt`, empreintes `onDrive` des fiches `CardRecord`). Elle est refusée sans le SSD de la carte, ou si la
+> file d'envoi ne s'ouvre pas. Jamais de suppression définitive dans Drive.
+> Un dossier ou un fichier d'arrivée que Google dit à la corbeille ou introuvable (404 seulement, jamais une panne) ne compte plus non
+> plus : tout passe par `noticeGone`. « Vider la file » garde où ses fichiers sont arrivés (table `past`).
 
 ## Contexte
 

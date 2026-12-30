@@ -6,6 +6,7 @@ import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
+import fr.julok.esamsauvegarde.core.drive.DriveOrganizer
 import fr.julok.esamsauvegarde.core.drive.FakeDrive
 import fr.julok.esamsauvegarde.core.drive.FakeDrive.Companion.error
 import fr.julok.esamsauvegarde.core.drive.FakeTokens
@@ -47,6 +48,7 @@ class QueueRunnerTest {
     private var queue = UploadQueue(persistence)
     private val sources = ConcurrentHashMap<String, MemorySource>()
     @Volatile private var ssdPresent = true
+    @Volatile private var unwritable = false
     private val target = TargetFolder(ROOT, "2026")
 
     /** Fichiers dans l'ordre où leur envoi a commencé. */
@@ -66,6 +68,12 @@ class QueueRunnerTest {
         }
 
         override fun isReachable(item: QueueItem) = ssdPresent
+
+        /** L'appli corrige d'abord ses bilans : voir `BackupMemory.goneSeen`. */
+        override fun onGone(driveId: String) {
+            if (unwritable) throw java.io.IOException("disque plein")
+            queue.lose(queue.state.value.lossUnder(driveId), driveId)
+        }
     }
     private val config = QueueConfig(
         maxAttempts = 3, retryBaseMs = 1, retryMaxMs = 5, maxOfflineMs = 300, bigFileBytes = 50_000, pollMs = 5,
@@ -215,6 +223,175 @@ class QueueRunnerTest {
         assertEquals(2, drive.folders.values.count { it.name == "Dolly" })
         val sent = drive.files.values.last()
         assertFalse(drive.folders.getValue(sent.parent).trashed)
+        assertEquals("A n'est plus compté", listOf("B.MP4"), queue.state.value.items.map { it.name })
+    }
+
+    @Test
+    fun `dossier de l'annee a la corbeille, tout ce qui y etait arrive ne compte plus, a tous les niveaux`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2025", "drive-1")
+        queue.add(SendPlan("Max", listOf(file("Z.MP4", 700, "Max"))), TargetFolder(ELSEWHERE, "2025"), 1)
+        add(file("A.MP4", 5_000, "Dolly", "Drone"), file("B.MP4", 5_000))
+        runner().run()
+        drive.folders.getValue(ROOT).trashed = true
+        add(file("C.MP4", 5_000, "Dolly"))
+        val outcome = runner().run()
+        assertTrue(outcome.message, outcome.message.contains("ne compte plus comme copie. Ne formatez pas sa carte"))
+        assertEquals("l'autre dossier garde les siens", listOf("Z.MP4" to ItemStatus.SENT, "C.MP4" to ItemStatus.PENDING), queue.state.value.items.map { it.name to it.status })
+
+        // Sorti de la corbeille, puis renvoyé : reconnu à sa place, compté de nouveau sans transfert.
+        drive.folders.getValue(ROOT).trashed = false
+        val files = drive.files.size
+        queue.updateSettings { it.copy(blockedBy = null) }
+        add(file("A.MP4", 5_000, "Dolly", "Drone"))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals("seul C est transféré", files + 1, drive.files.size)
+        assertEquals(ItemStatus.ALREADY_THERE, statuses().last())
+    }
+
+    @Test
+    fun `dossier ferme, ce qui y est arrive garde son compte, introuvable il ne compte plus`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        add(file("B.MP4", 5_000, "Dolly"))
+        drive.folders.getValue(ROOT).open = false
+        queue.update(queue.state.value.folders.single { it.parentId != null }.copy(driveId = null))
+        assertEquals(QueueStatus.BLOCKED, runner().run().status)
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.PENDING), statuses())
+        drive.lost += ROOT
+        queue.updateSettings { it.copy(blockedBy = null) }
+        assertEquals(QueueStatus.BLOCKED, runner().run().status)
+        assertEquals(listOf(ItemStatus.PENDING), statuses())
+    }
+
+    @Test
+    fun `acces perdu puis rendu, compte de nouveau apres un envoi verifie, sans double`() {
+        for (cleared in listOf(false, true)) {
+            add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Dolly"))
+            runner().run()
+            if (cleared) queue.clear()
+            drive.lost += ROOT
+            add(file("C$cleared.MP4", 700, "Dolly"))
+            assertEquals(QueueStatus.BLOCKED, runner().run().status)
+            assertEquals(listOf(ItemStatus.PENDING), statuses())
+            assertTrue("rien ne reste retenu", queue.state.value.past.isEmpty())
+            drive.lost -= ROOT
+            val files = drive.files.size
+            queue.updateSettings { it.copy(blockedBy = null) }
+            add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Dolly"))
+            assertEquals(QueueStatus.FINISHED, runner().run().status)
+            assertEquals("seul C est transféré", files + 1, drive.files.size)
+            assertEquals(listOf(ItemStatus.SENT, ItemStatus.ALREADY_THERE, ItemStatus.ALREADY_THERE), statuses())
+        }
+    }
+
+    @Test
+    fun `intervention supprimee, seuls ses fichiers ne comptent plus`() {
+        add(file("A.MP4", 5_000, "Dolly", "Drone"), file("B.MP4", 6_000, "Max"))
+        runner().run()
+        drive.lost += drive.folders.values.single { it.name == "Dolly" }.id
+        add(file("C.MP4", 700, "Dolly", "Drone"))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(listOf("B.MP4", "C.MP4"), queue.state.value.items.map { it.name })
+    }
+
+    @Test
+    fun `panne, jeton ou droit refuse, rien n'est decompte`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        queue.clear()
+        add(file("B.MP4", 5_000, "Dolly"))
+        runner().run()
+        val before = queue.state.value.lossUnder(ROOT).hashes
+        assertEquals(2, before.size)
+        for ((code, reason) in listOf(401 to "authError", 403 to "insufficientFilePermissions", 403 to "rateLimitExceeded", 408 to "x", 429 to "x", 500 to "x", 503 to "backendError")) {
+            drive.getFailure = { error(code, reason) }
+            add(file("C$code$reason.MP4", 700, "Dolly"))
+            runner().run()
+            assertEquals("$code $reason", before, queue.state.value.lossUnder(ROOT).hashes)
+            queue.updateSettings { it.copy(blockedBy = null) }
+        }
+    }
+
+    @Test
+    fun `file videe, ce qui etait arrive est retenu puis decompte avec son dossier, a tous les niveaux`() {
+        add(file("A.MP4", 5_000, "Dolly", "Drone"), file("B.MP4", 6_000, "Max"))
+        runner().run()
+        val hashes = queue.state.value.items.map { it.upload.sha256!! }
+        val dolly = drive.folders.values.single { it.name == "Dolly" }.id
+        val fileId = queue.state.value.items.last().upload.fileId!!
+        queue.clear()
+        assertTrue(queue.state.value.items.isEmpty())
+        queue = UploadQueue(persistence)
+        val state = queue.state.value
+        assertEquals("relu après une coupure", hashes.toSet(), state.lossUnder(ROOT).hashes)
+        assertEquals(setOf(hashes[0]), state.lossUnder(dolly).hashes)
+        assertEquals("le fichier lui-même", setOf(hashes[1]), state.lossUnder(fileId).hashes)
+        assertEquals(2, state.arrivedIn(ROOT))
+        assertTrue(state.lossUnder(ELSEWHERE).isEmpty)
+
+        drive.folders.getValue(ROOT).trashed = true
+        add(file("C.MP4", 700, "Dolly"))
+        val outcome = runner().run()
+        assertTrue(outcome.message, "2 fichiers y sont déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte." in outcome.message)
+        assertTrue(queue.state.value.past.isEmpty())
+    }
+
+    @Test
+    fun `retire, arrive, puis dossier perdu, l'annulation ne le compte pas comme envoye`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        val item = queue.remove(setOf(queue.state.value.items.single().id)).single()
+        queue.update(queue.state.value.folders.last().copy(driveId = "dolly"))
+        queue.modify(item.id) { it.copy(status = ItemStatus.SENT, upload = it.upload.copy(fileId = "a", sha256 = "ab")) }
+        support.onGone(ROOT)
+        assertTrue(queue.restore(item))
+        assertEquals(listOf(ItemStatus.PENDING), statuses())
+        assertEquals(null, queue.state.value.items.single().upload.fileId)
+    }
+
+    @Test
+    fun `dossier perdu ou file videe, l'exemplaire abime et l'arrivee passee sont retenus tous les deux`() {
+        fun arrive(id: String) {
+            add(file("$id.MP4", 5_000, id))
+            queue.update(queue.state.value.folders.last().copy(driveId = "dossier $id"))
+            queue.modify(queue.state.value.items.last().id) {
+                it.copy(status = ItemStatus.SENT, upload = it.upload.copy(fileId = id, sha256 = id, damaged = listOf(DamagedCopy("faux $id", "$id.MP4"))))
+            }
+        }
+        fun wrong() = queue.state.value.loose.filter { it.isWrong }.mapTo(HashSet()) { it.upload.fileId }
+        arrive("Dolly")
+        arrive("Rex")
+        support.onGone("dossier Dolly")
+        assertEquals(setOf<String?>("faux Dolly"), wrong())
+        queue.clear()
+        assertEquals(setOf<String?>("faux Dolly", "faux Rex"), wrong())
+        assertEquals(setOf("Rex"), queue.state.value.past.mapTo(HashSet()) { it.sha256 })
+        assertEquals("relu apres fermeture", queue.state.value, UploadQueue(persistence).state.value)
+    }
+
+    @Test
+    fun `ligne arrivee retiree seule, retenue aussi, et file impossible a vider laissee entiere`() {
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Dolly"))
+        runner().run()
+        val (first, second) = queue.state.value.items
+        queue.remove(setOf(first.id))
+        assertEquals(setOf(first.upload.sha256, second.upload.sha256), queue.state.value.lossUnder(ROOT).hashes)
+        persistence.broken = true
+        assertTrue(runCatching { queue.clear() }.isFailure)
+        persistence.broken = false
+        assertEquals("rien d'oublié à moitié", listOf(second.id), queue.state.value.items.map { it.id })
+        assertEquals(queue.state.value, UploadQueue(persistence).state.value)
+    }
+
+    @Test
+    fun `corbeille impossible a noter, l'envoi s'arrete sans rien promettre`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        drive.folders.getValue(ROOT).trashed = true
+        add(file("B.MP4", 5_000, "Dolly"))
+        unwritable = true
+        val outcome = runner().run()
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, outcome.message.contains("Libérez de la place"))
     }
 
     @Test
@@ -257,6 +434,7 @@ class QueueRunnerTest {
 
         val before = queue.state.value
         val left = before.items.filter { !it.status.isArrived }
+        assertEquals("A est à la corbeille avec son dossier : plus compté", listOf("B.MP4", "C.JPG"), before.items.map { it.name })
         val root = before.folders.single { it.parentId == null }
         assertEquals(left, before.leftUnder(root.id))
         assertEquals("même dossier, rétabli : rien ne change", emptySet<Long>(), queue.retarget(root.id, target))
@@ -267,14 +445,13 @@ class QueueRunnerTest {
             assertEquals(0L, it.confirmedBytes)
             assertEquals(null, it.upload.sessionUri)
         }
-        assertEquals("l'arrivé ne bouge pas", before.items.first(), queue.state.value.items.first())
         val opens = sourceOf("B.MP4").opens
         queue = UploadQueue(persistence)
         assertEquals(QueueStatus.FINISHED, runner().run().status)
         assertEquals("lu pour l'envoi, sans nouvelle empreinte", opens + 1, sourceOf("B.MP4").opens)
         // Commencé dans l'ancien dossier, B n'y est pas fini : il irait à la corbeille.
         assertEquals(setOf("Dolly/Drone/A.MP4", "ailleurs/Dolly/Drone/B.MP4", "ailleurs/Dolly/C.JPG"), remote())
-        assertEquals("deja", drive.folders.getValue(drive.files.getValue(queue.state.value.items[1].upload.fileId!!).parent).parent)
+        assertEquals("deja", drive.folders.getValue(drive.files.getValue(queue.state.value.items[0].upload.fileId!!).parent).parent)
         assertEquals(1, drive.folders.values.count { it.parent == ELSEWHERE })
         assertTrue(statuses().all { it == ItemStatus.SENT })
         assertEquals(listOf(batch!!.id), queue.state.value.items.map { it.batchId }.distinct())
@@ -339,12 +516,21 @@ class QueueRunnerTest {
         add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000))
         runner().run()
         add(file("C.MP4", 7_000))
-        drive.folders.getValue(ROOT).trashed = true
-        val trashed = runner().run().message
-        assertTrue(trashed, "2 fichiers y sont déjà arrivés : sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours." in trashed)
         drive.lost += ROOT
         val missing = runner().run().message
-        assertTrue(missing, "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive." in missing)
+        assertTrue(missing, "supprimé, ou votre accès retiré" in missing && "\n2 fichiers y étaient déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte.\n" in missing)
+        // Rendu, puis jeté : les mêmes fichiers comptent de nouveau après un envoi vérifié.
+        drive.lost -= ROOT
+        queue.clear()
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000))
+        runner().run()
+        drive.folders.getValue(ROOT).trashed = true
+        add(file("C.MP4", 7_000))
+        val trashed = runner().run().message
+        assertTrue(trashed, "2 fichiers y sont déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte.\nSortez-le de la corbeille avant 30 jours, puis reprenez l'envoi." in trashed)
+        // Reprise sans rien changer : ils ne sont plus comptés, mais la consigne reste.
+        val again = runner().run().message
+        assertTrue(again, "Les fichiers qui y sont déjà arrivés ne comptent plus comme copie. Ne formatez pas leur carte." in again)
         listOf(trashed, missing).forEach { assertTrue(it, QueueSettings(blockedBy = it).needsAnotherFolder) }
     }
 
@@ -369,6 +555,17 @@ class QueueRunnerTest {
         queue.retarget(queue.state.value.folders.first { it.driveId == ROOT }.id, TargetFolder(ELSEWHERE, "2026"))
         assertEquals(listOf("2026 / Dolly", "2025 / Max"), queue.state.value.items.map { it.location })
         assertEquals(listOf(ELSEWHERE, "2025"), queue.state.value.items.map { queue.state.value.pathOf(it.folderId).first().driveId })
+    }
+
+    /** Un favori peut être l'intervention elle-même, ailleurs que dans le dossier de l'année. */
+    @Test
+    fun `nouvelle arrivee dans l'intervention elle-meme, elle n'est pas recreee dedans`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "Dolly", "drive-1")
+        add(file("A.MP4", 5_000, "Dolly", "Drone"), file("B.MP4", 6_000, "Dolly"))
+        queue.retarget(queue.state.value.folders.first().id, TargetFolder(ELSEWHERE, "Dolly"), withoutTop = true)
+        assertEquals(listOf("Dolly / Drone", "Dolly"), queue.state.value.items.map { it.location })
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(setOf("ailleurs/Drone/A.MP4", "ailleurs/B.MP4"), remote())
     }
 
     @Test
@@ -718,6 +915,43 @@ class QueueRunnerTest {
         assertEquals(listOf(ItemStatus.SENT), statuses())
         assertFalse(drive.folders.getValue(drive.files.getValue(queue.state.value.items.single().upload.fileId!!).parent).trashed)
     }
+
+    /**
+     * Un envoi commencé trouve son dossier perdu : ce qui y était déjà arrivé ne compte plus non plus. [received] : octets
+     * que Drive a reçus à ce moment. Tout reçu, c'est la vérification qui le voit ; sinon, la reprise.
+     */
+    private fun startedThenFolderGone(lost: Boolean, received: Int) {
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        val dolly = drive.folders.values.single { it.name == "Dolly" }
+        val first = queue.state.value.items.single().upload
+        add(hashed("B.MP4", 200_000, "Dolly"))
+        val running = runner()
+        drive.onData += { session, body ->
+            session.received.write(body, 0, minOf(received, body.size))
+            if (received >= body.size) drive.finish(session) else running.stop()
+            if (lost) drive.lost += dolly.id else dolly.trashed = true
+            drive.status(session)
+        }
+        running.run()
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertTrue("A.MP4 compte encore", queue.state.value.items.none { it.upload.fileId == first.fileId })
+        val b = queue.state.value.items.single()
+        assertEquals(b.problem, ItemStatus.SENT, b.status)
+        assertFalse(drive.files.getValue(b.upload.fileId!!).parent == dolly.id)
+    }
+
+    @Test
+    fun `corbeille vue en reprenant un envoi, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = false, 50_000)
+
+    @Test
+    fun `dossier introuvable en reprenant un envoi, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = true, 50_000)
+
+    @Test
+    fun `corbeille vue a la verification, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = false, 200_000)
+
+    @Test
+    fun `dossier introuvable a la verification, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = true, 200_000)
 
     @Test
     fun `meme dossier de Drive designe directement et par son parent, un seul exemplaire`() {
@@ -1163,6 +1397,125 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `fichier marque abime puis deplace avec l'appli, il ne compte toujours pas comme copie`() {
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Rex"))
+        runner().run()
+        val marked = drive.files.values.single { it.name == "A.MP4" }.also { it.name = "A (abîmé, ne pas utiliser).MP4" }
+        val rex = drive.files.values.single { it.name == "B.MP4" }.parent
+        assertEquals(1, organizer().move(listOf(marked.id), DriveClient(tokens, drive.url) { http }.getItem(rex)).done)
+        for (folder in listOf("Dolly", "Rex")) {
+            add(file("A.MP4", 5_000, folder))
+            runner().run()
+            assertEquals(folder, ItemStatus.SENT, statuses().last())
+        }
+        assertEquals(setOf("Dolly/A.MP4", "Rex/A.MP4", "Rex/B.MP4", "Rex/A (abîmé, ne pas utiliser).MP4"), remote())
+    }
+
+    private fun organizer() = DriveOrganizer(DriveClient(tokens, drive.url) { http }, tokens, drive.url) { http }
+
+    @Test
+    fun `fichier renomme et deplace avec l'appli, renvoye vers son premier dossier, pas de doublon`() {
+        for (forgotten in listOf(false, true)) {
+            queue.clear()
+            drive.files.clear()
+            add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Rex"))
+            runner().run()
+            val sent = drive.files.values.single { it.name == "A.MP4" }
+            val first = sent.parent
+            organizer().rename(sent.id, "Treuil")
+            val client = DriveClient(tokens, drive.url) { http }
+            for (folder in listOf(drive.files.values.single { it.name == "B.MP4" }.parent, ROOT)) {
+                assertEquals(1, organizer().move(listOf(sent.id), client.getItem(folder)).done)
+            }
+            assertEquals("le premier dossier reste noté après deux déplacements", first, sent.origin)
+            // Appli réinstallée ou file vidée : la note laissée sur le fichier suffit.
+            if (forgotten) queue.clear()
+            add(file("A.MP4", 5_000, "Dolly"))
+            runner().run()
+            assertEquals(ItemStatus.ALREADY_THERE, statuses().last())
+            assertEquals(setOf("Treuil.MP4", "Rex/B.MP4"), remote())
+        }
+    }
+
+    @Test
+    fun `fichier deplace avec Google Drive, la file s'en souvient`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        drive.files.values.single().parent = ROOT
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.ALREADY_THERE), statuses())
+        assertEquals(1, drive.files.size)
+    }
+
+    @Test
+    fun `fichier a la corbeille encore montre par la liste, il n'est pas dit deja la`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        val old = drive.files.values.single()
+        val normal = drive.describe
+        // La liste retarde : elle le dit encore présent. Interrogé sur lui seul, Drive dit la vérité.
+        drive.describe = { file -> normal(file).also { if (file === old) old.trashed = true } }
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals("le premier, vu à la corbeille, ne compte plus", listOf(ItemStatus.SENT), statuses())
+        assertEquals(2, drive.files.size)
+        // Et déplacé puis mis à la corbeille : il faut aussi le renvoyer.
+        drive.describe = normal
+        val second = drive.files.values.last()
+        organizer().move(listOf(second.id), DriveClient(tokens, drive.url) { http }.getItem(ROOT))
+        organizer().trash(listOf(second.id)) {}
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals(ItemStatus.SENT, statuses().last())
+    }
+
+    @Test
+    fun `m01 vrai moteur, deja la apres Vider la file, fichier vu a la corbeille`() {
+        add(hashed("A.MP4", 5_000, "Dolly")); runner().run()
+        val f = queue.state.value.items.single().upload
+        queue.clear()
+        add(hashed("A.MP4", 5_000, "Dolly")); runner().run()
+        val l = queue.state.value.items.single()
+        assertEquals(ItemStatus.ALREADY_THERE, l.status)
+        assertEquals("ce que perd la carte si le fichier part à la corbeille", setOf(f.sha256), queue.state.value.lossUnder(f.fileId!!).hashes)
+    }
+
+    @Test
+    fun `m02 dossier vu perdu a la reprise d'un envoi, le signal part tout de suite`() {
+        add(hashed("A.MP4", 5_000, "Dolly")); runner().run()
+        add(hashed("B.MP4", 200_000, "Dolly"))
+        val seen = { journal.lines.any { "folder_gone" in it } }
+        drive.onData += { session, body ->
+            session.received.write(body, 0, 60_000)
+            drive.folders.getValue(session.parent).trashed = true
+            error(503, "backendError")
+        }
+        repeat(400) { drive.onQuestion += { _ -> if (seen()) null else error(503, "backendError") } }
+        var report = ""
+        repeat(2) { n -> drive.onData += { session, body ->
+            if (seen()) report += "M02 envoi n${n + 2} dans dossier jeté=${drive.folders.getValue(session.parent).trashed}, ${body.size} octets, A compte encore=${queue.state.value.items.any { it.name == "A.MP4" && it.status.isArrived }}; "
+            null
+        } }
+        runner().run()
+        assertTrue("l'essai doit passer par folder_gone", seen())
+        assertFalse(report, "A compte encore=true" in report)
+    }
+
+    @Test
+    fun `m03 vrai moteur, dossier jete et vu par un autre ecran juste avant la conclusion`() {
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        val normal = drive.describe
+        val once = AtomicBoolean()
+        drive.describe = { file -> normal(file).also {
+            // Drive vient de répondre « bon ». Le dossier part à la corbeille, et un écran de l'appli le constate avant que l'envoi n'écrive sa ligne.
+            if (once.compareAndSet(false, true)) { drive.folders.getValue(ROOT).trashed = true; support.onGone(ROOT) }
+        } }
+        runner().run()
+        assertTrue("compté SENT dans un dossier déjà vu à la corbeille", statuses().none { it.isArrived })
+    }
+
+    @Test
     fun `m01 deja la apres Vider la file, la ligne retient quel fichier de Drive a ete reconnu`() {
         add(hashed("A.MP4", 5_000, "Dolly"))
         runner().run()
@@ -1311,7 +1664,7 @@ class QueueRunnerTest {
     @Test
     fun `dossier relu pendant un envoi, le contenu et le nom en route restent reserves`() {
         val leaving = mutableSetOf<Long>()
-        val destination = Destination(queue, DriveClient(tokens, drive.url, UploadControl()) { http }, leaving::contains)
+        val destination = Destination(queue, DriveClient(tokens, drive.url, UploadControl()) { http }, leaving::contains, support)
         add(file("A.MP4", 10))
         val first = queue.state.value.items.single()
         val other = first.copy(id = 99)
@@ -1334,7 +1687,7 @@ class QueueRunnerTest {
     fun `exemplaire a controler apres un autre, il a son propre delai`() {
         var time = 0L
         val client = DriveClient(tokens, drive.url, UploadControl()) { http }
-        val check = LooseCheck(queue, client, Destination(queue, client) { false }, journal, waitMs = 100, pollMs = 1) { time }
+        val check = LooseCheck(queue, client, Destination(queue, client, { false }, support), journal, waitMs = 100, pollMs = 1) { time }
         fun unknown(name: String) = UploadState(
             runId = "", sourceUri = "", name = name, mimeType = "video/mp4", parentId = ROOT, startedAtMs = 1, size = 10,
             sha256 = "0".repeat(64), sessionUri = "${drive.url}session?upload_id=inconnu",
@@ -1372,7 +1725,7 @@ class QueueRunnerTest {
             var answeredAt = 0L
             val slow = http.newBuilder().addInterceptor { chain -> chain.proceed(chain.request()).also { time = maxOf(time, answeredAt) } }.build()
             val client = DriveClient(tokens, drive.url, UploadControl()) { slow }
-            val check = LooseCheck(queue, client, Destination(queue, client) { false }, journal, waitMs = 100, pollMs = 1) { time }
+            val check = LooseCheck(queue, client, Destination(queue, client, { false }, support), journal, waitMs = 100, pollMs = 1) { time }
             assertFalse(check.isOver())
             time = 90
             answeredAt = 110
@@ -1518,7 +1871,7 @@ class QueueRunnerTest {
 
     @Test
     fun `recu sans verification et absent de la liste, le meme contenu attend au lieu de partir en double`() {
-        val destination = Destination(queue, DriveClient(tokens, drive.url, UploadControl()) { http }) { false }
+        val destination = Destination(queue, DriveClient(tokens, drive.url, UploadControl()) { http }, { false }, support)
         add(file("A.MP4", 10))
         val received = queue.modify(queue.state.value.items.single().id) {
             it.copy(upload = it.upload.copy(fileId = "fichier-pas-liste", sha256 = "a".repeat(64), parentId = ROOT))

@@ -84,7 +84,7 @@ class DriveUpload(
     http: () -> OkHttpClient,
 ) {
     private val context = UploadContext(
-        source, store, tokens, DriveClient(tokens, baseUrl, control, http), http, baseUrl, control, progress,
+        source, store, tokens, DriveClient(tokens, baseUrl, control, minOf(config.checksumPollMs, DriveClient.CONFIRM_MS), http), http, baseUrl, control, progress,
         journal, say, config, onRefusal, onAbandoned,
     )
 
@@ -139,7 +139,7 @@ class DriveUpload(
             context.control.throwIfCancelled()
             try {
                 if (state.sessionUri != null) {
-                    if (context.client.folderState(state.parentId).isLost) {
+                    if (context.client.folderState(state.parentId).losesCopies) {
                         journal.log("folder_gone", mapOf("confirmed_bytes" to state.confirmedBytes))
                         onFolderGone()
                         state = context.abandon(state, state.redirected())
@@ -221,6 +221,7 @@ class DriveUpload(
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.checksumWaitMs)
         while (true) {
             var unreachable: IOException? = null
+            var missing = false
             var askedMs = 0L
             context.control.throwIfCancelled()
             context.control.consumeRestart()
@@ -232,6 +233,7 @@ class DriveUpload(
                 if (e.kind == DriveErrorKind.AUTHORIZATION_REQUIRED) throw e
                 if (e.kind == DriveErrorKind.ACTION_REQUIRED && e.httpCode != 404) throw e
                 journal.log("verify_error", mapOf("reason" to e.reason, "code" to e.httpCode))
+                missing = e.isNotFound
                 if (e.kind == DriveErrorKind.TEMPORARY) {
                     unreachable = e
                     context.onRefusal(e)
@@ -249,6 +251,11 @@ class DriveUpload(
             if (System.nanoTime() >= deadline) {
                 // Sans réponse de Google, on ne sait rien : la vérification reprendra plus tard.
                 unreachable?.let { throw StalledException(it) }
+                if (missing && isFolderLost(state)) {
+                    // Perdu avec son dossier : redemander le fichier ne servirait à rien, il est renvoyé dans un dossier vivant.
+                    context.save(state.redirected())
+                    throw gone()
+                }
                 return UploadResult(
                     UploadStatus.SENT_UNVERIFIED,
                     "Fichier envoyé, mais Drive n'a pas donné son empreinte. Envoi non vérifié.",
@@ -256,6 +263,14 @@ class DriveUpload(
             }
             context.control.pause(maxOf(config.checksumPollMs, askedMs))
         }
+    }
+
+    private fun isFolderLost(state: UploadState) = try {
+        context.client.folderState(state.parentId).losesCopies
+    } catch (e: DriveException) {
+        throw if (e.kind == DriveErrorKind.TEMPORARY) StalledException(e) else e
+    } catch (e: IOException) {
+        throw if (e is UploadCancelledException) e else StalledException(e)
     }
 
     /** Null si Drive n'a pas encore toutes les informations. */

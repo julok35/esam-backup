@@ -44,5 +44,6 @@ SSD et Drive). Formater dans l'appareil. Au moindre doute, garder la carte.
 | Envois en échec | Onglet **Envoi**, lire la cause, **Relancer** |
 | « N'est plus identique à celui de la carte » | Garder la carte, refaire sa sauvegarde |
 | « La file d'envoi ne s'ouvre pas » | La copie sur SSD marche. Libérer de la place, analyser de nouveau, envoyer |
+| Mauvais nom ou mauvais dossier dans Drive | Onglet **Envoi**, **Ranger dans Drive** (corbeille : SSD branché, la carte repasse à « Ne pas formater ») |
 | Batterie faible, téléphone chaud | Alimentation sur le hub ; à l'ombre, sans coque |
 | Autre message | Faire ce qu'il dit. Au moindre doute, garder la carte ; **Historique**, **Partager le journal** |

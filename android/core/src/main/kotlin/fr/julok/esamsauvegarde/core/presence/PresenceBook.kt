@@ -155,7 +155,7 @@ class PresenceBook(private val inventory: Inventory, private val activity: Activ
             // Un premier envoi attend son tour. Déjà arrivé une fois, il devrait être là.
             waiting != null -> Presence(if (arrived || failed != null) Signal.ABSENT else Signal.NOT_YET, "En attente d'envoi.")
             failed != null -> Presence(Signal.ABSENT, listOfNotNull("Échec de l'envoi.", failed.problem).joinToString(" "))
-            arrived -> Presence(Signal.ABSENT, "Envoyé auparavant, mais introuvable dans Drive.")
+            arrived || trace.hashes.any { it in inventory.ssd?.sentBefore.orEmpty() } -> Presence(Signal.ABSENT, "Envoyé auparavant, mais introuvable dans Drive.")
             neverSent(trace) && !drive.mayHaveReceived(file.name, file.size) -> Presence(Signal.NOT_YET, "Pas encore envoyé vers Drive.")
             else -> Presence(Signal.ABSENT, "Pas envoyé par l'appli.")
         }

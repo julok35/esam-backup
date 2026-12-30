@@ -14,6 +14,7 @@ import fr.julok.esamsauvegarde.core.backup.CopyStage
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.index.IndexEntry
+import fr.julok.esamsauvegarde.core.journal.JournalEvents
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.presence.CopyInProgress
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -65,6 +66,7 @@ internal class BackupJob(
         val ssdTree = supports.ssd ?: return fail("Choisissez d'abord le SSD.")
         val card = SdCard(context, cardTree)
         val ssd = SsdStore(context, ssdTree)
+        session.log(JournalEvents.CARD, mapOf("source" to operation.target.source))
         val feeder = QueueFeeder(context, operation, ssd, session)
         try {
             QueueStore.getOrNull(context)?.let { memory.distrustChanged(ssd, it.state.value) }
@@ -170,12 +172,15 @@ internal class BackupJob(
     private fun close(operation: Operation, prepared: PreparedBackup, report: BackupReport, feeder: QueueFeeder) {
         val finished = report.status == BackupStatus.COMPLETE || report.status == BackupStatus.INCOMPLETE
         val (here, elsewhere) = report.saved.partition(feeder::isHere)
+        val older = elsewhere.mapTo(HashSet()) { it.sha256 }
+        val withdrawn = WithdrawnStore(context).hashes
         var safety = CardSafety(
             complete = report.status == BackupStatus.COMPLETE, saved = report.saved.size,
+            // Lue au début de la copie : une corbeille vue depuis, par l'envoi qui avance à côté, compte aussi.
             // La fiche dit fichier par fichier ce que Drive a confirmé. Sans fiche, sur un autre SSD par exemple, rien ne le dit.
             older = report.onDrive.let { sure ->
                 val hashes = elsewhere.mapTo(HashSet()) { it.sha256 }
-                if (sure != null) hashes.count { it !in sure } else hashes.size
+                if (sure != null) hashes.count { it !in sure || it in withdrawn } else hashes.size
             },
         )
         var problem: String? = null
@@ -200,7 +205,7 @@ internal class BackupJob(
         }
         if (finished) {
             memory.operation = operation.copy(
-                cardId = prepared.cardId, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes,
+                cardId = prepared.cardId, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes, elsewhere = older,
             )
             memory.operation?.let { done ->
                 val batchAtMs = done.batchAtMs

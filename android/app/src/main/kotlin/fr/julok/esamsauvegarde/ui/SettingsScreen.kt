@@ -86,7 +86,7 @@ private fun BatteryState() {
         val probe = DeviceProbe(context)
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                value = probe.batteryPercent()?.takeIf { it in 1..100 }?.let { it to probe.state().charging }
+                value = probe.state().let { now -> now.battery?.takeIf { it > 0 }?.let { it to now.charging } }
                 delay(BATTERY_PERIOD_MS)
             }
         }

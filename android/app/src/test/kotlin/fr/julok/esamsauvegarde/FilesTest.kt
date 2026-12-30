@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.WithdrawnStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.core.backup.IndexStore
 import fr.julok.esamsauvegarde.core.index.IndexEntry
@@ -30,6 +31,7 @@ import fr.julok.esamsauvegarde.drive.DriveSettings
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.files.FilesModel
 import fr.julok.esamsauvegarde.files.FilesUi
+import fr.julok.esamsauvegarde.files.SsdView
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
@@ -318,6 +320,17 @@ class FilesTest {
     @Test
     @Config(qualifiers = "+night", fontScale = 1.5f)
     fun `carte jamais sauvegardee, de nuit et en grands caracteres`() = neverSaved("fichiers-jamais-grands")
+
+    /** La fiche ne compte plus cette copie, mais le fichier a été envoyé : une croix, pas « pas encore copié ». */
+    @Test
+    fun `copie mise a la corbeille depuis l'appli, connue du SSD comme deja envoyee`() {
+        val store = SsdStore(context, checkNotNull(CopyMemory(context).ssd))
+        val sha256 = IndexStore(store).peek().entries.single().sha256
+        val view = { SsdView(context, checkNotNull(CopyMemory(context).ssd)).files(emptyList()).sentBefore }
+        assertEquals(emptySet<String>(), view())
+        WithdrawnStore(context).add(sha256)
+        assertEquals(setOf(sha256), view())
+    }
 
     /** Index illisible : il ne prouve pas que rien n'a été copié. */
     @Test

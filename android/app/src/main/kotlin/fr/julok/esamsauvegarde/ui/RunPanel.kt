@@ -36,10 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.metrics.batteryWarning
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.formatDuration
 import fr.julok.esamsauvegarde.core.metrics.formatRate
 import fr.julok.esamsauvegarde.core.metrics.formatRemaining
+import fr.julok.esamsauvegarde.core.metrics.isBatteryLow
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
 import fr.julok.esamsauvegarde.core.metrics.thermalLabel
@@ -83,7 +85,10 @@ internal fun RunProgress(state: RunState) = Column(Modifier.padding(bottom = 8.d
         else meta(phaseLabel(state.phase), formatRate(state.currentSpeed))
         if (step != null) Detail(step)
     }
-    val heat = state.samples.lastOrNull()?.device?.thermalStatus
+    val device = state.samples.lastOrNull()?.device
+    val battery = device?.battery
+    if (battery != null && isBatteryLow(battery, device.charging)) Notice(batteryWarning(battery), Tone.WARNING)
+    val heat = device?.thermalStatus
     if (heat != null && heat >= HOT) Notice("Le téléphone chauffe (${thermalLabel(heat).lowercase()}) : mettez-le à l'ombre, sans coque.", Tone.WARNING)
 }
 

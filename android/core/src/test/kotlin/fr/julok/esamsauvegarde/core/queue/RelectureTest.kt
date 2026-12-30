@@ -49,6 +49,9 @@ class RelectureTest {
         }
 
         override fun isReachable(item: QueueItem) = ssdPresent
+
+        /** Comme l'appli : ce qui a quitté Drive n'est plus retenu. */
+        override fun onGone(driveId: String) = queue.lose(queue.state.value.lossUnder(driveId), driveId)
     }
     private var waitMs = 60L
     private val slowUris = Collections.synchronizedSet(mutableSetOf<String>())

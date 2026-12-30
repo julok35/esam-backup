@@ -1,5 +1,60 @@
 # Notes de version, appli Android
 
+## 0.9.2-lot5 (versionCode 12)
+
+À installer par-dessus la précédente, sans la désinstaller. Corrige l'ouverture sans carte et ajoute l'écran de panne ;
+aucune autre fonction ne change. La `0.9.1-lot5` (versionCode 11), livrée à la main le 30 décembre 2026, portait le même
+correctif, sans la dernière retouche de l'écran de panne : il s'ouvre maintenant sur ses boutons.
+
+### Vu sur le téléphone le 30 décembre 2026
+
+- **L'appli se fermait à l'ouverture, carte choisie mais débranchée**, si un fichier du SSD avait un jour été choisi
+  dans l'essai d'envoi des Essais techniques. Ce fichier garde une autorisation en lecture seule, et la recherche de
+  la carte branchée le prenait pour une carte. Le défaut existait déjà en 0.7. Corrigé : seul un dossier peut être
+  une carte, et la recherche des supports ne peut plus fermer l'appli.
+- **Écran de panne** : si l'appli s'arrête quand même, elle affiche à la place du message d'Android « L'appli s'est
+  arrêtée », avec « Copier le rapport » et « Rouvrir l'appli ». Le rapport (version, téléphone, endroit du code)
+  reste sur le téléphone : rien n'est envoyé. Vu seulement en image rendue par les tests, jamais sur un téléphone.
+- Aucun essai sur ordinateur n'avait ouvert l'appli avec les données d'une version vraiment utilisée : quinze états
+  de départ d'une 0.7 le font désormais (`StartupFrom07Test`).
+
+## 0.9.0-lot5 (versionCode 10)
+
+**À ne plus installer : elle peut se fermer dès l'ouverture**, voir ci-dessus. Contient tout le contenu de la `0.8.0-bilan`, ci-dessous, y
+compris ses consignes de mise à jour. Essais : [lot 5](../docs/android-lot-5-essais.md), après l'essai de confiance.
+
+### Nouveau
+
+- **Ranger dans Drive**, depuis l'onglet Envoi : ouvrir, chercher, favoris et récents, créer un dossier ou une
+  intervention, renommer, déplacer, mettre à la corbeille. Seulement les fichiers envoyés par l'appli.
+- **Ajouter un dossier existant** : garder en favori le dossier d'un autre bénévole, choisi dans l'écran de Google.
+- Un favori peut aussi remplacer un dossier d'arrivée perdu, avec « Choisir un autre dossier ».
+- « Ranger dans Drive » remplace le bouton « Créer un dossier dans Drive » de la version précédente.
+- Historique : durée, courbe, réseau et matériel de chaque travail, et **Comparer les vitesses**.
+
+### Sécurité
+
+- Un fichier mis à la corbeille depuis l'appli ne compte plus comme copie : la carte repasse à « Ne pas formater » avant même
+  la demande à Google, et jusqu'à un nouvel envoi vérifié. Jamais de suppression définitive.
+- Un dossier d'arrivée mis à la corbeille ou supprimé **dans Google Drive**, ou dont l'accès est retiré, est pris en compte dès que l'appli le voit : ce qui y était
+  arrivé ne compte plus, même sans le SSD, et la carte repasse à « Ne pas formater » jusqu'à un nouvel envoi vérifié.
+- « Vider la file » ne fait plus oublier où les fichiers sont arrivés : leur dossier perdu ensuite est décompté aussi.
+- Une coupure, une panne de Google, un jeton ou un droit refusé ne changent jamais le bilan.
+- Corbeille refusée sans le SSD qui a servi pour la carte, ou si la file d'envoi ne s'ouvre pas.
+- Aucun rangement pendant une copie ou un envoi.
+- Un fichier renommé ou déplacé avec l'appli est reconnu : il n'est pas renvoyé en double.
+- Un fichier marqué « (abîmé, ne pas utiliser) » ne peut pas être renommé et ne compte jamais comme copie.
+
+### À savoir
+
+- Une mise à la corbeille ou une suppression faite directement dans Google Drive n'est vue que lorsque l'appli regarde ce dossier : en y
+  envoyant, avant un départ, ou en l'ouvrant dans « Ranger dans Drive ». Pour une carte pas encore formatée, passer par
+  l'appli. Après une réinstallation, elle ne sait plus quels fichiers étaient dans ce dossier.
+- Ouvrir un dossier dans **Ranger dans Drive** contrôle aussi ce qui y manque ; sans réponse de Google, aucune carte n'est dite
+  formatable. Le contrôle avant de partir relit les dossiers des envois passés, et dit en premier de ne pas formater les cartes concernées. Un fichier déplacé par l'appli est suivi dans son nouveau dossier.
+- Un fichier ressorti de la corbeille ne compte de nouveau qu'après un renvoi par l'appli, qui ne transfère rien s'il est
+  toujours dans Drive.
+
 ## 0.8.0-bilan (versionCode 9)
 
 **Pas encore essayée sur un téléphone, une carte, un SSD ou le Drive réels.** Tout repose sur des tests sur
@@ -19,18 +74,6 @@ le téléphone.
 2. Installez par-dessus, sans désinstaller.
 3. Une carte sauvegardée avec une ancienne version peut s'afficher « Ne pas formater » jusqu'à ce qu'elle soit
    analysée de nouveau et, au besoin, envoyée (bouton « Envoyer N fichiers vers Drive »).
-
-### Vu sur le téléphone le 30 décembre 2026
-
-- **L'appli se fermait à l'ouverture, carte choisie mais débranchée**, si un fichier du SSD avait un jour été choisi
-  dans l'essai d'envoi des Essais techniques. Ce fichier garde une autorisation en lecture seule, et la recherche de
-  la carte branchée le prenait pour une carte. Le défaut existait déjà en 0.7. Corrigé : seul un dossier peut être
-  une carte, et la recherche des supports ne peut plus fermer l'appli.
-- **Écran de panne** : si l'appli s'arrête quand même, elle affiche à la place du message d'Android « L'appli s'est
-  arrêtée », avec « Copier le rapport » et « Rouvrir l'appli ». Le rapport (version, téléphone, endroit du code)
-  reste sur le téléphone : rien n'est envoyé. Vu seulement en image rendue par les tests, jamais sur un téléphone.
-- Aucun essai sur ordinateur n'avait ouvert l'appli avec les données d'une version vraiment utilisée : quinze états
-  de départ d'une 0.7 le font désormais (`StartupFrom07Test`).
 
 ### Nouveau
 
@@ -129,7 +172,7 @@ le téléphone.
 ### À savoir
 
 - Une suppression faite directement dans Google Drive n'est pas détectée par le bilan de la carte.
-- La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli. Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
+- La corbeille, le renommage et le déplacement dans Drive n'étaient pas dans cette version : voir `0.9.0-lot5`.
 
 ## Versions précédentes
 

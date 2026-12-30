@@ -13,6 +13,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -55,6 +56,42 @@ class InvariantsTest {
         }
         fail("${failures.size} scénarios sur $count en échec.\n$kinds")
     }
+
+    /** Sans cela, un scénario qui ne voit rien passerait pour une appli sans défaut. S'arrête à la première histoire qui voit l'erreur. */
+    private fun assertSeen(mistake: Scenario.Mistake) {
+        val http = DriveClient.newHttpClient()
+        try {
+            for (seed in 20_261_230L until 20_261_230L + 2_000) {
+                try {
+                    Scenario(seed, withDrive = true, http, mistake).use { it.play() }
+                } catch (e: Broken) {
+                    assertTrue(e.message, e.message.orEmpty().startsWith("Invariant 2"))
+                    return
+                }
+            }
+        } finally {
+            http.dispatcher.executorService.shutdown()
+        }
+        fail("$mistake : aucun des 2 000 scénarios ne le voit")
+    }
+
+    @Test
+    fun `erreur glissee expres, une copie perdue et toujours comptee est vue`() = assertSeen(Scenario.Mistake.KEEPS_LOST_COPIES)
+
+    @Test
+    fun `erreur glissee expres, une file videe qui oublie ses arrivees est vue`() = assertSeen(Scenario.Mistake.FORGETS_PAST_ARRIVALS)
+
+    @Test
+    fun `erreur glissee expres, un fichier seul jete et ignore est vu`() = assertSeen(Scenario.Mistake.IGNORES_MISSING_FILES)
+
+    @Test
+    fun `erreur glissee expres, un sous-dossier jete et ignore est vu`() = assertSeen(Scenario.Mistake.IGNORES_MISSING_FOLDERS)
+
+    @Test
+    fun `erreur glissee expres, un dossier du dessus oublie est vu`() = assertSeen(Scenario.Mistake.FORGETS_UNKNOWN_LOSS)
+
+    @Test
+    fun `erreur glissee expres, un deplacement oublie est vu`() = assertSeen(Scenario.Mistake.FORGETS_MOVES)
 
     private companion object {
         /** Bien plus qu'une histoire normale, de quelques secondes : au-delà, elle ne finira jamais. Sa graine doit être dite. */

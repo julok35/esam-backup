@@ -1,6 +1,6 @@
 # Appli Android : la fiche d'essais à suivre sur le S24 Ultra
 
-Point d'entrée unique, pour la version `0.8.0-bilan`. Elle rassemble ce qui n'a pas pu être prouvé sans
+Point d'entrée unique, pour la version `0.9.2-lot5`. Elle rassemble ce qui n'a pas pu être prouvé sans
 matériel.
 
 **Rien de cette version n'a été essayé sur un vrai téléphone, une vraie carte, un vrai SSD ni le vrai Drive.**
@@ -10,6 +10,7 @@ Tout ce que l'appli annonce a seulement été testé sur ordinateur, avec de fau
 |---|---|---|
 | 45 minutes | La partie 1, l'essai de confiance | Vous pouvez vous servir de l'appli, en comptant encore les fichiers à la main |
 | Une demi-journée de plus | La partie 2, les pannes | Vous savez ce qu'elle fait quand ça se passe mal |
+| 30 minutes, après la partie 1 | Le [rangement dans Drive (lot 5)](android-lot-5-essais.md) : R3 à R7c, puis R9 | Vous pouvez ranger, et mettre à la corbeille sans fausser le bilan |
 | Du temps plus tard | La partie 3, les cas rares | Confort, vitesse, cas limites |
 
 **Tant que l'essai de confiance n'est pas réussi : ne formatez aucune carte sur la foi de l'appli**, même si
@@ -26,7 +27,7 @@ Après un essai raté : onglet **Historique**, toucher la ligne, **Partager le j
    Les fichiers mis en file par l'ancienne version ne profitent pas du nouveau contrôle contre la carte.
 2. Installez la nouvelle version **par-dessus** l'ancienne, sans désinstaller (même clé de signature).
    Désinstaller effacerait la connexion à Drive et la mémoire de l'appli.
-3. Roue dentée en haut : en bas des réglages, la version affichée est `0.8.0-bilan`, et Drive est toujours
+3. Roue dentée en haut : en bas des réglages, la version affichée est `0.9.2-lot5`, et Drive est toujours
    connecté avec le bon dossier d'année.
 
 - [ ] Fait. Version lue : ______
@@ -195,7 +196,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R2 Copie du SSD abîmée | Après la copie, **avant** l'envoi, modifier un fichier du SSD depuis un ordinateur, puis envoyer | « Ce fichier du SSD n'est plus identique à celui de la carte... gardez la carte ». Refaire la sauvegarde : il est recopié à côté avec `_2`, envoyé, la carte passe à deux copies. L'abîmé reste sur le SSD : ne pas l'utiliser | [ ] |
 | R3 Fichier en attente renommé sur le SSD | Le renommer depuis un ordinateur avant son envoi | Échec « Fichier introuvable sur le SSD. », les autres continuent | [ ] |
 | R4 Fin d'année | Choisir le dossier « 2026 » puis « 2027 » dans les réglages, envoyer une intervention de 2026 | Elle arrive dans « 2026 » sans repasser par le choix du dossier (suppose que Google garde l'accès au premier, non vérifié) | [ ] |
-| R5 Nouveau dossier hors envoi | Onglet **Envoi**, file vide, **Créer un dossier dans Drive** | Visible dans Google Drive | [ ] |
+| R5 Nouveau dossier hors envoi | Onglet **Envoi**, file vide, **Ranger dans Drive**, ouvrir le dossier de l'année, **Nouvelle intervention** | Visible dans Google Drive | [ ] |
 | R6 Relance complète | Relancer un dossier déjà envoyé | Aucun nouveau fichier dans Drive | [ ] |
 | R7 Temps restant | Écran verrouillé, regarder la notification au milieu d'un gros envoi, puis comparer avec l'onglet Envoi | Une seule durée, plausible, la même aux deux endroits, lisible sans déplier | [ ] |
 | R8 Grande carte de photos | Envoyer beaucoup de photos, onglet **Carte** ouvert | La carte n'est pas relue à chaque fichier | [ ] |
@@ -205,7 +206,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R12 Drive plein | Envoyer vers un Drive qui n'a plus de place (seulement si cela se présente) | L'envoi s'arrête et le dit, sans réessayer sans fin ; la carte reste « Ne pas formater » | [ ] |
 | R13 Onglet Fichiers, supports changés | Onglet ouvert, changer de carte puis de SSD pendant la lecture | Les voyants et le contenu sont ceux du nouveau support (un changement peut mettre quelques secondes à se voir) | [ ] |
 | R14 Nouveau téléphone (rare) | Transférer vers un autre téléphone avec Smart Switch, puis ouvrir l'appli | L'appli s'ouvre sans erreur ; refaire les réglages si elle le demande, ne rien supposer sauvegardé sans rebrancher la carte | [ ] |
-| R15 Dossier d'arrivée supprimé | Envoyer un premier fichier, mettre le dossier d'arrivée à la corbeille dans Drive, puis envoyer la suite. Appuyer sur **Choisir un autre dossier**, désigner un nouveau dossier de l'année avec Google, puis **Envoyer ici** | L'écran dit que le fichier déjà arrivé est dans la corbeille et de sortir ce dossier. La liste est gardée et arrive dans le nouveau dossier, une seule intervention, aucun fichier en double. La sauvegarde suivante y va aussi | [ ] |
+| R15 Dossier d'arrivée supprimé | Envoyer un premier fichier, mettre le dossier d'arrivée à la corbeille dans Drive, puis envoyer la suite. Appuyer sur **Choisir un autre dossier**, désigner un nouveau dossier de l'année avec Google, puis **Envoyer ici** | L'écran dit que le fichier déjà arrivé ne compte plus comme copie, de ne pas formater sa carte et de sortir ce dossier de la corbeille. La liste est gardée et arrive dans le nouveau dossier, une seule intervention, aucun fichier en double. La sauvegarde suivante y va aussi | [ ] |
 | R16 Téléphone plein (rare) | Remplir le stockage du téléphone, ouvrir l'appli, **Sauvegarder et envoyer** une petite carte ; libérer de la place, analyser de nouveau, envoyer | Les fichiers sont sur le SSD ; l'écran dit « La file d'envoi ne s'ouvre pas... La copie vers le SSD marche quand même. » et « Ne pas formater » ; ensuite l'envoi est proposé, sans rien recopier. Un téléphone plein n'empêche pas toujours la file de s'ouvrir : le message peut ne pas apparaître | [ ] |
 | R17 Ligne des supports | Après une sauvegarde, onglet **Carte** : toucher « Carte et SSD branchés », puis la toucher de nouveau ; débrancher le SSD | La ligne s'ouvre sur carte, SSD et Drive, chacun avec **Changer** ou **Choisir**, puis se referme ; SSD retiré, elle dit « SSD pas branché » avec un triangle orange | [ ] |
 | R18 Mauvais SSD | Carte déjà sauvegardée, brancher et choisir un autre SSD | « Ne pas formater », la ligne dit « Carte branchée, autre SSD » ; bouton plein **Changer de SSD**, **Analyser quand même** en dessous | [ ] |
@@ -217,6 +218,9 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R24 Boutons de notification | Pendant un gros envoi, téléphone verrouillé : **Mettre en pause**, attendre une minute, **Reprendre**. Refaire après avoir fermé l'appli depuis les applis récentes | L'envoi s'arrête, « Envoi en pause » et le reste s'affichent ; il repart où il en était. Si Android refuse, la notification dit d'ouvrir l'appli : noter dans quel cas | [ ] |
 | R25 Pause gardée | **Mettre en pause** depuis la notification, couper puis remettre le Wi-Fi, redémarrer le téléphone | Rien ne repart tout seul ; après le redémarrage et le premier déverrouillage, sans ouvrir l'appli, la notification « Envoi en pause » revient (noter le délai : ______) ; l'onglet **Envoi** dit que la pause vient de vous | [ ] |
 | R26 Pause et mise à jour | **Mettre en pause** depuis la notification, installer une nouvelle version de l'appli par-dessus, sans l'ouvrir | « Envoi en pause » revient en une minute au plus et rien ne repart ; **Reprendre** continue l'envoi, ou la notification dit d'ouvrir l'appli | [ ] |
+
+Attention aux numéros : R1 à R21 de cette page ne sont pas les R1 à R11 de la fiche du
+[lot 5](android-lot-5-essais.md).
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des

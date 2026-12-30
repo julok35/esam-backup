@@ -33,7 +33,7 @@ data class DriveItem(
     val size: Long?,
     /** En minuscules. Peut manquer juste après l'envoi. */
     val sha256: String?,
-    /** Lu seulement : l'appli ne met jamais rien à la corbeille. */
+    /** Lui-même, ou un dossier qui le contient. */
     val trashed: Boolean,
     /** Dossiers qui le contiennent, parmi ceux que l'appli peut voir. */
     val parents: List<String> = emptyList(),
@@ -61,27 +61,33 @@ enum class FolderState {
     /** Supprimé, ou accès perdu : Google répond la même chose. */
     MISSING;
 
-    val isLost: Boolean get() = this == TRASHED || this == MISSING
+    /**
+     * Ce qui y était arrivé ne compte plus comme deuxième copie. Le seul endroit qui le décide. Une panne ou un droit
+     * refusé ne disent rien des fichiers : ils n'en font pas partie.
+     */
+    val losesCopies: Boolean get() = this == TRASHED || this == MISSING
 
-    /** Ce que risquent les [arrived] fichiers déjà dans ce dossier, et quoi faire. Null s'ils ne risquent rien. [where] null : la phrase d'avant vient de nommer ce dossier. */
+    /**
+     * Ce que risquent les [arrived] fichiers déjà dans ce dossier. Null s'ils ne risquent rien. Zéro ne
+     * dit pas qu'il n'y en avait pas : l'appli a pu cesser de les compter à un essai précédent.
+     * [where] null : la phrase d'avant vient de nommer ce dossier.
+     */
     fun danger(arrived: Int, where: String? = null): String? {
-        val many = arrived > 1
+        if (!losesCopies) return null
+        val one = arrived == 1
+        val were = if (this == MISSING) (if (one) "était" else "étaient") else if (one) "est" else "sont"
+        val lost = if (one) "ne compte plus comme copie. Ne formatez pas sa carte." else "ne comptent plus comme copie. Ne formatez pas leur carte."
+        val who = when {
+            where == null && arrived == 0 -> "Les fichiers qui y $were déjà arrivés $lost"
+            where == null -> if (one) "1 fichier y $were déjà arrivé et $lost" else "$arrived fichiers y $were déjà arrivés et $lost"
+            arrived == 0 -> "Les fichiers déjà arrivés dans $where $lost"
+            else -> if (one) "1 fichier déjà arrivé dans $where $lost" else "$arrived fichiers déjà arrivés dans $where $lost"
+        }
         return when {
-            arrived == 0 || this == OPEN || this == REFUSED -> null
-            where == null && this == TRASHED ->
-                if (many) "$arrived fichiers y sont déjà arrivés : sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours."
-                else "1 fichier y est déjà arrivé : sortez-le de la corbeille, sinon Google le supprime au bout de 30 jours."
-            where == null ->
-                if (many) "$arrived fichiers y étaient déjà arrivés et ont peut-être disparu. Ne formatez pas leur carte avant de les avoir retrouvés dans Drive."
-                else "1 fichier y était déjà arrivé et a peut-être disparu. Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
-            this == TRASHED && many -> "$arrived fichiers déjà arrivés sont dans $where : sortez ce dossier de la corbeille de Drive, " +
-                "sinon Google les supprime au bout de 30 jours."
-            this == TRASHED -> "1 fichier déjà arrivé est dans $where : sortez ce dossier de la corbeille de Drive, " +
-                "sinon Google le supprime au bout de 30 jours."
-            many -> "$arrived fichiers déjà arrivés étaient dans $where et ont peut-être disparu. " +
-                "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive."
-            else -> "1 fichier déjà arrivé était dans $where et a peut-être disparu. " +
-                "Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
+            // Quoi faire de ce dossier est sur la ligne suivante.
+            where == null -> who
+            this == MISSING -> "$who Retrouvez ce dossier dans Drive, ou demandez-en l'accès."
+            else -> "$who Sortez ce dossier de la corbeille de Drive, sinon Google ${if (one) "le" else "les"} supprime au bout de 30 jours."
         }
     }
 }
@@ -107,6 +113,8 @@ class DriveClient(
     private val tokens: AccessTokens,
     private val baseUrl: HttpUrl = GOOGLE_URL,
     private val control: UploadControl = UploadControl(),
+    /** Attente avant de croire Google qui répond « introuvable ». */
+    private val confirmMs: Long = CONFIRM_MS,
     private val http: () -> OkHttpClient,
 ) {
     fun getItem(id: String): DriveItem = readItem(
@@ -115,21 +123,48 @@ class DriveClient(
         },
     )
 
+    /**
+     * Null si Google répond deux fois de suite que [id] est introuvable : un élément tout juste créé peut l'être un
+     * instant, et ce qu'il contient ne doit pas être décompté pour si peu.
+     */
+    fun findItem(id: String): DriveItem? = itemOrNull(id) ?: control.pause(confirmMs).let { itemOrNull(id) }
+
+    /**
+     * Pareil pour plusieurs, avec une seule attente pour tous. [each] reçoit chaque réponse dès qu'elle est sûre. Une erreur sur
+     * un élément n'empêche pas de trancher les autres : elle est levée à la fin. Seuls un réseau coupé ou un jeton refusé
+     * arrêtent tout de suite.
+     */
+    fun findItems(ids: Collection<String>, each: (String, Found) -> Unit) {
+        var failure: DriveException? = null
+        fun ask(id: String): Found? = try {
+            itemOrNull(id)?.let(Found::Item) ?: Found.Missing
+        } catch (e: DriveException) {
+            if (e.httpCode == null || e.kind == DriveErrorKind.TOKEN_EXPIRED) throw e
+            if (e.refusesItem) Found.Refused else null.also { failure = failure ?: e }
+        }
+        val missing = ids.filter { id -> ask(id).also { if (it != null && it != Found.Missing) each(id, it) } == Found.Missing }
+        if (missing.isNotEmpty()) control.pause(confirmMs)
+        for (id in missing) ask(id)?.let { each(id, it) }
+        failure?.let { throw it }
+    }
+
+    private fun itemOrNull(id: String): DriveItem? = try {
+        getItem(id)
+    } catch (e: DriveException) {
+        if (!e.isNotFound) throw e
+        null
+    }
+
     /** Ce que Drive dit d'un dossier. Une panne lève une erreur : elle ne dit rien du dossier. */
-    fun folderState(id: String): FolderState = try {
-        val item = getItem(id)
-        when {
+    fun folderState(id: String): FolderState {
+        val item = findItem(id)
+        return when {
+            item == null -> FolderState.MISSING
             item.trashed -> FolderState.TRASHED
             !item.isFolder || item.canAddChildren == false -> FolderState.REFUSED
             else -> FolderState.OPEN
         }
-    } catch (e: DriveException) {
-        if (e.httpCode != 404) throw e
-        FolderState.MISSING
     }
-
-    /** Vrai si ce dossier existe encore, hors de la corbeille, et accepte des fichiers. */
-    fun canReceive(id: String): Boolean = folderState(id) == FolderState.OPEN
 
     fun createFolder(parentId: String, name: String): DriveItem {
         val metadata = buildJsonObject {
@@ -189,6 +224,12 @@ class DriveClient(
             page = answer.text("nextPageToken")
         } while (page != null)
         return found.filterNot { it.trashed }
+    }
+
+    /** Fichiers que l'appli a déplacés, dans ce Drive, hors du dossier [folder] où elle les avait envoyés. */
+    fun listMovedFrom(folder: DriveItem): List<DriveItem> {
+        require(ITEM_ID.matches(folder.id)) { "Identifiant incorrect" }
+        return search("appProperties has { key='$ORIGIN_KEY' and value='${folder.id}' } and trashed = false", folder.driveId)
     }
 
     /** Fichier complet déjà créé par l'envoi [attemptId], ou null. Google ne liste que des envois terminés. */
@@ -282,9 +323,13 @@ class DriveClient(
     )
 
     companion object {
+        const val CONFIRM_MS = 1_000L
         val GOOGLE_URL: HttpUrl = "https://www.googleapis.com/".toHttpUrl()
         const val FOLDER_TYPE = "application/vnd.google-apps.folder"
         internal const val ATTEMPT_KEY = "esamEssai"
+
+        /** Dossier où l'appli avait envoyé un fichier qu'elle a déplacé depuis. */
+        internal const val ORIGIN_KEY = "esamOrigine"
         internal val JSON = "application/json; charset=UTF-8".toMediaType()
         private val ATTEMPT_ID = Regex("[0-9a-f-]{8,64}")
         private val ITEM_ID = Regex("[A-Za-z0-9_-]{1,200}")
@@ -351,3 +396,14 @@ internal fun Response.readText(): String {
 }
 
 private const val MAX_ANSWER = 1L shl 20
+
+/** Réponse sûre de Drive sur un élément. Une panne n'en est pas une. */
+sealed interface Found {
+    class Item(val item: DriveItem) : Found
+
+    /** Introuvable, deux fois de suite. */
+    data object Missing : Found
+
+    /** Google refuse durablement de répondre pour lui : voir [DriveException.refusesItem]. */
+    data object Refused : Found
+}

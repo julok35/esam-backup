@@ -70,6 +70,16 @@ interface QueueSupport {
 
     /** Vrai si le SSD de ce fichier répond en ce moment. */
     fun isReachable(item: QueueItem): Boolean
+
+    /**
+     * Le dossier ou le fichier de Drive [driveId] est à la corbeille, ou introuvable. Au retour, ce qui y était arrivé
+     * ([QueueSnapshot.lossUnder]) ne doit plus être dans la file, ni compter comme copie d'une carte. Lève une
+     * IOException si ce n'est pas enregistré. Appelé d'un fil d'envoi, parfois plusieurs fois pour le même.
+     */
+    fun onGone(driveId: String)
+
+    /** Pareil pour un fichier qui n'est pas forcément dans la file, de contenu [sha256] si Drive l'a dit. */
+    fun onFileGone(fileId: String, sha256: String?) = onGone(fileId)
 }
 
 /**
@@ -101,8 +111,8 @@ class QueueRunner(
     private val clock = { System.nanoTime() / 1_000_000 }
     private val flights = ConcurrentHashMap<Long, Flight>()
     private val folderControl = UploadControl()
-    private val client = DriveClient(tokens, baseUrl, folderControl, http)
-    private val destination = Destination(queue, client, flights::containsKey)
+    private val client = DriveClient(tokens, baseUrl, folderControl, minOf(config.upload.checksumPollMs, DriveClient.CONFIRM_MS), http)
+    private val destination = Destination(queue, client, flights::containsKey, support)
     private val hashed = AtomicLong()
     private val sent = AtomicLong()
     private val lock = ReentrantLock()
@@ -171,6 +181,7 @@ class QueueRunner(
             val item = next() ?: return
             val flight = Flight(UploadControl(), item.size > config.bigFileBytes, item.folderId, content(item), item.upload)
             flights[item.id] = flight
+            queue.startOver(item.id)
             // Un arrêt demandé à l'instant n'a peut-être pas vu ce nouvel envoi.
             if (ending != null) flight.control.cancel()
             thread(name = "esam-envoi-${item.id}") { work(item, flight) }
@@ -292,7 +303,7 @@ class QueueRunner(
         config = config.upload,
         baseUrl = baseUrl,
         arrange = { state -> destination.arrange(item, state) },
-        onFolderGone = ::folderGone,
+        onFolderGone = { folderSeenGone(item) },
         onAbandoned = { queue.leave(it) },
         onRefusal = { refusal ->
             if (!refusal.noAnswer) lastAnswer = clock()
@@ -339,6 +350,7 @@ class QueueRunner(
         when (result.status) {
             UploadStatus.VERIFIED -> {
                 if (!arrive(item, upload, ItemStatus.SENT)) {
+                    if (queue.isOvertaken(item.id, upload)) return overtaken(item)
                     // Drive a bien reçu ce que le SSD contient, mais ce n'est plus le fichier de la carte.
                     setAside(item, upload)
                     return fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
@@ -351,7 +363,9 @@ class QueueRunner(
                 queue.leave(upload)
                 // Le fichier reconnu n'est pas à cet envoi : noté seulement sur une ligne arrivée, il n'est jamais repris ni renommé.
                 val known = upload.redirected().copy(fileId = result.recognizedId)
-                if (!arrive(item, known, ItemStatus.ALREADY_THERE)) fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
+                if (!arrive(item, known, ItemStatus.ALREADY_THERE)) {
+                    if (queue.isOvertaken(item.id, known)) overtaken(item) else fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
+                }
             }
             // Drive a pu tout recevoir juste avant l'arrêt : le prochain envoi relit la liste au lieu d'envoyer un double.
             UploadStatus.CANCELLED -> destination.forget(item.folderId)
@@ -359,15 +373,15 @@ class QueueRunner(
             UploadStatus.SOURCE_LOST -> sourceLost(item, result)
             UploadStatus.STALLED -> when (result.reason) {
                 DriveUpload.NETWORK -> offline(item)
-                DriveUpload.FOLDER_GONE -> {
-                    folderGone()
-                    // Une seconde fois de suite : quelqu'un le retire de Drive. Insister renverrait tout, peut-être en données mobiles.
-                    if (queue.item(item.id)?.problem == GONE) fail(item, GONE, lastPassDone = true) else retryLater(item, GONE)
-                }
+                DriveUpload.FOLDER_GONE -> folderGone(item)
                 else -> retryLater(item, SLOW_DRIVE)
             }
             UploadStatus.SOURCE_CHANGED -> retryLater(item, "Le fichier du SSD a changé pendant l'envoi.")
-            UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
+            UploadStatus.SENT_UNVERIFIED -> {
+                // Un envoi commencé finit dans l'ancien dossier, peut-être à la corbeille avec d'autres fichiers déjà comptés.
+                destination.look(item.folderId)
+                retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
+            }
             UploadStatus.MISMATCH -> {
                 setAside(item, upload)
                 retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
@@ -380,19 +394,36 @@ class QueueRunner(
         }
     }
 
+    /** Drive dit ce fichier bon, mais un autre écran vient de voir son dossier perdu : il repart, vers un dossier vivant. */
+    private fun overtaken(item: QueueItem) {
+        change(item) { it.copy(upload = it.upload.redirected()) }
+        folderGone(item)
+    }
+
+    /** Le dossier a quitté Drive pendant cet envoi : rien n'y compte. */
+    private fun folderGone(item: QueueItem) {
+        folderSeenGone(item)
+        // Une seconde fois de suite : quelqu'un le retire de Drive. Insister renverrait tout, peut-être en données mobiles.
+        if (queue.item(item.id)?.problem == GONE) fail(item, GONE, lastPassDone = true) else retryLater(item, GONE)
+    }
+
     /**
      * Seul endroit prévenu qu'un dossier a quitté Drive pendant un envoi, à la reprise comme à la vérification. Le chemin
-     * est relu avant tout octet par [Destination], avec le même contrôle qu'au départ.
+     * est relu avant tout octet par [Destination]. Les cartes dont les fichiers étaient là repassent au rouge tout de suite,
+     * et non à la fin du renvoi.
      */
-    private fun folderGone() = destination.forgetAll()
+    private fun folderSeenGone(item: QueueItem) {
+        destination.forgetAll()
+        destination.look(item.folderId)
+    }
 
-    /** Faux si l'empreinte de la carte, apprise par la file pendant l'envoi, en dément le contenu : la ligne ne change pas. */
+    /** Faux si l'empreinte de la carte, apprise par la file pendant l'envoi, en dément le contenu, ou si le dossier a été vu perdu : la ligne ne change pas. */
     private fun arrive(item: QueueItem, upload: UploadState, status: ItemStatus): Boolean {
         val line = change(item) {
             val known = it.upload.withProgressOf(upload)
             if (known.differsFromCard) it else it.copy(status = status, problem = null, upload = known)
         } ?: return true
-        if (line.status != status) journal.log("source_differs_from_card", mapOf("item" to item.id))
+        if (line.status != status && !queue.isOvertaken(item.id, upload)) journal.log("source_differs_from_card", mapOf("item" to item.id))
         return line.status == status
     }
 
@@ -466,7 +497,10 @@ class QueueRunner(
         override fun load(): UploadState = flight.upload
 
         override fun save(state: UploadState) {
+            val before = flight.upload
             flight.upload = state
+            // Renvoyé ailleurs parce que son dossier est perdu : ce que Drive en avait déjà reçu n'a jamais été contrôlé.
+            if (before.attemptId != state.attemptId && before.sha256 != null && before.sha256 == state.sha256 && (before.fileId != null || before.sessionUri != null)) queue.leave(before)
             // La taille suit le fichier, qui a pu changer depuis la mise en file : le total reste exact.
             change(item) { it.copy(upload = it.upload.withProgressOf(state), size = state.size ?: it.size) } ?: queue.leave(state)
         }

@@ -238,7 +238,7 @@ class BackupRunner(
             // Drive. Ses fichiers à elle, et à ce moment-là : pas ceux copiés depuis, ni ceux d'une autre carte.
             val until = listOfNotNull(card.archivedConfirmedAt, card.lastImportAt).minOrNull()
             if (card.onDrive != null || card.status != CardStatus.ARCHIVED || until == null) card
-            else card.copy(onDrive = present.filter { it.cardId == card.id && it.importedAt <= until }.mapTo(LinkedHashSet()) { it.sha256 })
+            else card.copy(onDrive = present.filter { it.cardId == card.id && it.importedAt <= until }.mapTo(LinkedHashSet()) { it.sha256 } - ssd.withdrawn)
         }
         val before = copied.sumOf { it.entry.size }
         bytesTotal = before + bytesLeft

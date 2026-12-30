@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import fr.julok.esamsauvegarde.backup.noticeGone
 import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveItem
@@ -414,18 +415,22 @@ class SendScreensTest : PluggedScreens() {
     /** Les phrases de `Destination`, une ligne par idée. */
     private val elsewhere = "Ou choisissez un autre dossier : la liste est gardée."
     private val lostFolders = listOf(
-        listOf("Le dossier d'arrivée est introuvable dans Drive.", "Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $elsewhere"),
-        listOf("Le dossier d'arrivée est dans la corbeille de Drive.", "Sortez-le de la corbeille, puis reprenez l'envoi. $elsewhere"),
+        listOf("Le dossier d'arrivée est supprimé, ou votre accès retiré.", "Retrouvez ce dossier ou demandez l'accès, puis reprenez l'envoi. $elsewhere"),
+        listOf(
+            "Le dossier d'arrivée est dans la corbeille de Drive.",
+            "Les fichiers qui y sont déjà arrivés ne comptent plus comme copie. Ne formatez pas leur carte.",
+            "Sortez-le de la corbeille avant 30 jours, puis reprenez l'envoi. $elsewhere",
+        ),
         listOf("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée.", "Demandez ce droit au responsable de Drive, puis reprenez l'envoi. $elsewhere"),
         listOf(
-            "Le dossier d'arrivée est introuvable dans Drive.",
-            "12 fichiers y étaient déjà arrivés et ont peut-être disparu. Ne formatez pas leur carte avant de les avoir retrouvés dans Drive.",
-            "Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $elsewhere",
+            "Le dossier d'arrivée est supprimé, ou votre accès retiré.",
+            "12 fichiers y étaient déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte.",
+            "Retrouvez ce dossier ou demandez l'accès, puis reprenez l'envoi. $elsewhere",
         ),
         listOf(
             "Le dossier d'arrivée est dans la corbeille de Drive.",
-            "12 fichiers y sont déjà arrivés : sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours.",
-            "Ensuite, reprenez l'envoi. $elsewhere",
+            "12 fichiers y sont déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte.",
+            "Sortez-le de la corbeille avant 30 jours, puis reprenez l'envoi. $elsewhere",
         ),
     )
 
@@ -440,6 +445,7 @@ class SendScreensTest : PluggedScreens() {
     private fun sendAll(drive: FolderDrive) = queue { queue ->
         val support = object : QueueSupport {
             override fun isReachable(item: QueueItem) = true
+            override fun onGone(driveId: String) = noticeGone(context, driveId)
             override fun source(item: QueueItem) = object : UploadSource {
                 private val bytes = item.name.encodeToByteArray()
                 override val name = item.name
@@ -474,7 +480,7 @@ class SendScreensTest : PluggedScreens() {
         screen.onNodeWithText("Choisir un autre dossier").performClick()
         waitFor("Le dossier de l'année a disparu de Drive")
         waitFor("2 fichiers à envoyer : la liste est gardée.")
-        val danger = "1 fichier déjà arrivé est dans l'ancien dossier « 2026 » : sortez ce dossier de la corbeille de Drive, sinon Google le supprime au bout de 30 jours."
+        val danger = "1 fichier déjà arrivé dans l'ancien dossier « 2026 » ne compte plus comme copie. Ne formatez pas sa carte. Sortez ce dossier de la corbeille de Drive, sinon Google le supprime au bout de 30 jours."
         waitFor(danger)
         shot("envoi-autre-dossier-1-annee")
         // Le simulateur n'a pas les écrans de Google : la demande échoue, puis le nouveau dossier est posé à la main.
@@ -484,7 +490,9 @@ class SendScreensTest : PluggedScreens() {
         settings.update { it.choosing(DriveFolder("neuf", "2026", null)).copy(consentAtMs = 2) }
 
         waitFor("« $INTERVENTION » sera créé dans « 2026 »")
-        waitFor(danger)
+        waitFor("Les fichiers déjà arrivés dans l'ancien dossier « 2026 » ne comptent plus comme copie. Ne formatez pas leur carte.")
+        screen.onNode(contains("reste dans l'ancien dossier")).assertDoesNotExist()
+        queue { q -> assertEquals("A ne compte plus", listOf("B.MP4", "C.MP4"), q.state.value.items.map { it.name }) }
         screen.onNodeWithText("Utiliser aussi les données mobiles").assertDoesNotExist()
         shot("envoi-autre-dossier-2-choix")
         screen.onNode(contains("Envoyer ici")).performClick()
@@ -521,6 +529,20 @@ class SendScreensTest : PluggedScreens() {
     }
 
     @Test
+    fun `dossier ferme mais pas a la corbeille, le fichier arrive y reste et compte toujours`() {
+        drive(FolderDrive.Folder("annee", "2026", null, open = false), FolderDrive.Folder("neuf", "2026", null))
+        fill("A.MP4" to null, "B.MP4" to null, settings = lost)
+        change("A.MP4") { it.copy(status = ItemStatus.SENT) }
+        openSend()
+        DriveSettingsStore.get(context).update { it.choosing(DriveFolder("neuf", "2026", null)).copy(consentAtMs = 2) }
+        waitFor("Choisir un autre dossier")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        waitFor("Le fichier déjà arrivé reste dans l'ancien dossier « 2026 » et n'est pas renvoyé.")
+        screen.onNode(contains("Ne formatez pas")).assertDoesNotExist()
+        queue { q -> assertEquals(2, q.state.value.items.size) }
+    }
+
+    @Test
     fun `dossier d'une intervention perdu, l'annee s'ouvre et l'intervention existante est completee`() {
         val drive = drive(
             FolderDrive.Folder("annee", "2026", null), FolderDrive.Folder("perdu", "Essais", "annee", open = false),
@@ -545,6 +567,36 @@ class SendScreensTest : PluggedScreens() {
         screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
         sendAll(drive)
         assertEquals(setOf("2026/$INTERVENTION/Drone M30T/A.MP4"), drive.paths())
+        assertEquals("aucune intervention en double", 1, drive.folders.count { it.name == INTERVENTION })
+    }
+
+    /** Chez un autre bénévole : hors du dossier de l'année, et son dossier parent est inconnu de l'appli. */
+    @Test
+    fun `un favori sert de nouvelle arrivee, a cote ou a la place de l'intervention`() {
+        val drive = drive(
+            FolderDrive.Folder("annee", "2026", null), FolderDrive.Folder("perdu", "Essais", null, trashed = true),
+            FolderDrive.Folder("collegue", INTERVENTION, "inconnu"), FolderDrive.Folder("ferme", "Lecture seule", "inconnu", open = false),
+        )
+        queue { queue ->
+            queue.add(SendPlan(INTERVENTION, listOf(video("A.MP4"))), TargetFolder("perdu", "Essais"), 1)
+            queue.updateSettings { lost }
+        }
+        openSend()
+        DriveSettingsStore.get(context).update { it.withFavorite(DriveFolder("collegue", INTERVENTION, null)).withFavorite(DriveFolder("ferme", "Lecture seule", null)) }
+        waitFor("Choisir un autre dossier")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        waitFor("Lecture seule (favori)")
+        shot("envoi-autre-dossier-6-favoris")
+        screen.onNodeWithText("Lecture seule (favori)").performClick()
+        waitFor("Votre compte n'a pas le droit d'ajouter des fichiers dans « Lecture seule ».")
+        screen.onNodeWithText("$INTERVENTION (favori)").performClick()
+        waitFor("« $INTERVENTION » sera complété, là où il est.")
+        shot("envoi-autre-dossier-7-favori-ouvert")
+        screen.onNode(contains("Envoyer ici")).performClick()
+        screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
+        sendAll(drive)
+        val file = drive.files.single()
+        assertEquals("collegue", drive.folders.first { it.id == file.parent }.parent)
         assertEquals("aucune intervention en double", 1, drive.folders.count { it.name == INTERVENTION })
     }
 
@@ -816,11 +868,11 @@ class DestinationScreensTest {
 
     private fun folder(name: String) = DriveItem(name, name, DriveClient.FOLDER_TYPE, null, true, null, null, false)
 
-    private fun show(root: String, year: Int, folders: Int = 2, plan: Boolean = true) {
+    private fun show(root: String, year: Int, folders: Int = 2) {
         val name = "$year-08-02 Rex - Chamrousse"
         val ui = SendUi(
             SendStep.DESTINATION, entries = listOf(LocalEntry("a", name, true)), chosen = setOf("a"), mode = FolderMode.KEEP_FOLDER,
-            plan = if (plan) SendPlan(name, listOf(video("DJI_20260802143205_0001_W.MP4"))) else null,
+            plan = SendPlan(name, listOf(video("DJI_20260802143205_0001_W.MP4"))),
             drivePath = listOf(folder(root)), driveFolders = (1..folders).map { folder("$year-07-%02d Rex - Vif".format(it)) },
             date = LocalDate.of(year, 8, 2),
         )
@@ -853,14 +905,5 @@ class DestinationScreensTest {
         screen.onNodeWithText("Utiliser aussi les données mobiles").assertIsDisplayed()
         screen.onNodeWithText("Voir les 15 autres dossiers").performClick()
         screen.onNodeWithText("Voir les 15 autres dossiers").assertDoesNotExist()
-    }
-
-    @Test
-    fun `dossiers de Drive sans envoi en cours`() {
-        show("2026", 2026, plan = false)
-        screen.onNodeWithText("Nouveau dossier").assertIsDisplayed()
-        screen.onNodeWithText("Terminer").assertIsDisplayed()
-        screen.onNodeWithText("Envoyer ici", substring = true).assertDoesNotExist()
-        screen.shot("envoi-dossiers-hors-envoi")
     }
 }

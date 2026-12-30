@@ -59,6 +59,7 @@ import fr.julok.esamsauvegarde.core.queue.QueueTotals
 import fr.julok.esamsauvegarde.drive.DriveEssay
 import fr.julok.esamsauvegarde.drive.DriveFeedback
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.drive.YearReminder
 import fr.julok.esamsauvegarde.drive.rememberDriveConnect
 import fr.julok.esamsauvegarde.drive.rememberReconnect
 import fr.julok.esamsauvegarde.run.Lane
@@ -80,6 +81,7 @@ import fr.julok.esamsauvegarde.ui.ICON_GAP
 import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.LeadIcon
 import fr.julok.esamsauvegarde.ui.ListBody
+import fr.julok.esamsauvegarde.ui.LocalOpenDesk
 import fr.julok.esamsauvegarde.ui.Loading
 import fr.julok.esamsauvegarde.ui.LocalOpenBackup
 import fr.julok.esamsauvegarde.ui.LocalSnackbar
@@ -199,7 +201,8 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
                         "Choisissez une intervention sur le SSD, ou lancez « Sauvegarder et envoyer » dans l'onglet Carte : l'envoi suivra la copie.",
                     )
                 }
-                if (connected) SecondaryAction("Créer un dossier dans Drive", free) { SendModel.organize(context) }
+                if (connected && supports.hasSsd) YearReminder()
+                if (connected) SecondaryAction("Ranger dans Drive", onClick = LocalOpenDesk.current)
             }
         } else {
             val questions: (@Composable () -> Unit)? = if (!connected || standing?.needsLogin == true || supports.ssdQuestion != null) {
@@ -379,6 +382,8 @@ private fun QueueList(
             if (showArrived) lines(arrived, live, free, remove)
         }
         if (run != null) item(key = "vitesse") { RunDetails(run) }
+        // Impossible pendant un envoi : inutile de le proposer alors.
+        if (!active && coming == null) item(key = "ranger") { SecondaryAction("Ranger dans Drive", onClick = LocalOpenDesk.current) }
         if (queue.items.isNotEmpty()) item(key = "vider") { ClearQueue(queue.hasWork, coming != null, free) }
     }
 }

@@ -3,6 +3,9 @@ package fr.julok.esamsauvegarde.send
 import android.content.Context
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.WithdrawnStore
+import fr.julok.esamsauvegarde.backup.noticeGone
+import fr.julok.esamsauvegarde.backup.openFolder
 import fr.julok.esamsauvegarde.backup.scheduleSend
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
@@ -87,6 +90,8 @@ internal data class SendUi(
     val driveFolders: List<DriveItem> = emptyList(),
     val date: LocalDate = LocalDate.now(),
     val moving: Moving? = null,
+    /** Dernier favori ouvert : il peut être ailleurs que dans le dossier de l'année. */
+    val favorite: String? = null,
 ) {
     val finalPlan: SendPlan? get() = plan?.without(unticked)
     val hasFolders: Boolean get() = entries.any { it.id in chosen && it.isFolder }
@@ -104,8 +109,12 @@ internal data class SendUi(
      */
     val landing: DriveItem?
         get() = drivePath.lastOrNull().let { here ->
-            if (drivePath.size > 1 && moving?.tops?.singleOrNull() == here?.name) drivePath[drivePath.size - 2] else here
+            if (drivePath.size > 1 && !completesFavorite && moving?.tops?.singleOrNull() == here?.name) drivePath[drivePath.size - 2] else here
         }
+
+    /** Un favori qui est déjà l'intervention à envoyer : elle est complétée sur place, son dossier parent peut être inconnu de l'appli. */
+    val completesFavorite: Boolean
+        get() = drivePath.lastOrNull().let { here -> here != null && here.id == favorite && moving?.tops?.singleOrNull() == here.name }
 
     /** Interventions de la même date ou des trois jours précédents d'abord, puis les plus récentes. */
     val sortedDriveFolders: List<DriveItem>
@@ -233,30 +242,29 @@ internal object SendModel {
         val year = DriveSettingsStore.get(context).settings.value.folderFor(ui.interventionYear)
             ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
         val client = client(context)
-        val root = client.getItem(year.id)
-        if (root.trashed) return@act "Le dossier « ${root.name} » est dans la corbeille de Drive. Choisissez-en un autre."
+        val root = client.openFolder(context, year.id, year.name, "Choisissez-en un autre.")
         val folders = client.listChildren(root).filter { it.isFolder }
         mutable.update { it.copy(step = SendStep.DESTINATION, drivePath = listOf(root), driveFolders = folders) }
         null
     }
 
-    /** Range Drive sans rien envoyer : mêmes dossiers, même création, sans fichier. */
-    fun organize(context: Context) = act(context, "Lecture de Drive...") {
-        val year = DriveSettingsStore.get(context).settings.value.folderFor(LocalDate.now().year)
-            ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
+    fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }
+
+    /** Dossier gardé en favori, qui peut être ailleurs que dans celui de l'année. */
+    fun openFavorite(context: Context, id: String) = act(context, "Lecture de Drive...") {
         val client = client(context)
-        val root = client.getItem(year.id)
-        if (root.trashed) return@act "Le dossier « ${root.name} » est dans la corbeille de Drive. Choisissez-en un autre."
-        val folders = client.listChildren(root).filter { it.isFolder }
-        mutable.update { SendUi(SendStep.DESTINATION, it.busy, drivePath = listOf(root), driveFolders = folders) }
+        val name = DriveSettingsStore.get(context).settings.value.favorites.firstOrNull { it.id == id }?.name ?: "Ce dossier"
+        val folder = client.openFolder(context, id, name)
+        if (folder.canAddChildren == false) return@act "Votre compte n'a pas le droit d'ajouter des fichiers dans « ${folder.name} »."
+        val folders = client.listChildren(folder).filter { it.isFolder }
+        mutable.update { it.copy(drivePath = it.drivePath.take(1) + folder, driveFolders = folders, favorite = folder.id) }
         null
     }
 
-    fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }
-
     private fun openDrive(context: Context, move: (List<DriveItem>) -> List<DriveItem>) = act(context, "Lecture de Drive...") {
         val path = move(mutable.value.drivePath)
-        val folders = client(context).listChildren(path.last()).filter { it.isFolder }
+        val client = client(context)
+        val folders = client.listChildren(client.openFolder(context, path.last().id, path.last().name)).filter { it.isFolder }
         mutable.update { it.copy(drivePath = path, driveFolders = folders) }
         null
     }
@@ -306,7 +314,9 @@ internal object SendModel {
         val client = client(context)
         val roots = left.map { state.pathOf(it.folderId).first() }.distinct()
         val refused = failureGroups(left).firstOrNull { it.otherFolder }?.items?.first()
-        val states = roots.associateWith { client.folderState(checkNotNull(it.driveId)) }
+        // Tous, même après le premier refus : un dossier perdu retire des copies du bilan.
+        fun stateOf(id: String) = client.folderState(id).also { if (it.losesCopies) noticeGone(context, id, isFolder = true, drive = client) }
+        val states = roots.associateWith { stateOf(checkNotNull(it.driveId)) }
         val root = roots.firstOrNull { states[it] != FolderState.OPEN }
             ?: refused?.let { state.pathOf(it.folderId).first() } ?: roots.first()
         val files = state.leftUnder(root.id)
@@ -320,7 +330,7 @@ internal object SendModel {
         val fresh = SendUi(SendStep.DESTINATION, mutable.value.busy, moving = moving, date = moving.guess?.date ?: LocalDate.now())
         val store = DriveSettingsStore.get(context)
         var year = store.settings.value.folderFor(fresh.interventionYear)
-        while (year != null && !client.canReceive(year.id)) {
+        while (year != null && stateOf(year.id) != FolderState.OPEN) {
             val lost = year.id
             // Le dossier actuel se remplace avec Google. Un ancien s'oublie, sinon la prochaine sauvegarde y retournerait.
             if (lost == store.settings.value.folder?.id) {
@@ -348,7 +358,7 @@ internal object SendModel {
         val queue = QueueStore.get(context)
         // Tout s'enregistre d'abord : si le téléphone est plein, l'envoi en cours n'a pas été arrêté pour rien.
         val refused = failureGroups(queue.state.value.leftUnder(moving.rootId)).filter { it.otherFolder }.flatMap { it.items }
-        queue.retarget(moving.rootId, TargetFolder(target.id, target.name))
+        queue.retarget(moving.rootId, TargetFolder(target.id, target.name), withoutTop = ui.completesFavorite)
         refused.forEach { queue.retry(it.id) }
         queue.updateSettings { it.copy(paused = false, blockedBy = null) }
         queue.retryNow()
@@ -513,6 +523,8 @@ internal object SendModel {
     /** Remet un fichier retiré il y a quelques secondes. L'envoi a pu se terminer sans lui : il repart, sauf en pause. */
     fun restore(context: Context, item: QueueItem) = order(context, "Remise dans la file...") {
         val queue = QueueStore.get(context)
+        // Arrivé juste avant son retrait, puis mis à la corbeille : remis dans la file, il rendrait sa copie à la carte.
+        if (item.status.isArrived && item.upload.sha256 in WithdrawnStore(context).hashes) return@order "La copie de ce fichier dans Drive ne compte plus : choisissez-le de nouveau pour le renvoyer."
         if (!queue.restore(item)) return@order "La file a changé entre-temps : ce fichier n'y a pas été remis. Il est sur le SSD, vous pouvez le choisir de nouveau."
         val settings = queue.state.value.settings
         if (queue.item(item.id)?.status != ItemStatus.PENDING || settings.paused || settings.blockedBy != null) null else schedule(context, queue)

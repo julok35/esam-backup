@@ -2,9 +2,10 @@
 # l'APK signé se fait hors de GitHub, avec la clé d'essai gardée hors du dépôt.
 name: Android
 
+# Aussi sur main : une demande de fusion ne peut reprendre que les bibliothèques gardées par main. Sans
+# elles, chaque contrôle retélécharge tout et Maven Central finit par refuser (erreur 429).
 on:
   push:
-    branches-ignore: [main]
     paths:
       - 'android/**'
       - '.github/workflows/android.yml'

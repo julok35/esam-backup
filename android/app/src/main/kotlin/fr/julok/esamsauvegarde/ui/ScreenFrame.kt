@@ -78,6 +78,9 @@ internal val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
 /** Titre d'un onglet, posé en tête de son contenu : le bandeau porte déjà le nom de l'appli. */
 private val LocalScreenTitle = compositionLocalOf<String?> { null }
 
+/** Ouvre le rangement du Drive. */
+internal val LocalOpenDesk = staticCompositionLocalOf<() -> Unit> { {} }
+
 /** Au-delà, les lignes deviennent trop longues à lire, téléphone couché. */
 internal val CONTENT_WIDTH = 640.dp
 

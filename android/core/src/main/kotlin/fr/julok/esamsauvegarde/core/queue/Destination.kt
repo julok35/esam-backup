@@ -6,6 +6,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.DriveUpload
 import fr.julok.esamsauvegarde.core.drive.FolderState
 import fr.julok.esamsauvegarde.core.drive.SET_ASIDE
 import fr.julok.esamsauvegarde.core.drive.UploadState
@@ -22,12 +23,19 @@ internal class Destination(
     private val queue: UploadQueue, private val client: DriveClient,
     /** Vrai si l'envoi de ce fichier est encore en cours. */
     private val isLeaving: (Long) -> Boolean,
+    private val support: QueueSupport,
 ) {
     /** Nom et contenu promis à un fichier dont l'envoi a commencé. */
     private class Promise(val name: String, val sha256: String?)
 
     /** Contenu connu d'un dossier de Drive. */
-    private class Content(val folder: DriveItem, val items: MutableList<DriveItem>, val taken: MutableMap<Long, Promise>)
+    private inner class Content(val folder: DriveItem, val items: MutableList<DriveItem>, val taken: MutableMap<Long, Promise>) {
+        /** Envoyés ici, puis déplacés avec Google Drive : la file s'en souvient. Leur nom est libre ici. */
+        var movedAway: List<DriveItem> = emptyList()
+
+        /** Les mêmes, et ceux que l'appli a déplacés, d'après la note laissée sur eux. Demandé seulement au besoin. */
+        val moved by lazy { movedAway + client.listMovedFrom(folder) }
+    }
 
     /** Par identifiant de Drive : le même dossier peut être désigné directement, ou par celui qui le contient. */
     private val contents = mutableMapOf<String, Content>()
@@ -40,13 +48,16 @@ internal class Destination(
     @Synchronized
     fun arrange(item: QueueItem, state: UploadState): Arrangement {
         val content = contentOf(item.folderId)
-        val files = content.items.filterNot { it.isFolder }
         // Un fichier marqué abîmé ne tient jamais lieu de copie, même si son contenu est bon : l'appli demande de le supprimer.
         val refused = queue.state.value.items.flatMapTo(HashSet()) { other -> other.upload.damaged.map { it.id } } +
             queue.state.value.loose.filter { it.isWrong }.mapNotNull { it.upload.fileId }
-        val usable = files.filterNot { it.isSetAside || it.id in refused }
-        usable.firstOrNull { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }
-            ?.let { return Arrangement.AlreadyThere(it.id) }
+        fun DriveItem.isCopy() = !isSetAside && id !in refused && holds(state)
+        // La liste montre parfois encore un fichier tout juste mis à la corbeille : Drive, interrogé sur lui seul, fait foi.
+        fun DriveItem.isStillCopy() = isCopy() && existing(id, state.sha256).let { it != null && !it.isSetAside }
+        content.items.firstOrNull { it.isStillCopy() }?.let { return Arrangement.AlreadyThere(it.id) }
+        content.items.removeAll { it.isCopy() }
+        content.moved.firstOrNull { it.isStillCopy() }?.let { return Arrangement.AlreadyThere(it.id) }
+        val files = content.items.filterNot { it.isFolder }
         // Un autre fichier de la file l'envoie en ce moment : l'attendre, sinon Drive garderait le contenu en double.
         // Reçu mais pas encore vérifié, il compte aussi : la liste de Drive peut ne pas le montrer.
         if (state.sha256 != null && (isPromised(content, item, state.sha256) || isUnverified(content, item, state.sha256))) {
@@ -70,6 +81,7 @@ internal class Destination(
         return Arrangement.Send(state.copy(parentId = content.folder.id, name = name))
     }
 
+    private fun DriveItem.holds(state: UploadState) = !isFolder && sha256 != null && sha256 == state.sha256 && size == state.size
     private fun isPromised(content: Content, item: QueueItem, sha256: String) =
         content.taken.any { (id, promise) -> id != item.id && promise.sha256 == sha256 && isLeaving(id) }
 
@@ -136,6 +148,26 @@ internal class Destination(
         driveIds.clear()
     }
 
+    /**
+     * Regarde si ce dossier, ou un de ceux qui le contiennent, a quitté Drive, sans rien décider d'autre. Du plus haut
+     * au plus bas : ce qui manque au-dessus manque aussi dessous. Une panne de réseau ne dit rien : ce sera refait.
+     */
+    @Synchronized
+    fun look(folderId: Long) {
+        try {
+            queue.state.value.pathOf(folderId).mapNotNull { it.driveId }.firstOrNull { existing(it) == null }
+        } catch (e: IOException) {
+            if ((e as? DriveException)?.reason == DriveUpload.STATE_NOT_SAVED) throw e
+        }
+    }
+
+    /** Ce qui est à la corbeille ou introuvable ne compte plus, avant toute autre décision. */
+    private fun gone(id: String, sha256: String? = null) = try {
+        if (sha256 == null) support.onGone(id) else support.onFileGone(id, sha256)
+    } catch (e: IOException) {
+        throw DriveException(DriveErrorKind.ACTION_REQUIRED, DriveUpload.STATE_NOT_SAVED, "Impossible d'enregistrer l'avancement. Libérez de la place dans le téléphone.")
+    }
+
     private fun drop(id: String) {
         contents.remove(id)?.let { kept[id] = it.taken }
     }
@@ -145,13 +177,14 @@ internal class Destination(
         driveIds[folderId] = folder.id
         contents.getOrPut(folder.id) {
             val listed = client.listChildren(folder)
-            Content(folder, (listed + justSent(folder, listed)).toMutableList(), kept.remove(folder.id).orEmpty().filterKeys(isLeaving).toMutableMap())
+            val (here, elsewhere) = justSent(folder, listed).partition { it.parents.isEmpty() || folder.id in it.parents }
+            Content(folder, (listed + here).toMutableList(), kept.remove(folder.id).orEmpty().filterKeys(isLeaving).toMutableMap()).also { it.movedAway = elsewhere }
         }
     }
 
     /**
      * La liste de Drive a parfois du retard sur un envoi qui vient de finir. Ce que la file dit envoyé et que la
-     * liste ne montre pas est donc demandé un par un ; un fichier supprimé ou déplacé depuis ne compte pas.
+     * liste ne montre pas est donc demandé un par un. Supprimé ou à la corbeille, il ne compte pas ; déplacé, il est ailleurs dans Drive.
      */
     private fun justSent(folder: DriveItem, listed: List<DriveItem>): List<DriveItem> {
         val known = listed.mapTo(HashSet()) { it.id }
@@ -160,7 +193,6 @@ internal class Destination(
             .filter { it.folderId in same && it.status == ItemStatus.SENT }
             .mapNotNull { it.upload.fileId }.distinct().filter { it !in known }
             .mapNotNull { existing(it) }
-            .filter { it.parents.isEmpty() || folder.id in it.parents }
     }
 
     private fun find(folder: QueueFolder): DriveItem {
@@ -181,25 +213,20 @@ internal class Destination(
     }
 
     /** Null si l'élément a été supprimé ou mis à la corbeille depuis. Un dossier sera alors recréé. */
-    private fun existing(id: String): DriveItem? = try {
-        client.getItem(id).takeUnless { it.trashed }
-    } catch (e: DriveException) {
-        if (e.httpCode != 404) throw e
-        null
-    }
+    private fun existing(id: String, sha256: String? = null): DriveItem? = client.findItem(id)?.takeUnless { it.trashed }.also { if (it == null) gone(id, sha256) }
 
     private fun chosenFolder(id: String): DriveItem {
-        val item = try {
-            client.getItem(id)
-        } catch (e: DriveException) {
-            if (e.httpCode != 404) throw e
+        val item = client.findItem(id)
+        if (item == null) {
             val lost = FolderState.MISSING.danger(queue.state.value.arrivedIn(id))
-            throw unavailable("Le dossier d'arrivée est introuvable dans Drive.", lost, "Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.")
+            gone(id)
+            throw unavailable("Le dossier d'arrivée est supprimé, ou votre accès retiré.", lost, "Retrouvez ce dossier ou demandez l'accès, puis reprenez l'envoi.")
         }
         if (item.trashed) {
             // Choisir un autre dossier ne sauve pas ce qui est déjà dans celui-ci : la consigne passe d'abord.
             val lost = FolderState.TRASHED.danger(queue.state.value.arrivedIn(id))
-            throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive.", lost, if (lost != null) "Ensuite, reprenez l'envoi." else "Sortez-le de la corbeille, puis reprenez l'envoi.")
+            gone(id)
+            throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive.", lost, "Sortez-le de la corbeille avant 30 jours, puis reprenez l'envoi.")
         }
         return writable(item)
     }

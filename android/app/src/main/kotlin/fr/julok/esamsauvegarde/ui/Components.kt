@@ -81,7 +81,7 @@ internal fun LeadIcon(@DrawableRes icon: Int, tint: Color, style: TextStyle = Ma
     Modifier.heightIn(min = with(LocalDensity.current) { style.lineHeight.toDp() }), contentAlignment = Alignment.Center,
 ) { Ico(icon, tint = tint, size = size) }
 
-private const val LARGEST_ICON = 1.6f
+internal const val LARGEST_ICON = 1.6f
 
 /** Entre une icône et son texte, partout. */
 internal val ICON_GAP = 8.dp
@@ -140,9 +140,9 @@ internal fun Group(gap: Dp = 12.dp, content: @Composable ColumnScope.() -> Unit)
 /** Précisions courtes, sur une ligne : « 08:12 · 270 Mo ». */
 internal fun meta(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" · ")
 
-/** Consigne ou information. Sur plusieurs lignes : la cause en titre, la sortie à la fin, et entre les deux ce qui est en danger. Seul un problème est lu dès son apparition par TalkBack, comme [Answer] : plusieurs blocs ne parlent pas à la suite. */
+/** Consigne ou information. Sur plusieurs lignes : la cause en titre, la sortie à la fin, et entre les deux ce qui est en danger. [list] : après le titre, des lignes de même rang. Seul un problème est lu dès son apparition par TalkBack, comme [Answer] : plusieurs blocs ne parlent pas à la suite. */
 @Composable
-internal fun Notice(text: String, tone: Tone = Tone.FAILURE) = Row(
+internal fun Notice(text: String, tone: Tone = Tone.FAILURE, list: Boolean = false) = Row(
     Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { if (tone == Tone.FAILURE) liveRegion = LiveRegionMode.Polite },
     horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
@@ -150,10 +150,10 @@ internal fun Notice(text: String, tone: Tone = Tone.FAILURE) = Row(
     val lines = text.lines()
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         lines.forEachIndexed { i, line ->
-            val danger = i > 0 && i < lines.lastIndex
+            val danger = !list && i > 0 && i < lines.lastIndex
             Text(
                 unbreakable(line), color = if (danger) EsamColors.of(tone) else EsamColors.text,
-                style = if (danger || i < lines.lastIndex) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                style = if (danger || i == 0 && lines.size > 1) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
             )
         }
     }
@@ -351,7 +351,7 @@ internal fun SwitchLine(label: String, detail: String?, checked: Boolean, enable
 internal fun CheckLine(label: String, detail: String?, checked: Boolean, onChange: () -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = { onChange() }).heightIn(min = 56.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
     Checkbox(checked, onCheckedChange = null)
     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

@@ -39,6 +39,16 @@ class DriveException(
     /** Vrai si l'erreur n'a pas été reconnue : la cause affichée est alors générale. */
     val isUnknown: Boolean get() = !DriveErrors.isKnown(reason)
 
+    /** Google répond que l'élément n'existe pas, ou plus pour ce compte. Ni une panne, ni un droit ou un jeton refusé. */
+    val isNotFound: Boolean get() = httpCode == 404
+
+    /**
+     * Google refuse cet élément-là, et réessayer n'y changera rien. Ni une panne, ni une limite de débit, ni un refus qui vaut
+     * pour toute l'appli, ni un refus sans motif de Google, qu'un réseau d'hôtel peut inventer.
+     */
+    val refusesItem: Boolean
+        get() = kind == DriveErrorKind.ACTION_REQUIRED && httpCode in 400..499 && !isNotFound && reason != UNKNOWN && !DriveErrors.isForWholeApp(reason)
+
     companion object {
         const val UNKNOWN = "unknown"
     }
@@ -82,6 +92,14 @@ internal object DriveErrors {
             "Google Drive API n'est pas activée dans le projet Google Cloud. Activez-la, puis réessayez.",
         "dailyLimitExceeded" to "Limite quotidienne de Google atteinte. Réessayez demain.",
     )
+
+    /** Refus du compte, de l'autorisation ou du projet Google : ils ne disent rien d'un fichier en particulier. */
+    private val wholeApp = setOf(
+        "domainPolicy", "admin_policy_enforced", "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+        "accessNotConfigured", "SERVICE_DISABLED", "dailyLimitExceeded", "storageQuotaExceeded", "quotaExceeded",
+    )
+
+    fun isForWholeApp(reason: String) = reason in wholeApp
 
     fun isKnown(reason: String) = reason in actionMessages || reason in temporaryReasons
 

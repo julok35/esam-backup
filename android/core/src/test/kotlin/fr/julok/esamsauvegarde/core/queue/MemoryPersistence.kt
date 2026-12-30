@@ -35,7 +35,13 @@ class MemoryPersistence(@Volatile var saved: QueueSnapshot = QueueSnapshot()) : 
         write { old -> old.copy(folders = old.folders.map { if (it.id == folder.id) folder else it }) }
 
     override fun save(settings: QueueSettings) = write { it.copy(settings = settings) }
-    override fun remove(itemIds: Set<Long>) = write { old -> old.copy(items = old.items.filterNot { it.id in itemIds }) }
     override fun saveLoose(copies: List<LooseCopy>) = write { it.copy(loose = copies) }
-    override fun clear() = write { QueueSnapshot(loose = it.loose) }
+    override fun remove(itemIds: Set<Long>, kept: Set<PastArrival>) =
+        write { old -> old.copy(items = old.items.filterNot { it.id in itemIds }, past = old.past + kept) }
+    override fun lose(itemIds: Set<Long>, past: Set<PastArrival>) =
+        write { old -> old.copy(items = old.items.filterNot { it.id in itemIds }, past = old.past - past) }
+    override fun relocate(folders: List<QueueFolder>, changed: List<QueueItem>, before: Set<PastArrival>, after: Set<PastArrival>) = write { old ->
+        old.copy(folders = old.folders + folders, items = old.items.map { item -> changed.firstOrNull { it.id == item.id } ?: item }, past = old.past - before + after)
+    }
+    override fun clear(kept: Set<PastArrival>) = write { QueueSnapshot(past = it.past + kept, loose = it.loose) }
 }

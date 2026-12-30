@@ -4,8 +4,8 @@ package fr.julok.esamsauvegarde
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Looper
 import android.os.Environment
+import android.os.Looper
 import android.os.Process
 import android.os.storage.StorageManager
 import fr.julok.esamsauvegarde.backup.BackupJob
@@ -17,6 +17,7 @@ import fr.julok.esamsauvegarde.backup.Operation
 import fr.julok.esamsauvegarde.backup.PluggedCard
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.noticeGone
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.core.backup.BackupListener
@@ -40,10 +41,13 @@ import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.QueueBatch
 import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
+import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
+import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.storage.ReadChannel
 import fr.julok.esamsauvegarde.core.storage.ReadableFile
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -51,11 +55,13 @@ import fr.julok.esamsauvegarde.core.storage.VerificationChannel
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunSession
+import fr.julok.esamsauvegarde.send.QueueStore
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -306,6 +312,30 @@ class EngineSafetyTest {
         assertEquals(session.text, RunOutcome.INTERRUPTED, session.outcome)
         assertTrue(session.text, "Reprendre" in session.text && "Gardez la carte" in session.text)
         assertEquals(null, BackupMemory(context).operation?.safety)
+    }
+
+    @Test
+    fun `dossier perdu vu par l'envoi pendant la copie, le bilan de fin le decompte`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        val hashes = hashesOf(cardId).toList()
+        assertTrue(CardBook(SsdStore(context, FakeDocuments.tree(SSD))).confirmOnDrive(cardId, hashes.toSet(), isoInstant(2)))
+        val queue = runBlocking(Dispatchers.IO) {
+            QueueStore.get(context).also { queue ->
+                queue.add(SendPlan("Avant", listOf(PlannedFile(listOf("Dolly"), "x.MP4", listOf(SourcePart("content://x", 1)), 1, 0, "video/mp4"))), TargetFolder("annee", "2026"), 5)
+                queue.modify(queue.state.value.items.single().id) { it.copy(status = ItemStatus.SENT, upload = it.upload.copy(sha256 = hashes[0])) }
+            }
+        }
+        val fresh = File(sd, "DCIM/101MEDIA/DJI_0003.MP4").apply { writeBytes(bytes(500, 4)) }.apply { setLastModified(1_792_000_100_000) }
+        val seen = AtomicInteger()
+        FakeDocuments.before = { action, id ->
+            if (action == "ouvrir:r" && id.endsWith(fresh.name) && id.startsWith(CARD) && seen.getAndIncrement() == 0) noticeGone(context, "annee")
+        }
+        val session = Session { }
+        runBlocking(Dispatchers.IO) { startJob(session, send = true) }
+        assertTrue("vu pendant la copie", seen.get() > 0)
+        assertTrue(queue.state.value.items.none { it.upload.sha256 == hashes[0] })
+        assertEquals(session.text, 1, BackupMemory(context).operation?.safety?.older)
     }
 
     @Test

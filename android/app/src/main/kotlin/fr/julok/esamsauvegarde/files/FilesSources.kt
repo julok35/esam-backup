@@ -57,7 +57,8 @@ internal class SsdView(context: Context, tree: Uri) {
     private val sizes = ConcurrentHashMap<List<String>, Map<String, Long>>()
     private val opened = ConcurrentHashMap<String, List<LocalEntry>>()
     private val files = IndexStore(store).peekOrNull().let { index ->
-        val sent = CardBook(store).load()?.flatMapTo(HashSet()) { it.onDrive.orEmpty() }
+        // Mis à la corbeille depuis l'appli : la fiche ne le compte plus, mais il a bien été envoyé.
+        val sent = CardBook(store).load()?.flatMapTo(HashSet(store.withdrawn)) { it.onDrive.orEmpty() }
         SsdFiles(index ?: MediaIndex(), indexLost = index == null, sentBefore = sent, ::sizeAt)
     }
 

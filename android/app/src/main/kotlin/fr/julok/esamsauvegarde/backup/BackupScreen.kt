@@ -110,6 +110,7 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
             // Avant l'avancement : à lire à l'arrêt, avant de verrouiller.
             ui.error?.let { Notice(it, ui.errorTone) }
             // Un support à rebrancher passe avant tout : « Vous pouvez partir » serait alors faux.
+            CardsNotice(departure)
             if (departure != null && !run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
             RunProgress(run)
             if (departure?.needsAction == true && run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
@@ -163,6 +164,7 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             }
             val safety = operation?.safety
             val departure = ui.departure
+            CardsNotice(departure)
             if (departure?.needsAction == true && operation?.send == true && (safety == null || safety.sent < safety.toSend)) {
                 DepartureNotice(departure, copying = false, onReconnect)
             }
@@ -287,7 +289,10 @@ private fun LastBackup(ui: BackupUi, card: PluggedCard, operation: Operation, sa
             // Réussite : la première phrase détaille ce nombre, ou ne fait que le répéter. Sinon, elle dit quoi faire.
             lines.firstOrNull()?.takeIf { safety.complete && NOTHING_MORE !in it },
         )
-        CopyPlace("Drive : ${driveText(safety)}", driveTone(safety).let { if (it == Tone.SUCCESS) reached(copies == 2) else it })
+        CopyPlace(
+            "Drive : ${driveText(safety, lost = operation.lost.count { it in operation.hashes })}",
+            driveTone(safety).let { if (it == Tone.SUCCESS) reached(copies == 2) else it },
+        )
         MessageLines(lines.drop(if (safety.complete) 1 else 0))
         // Branchée, sa réponse est déjà en tête d'écran.
         if (!isPlugged) MessageLines(listOf(awayAdvice(operation, safety, ui.cards)))
@@ -321,9 +326,12 @@ private fun driveTone(safety: CardSafety): Tone = when {
     else -> Tone.INFO
 }
 
-private fun driveText(safety: CardSafety): String = when {
+/** [lost] : fichiers de cet envoi mis depuis à la corbeille. Rien ne les renvoie tout seul. */
+private fun driveText(safety: CardSafety, lost: Int): String = when {
     safety.toSend == 0 -> "rien d'envoyé avec cette sauvegarde"
     safety.sent == safety.toSend -> "${files(safety.sent)} ${if (safety.sent > 1) "vérifiés" else "vérifié"}"
+    lost > 0 && safety.sent + safety.sendFailed + lost >= safety.toSend ->
+        "${safety.sent} sur ${safety.toSend}, $lost ${if (lost > 1) "ne comptent plus" else "ne compte plus"}. Pour renvoyer, analysez de nouveau la carte."
     safety.sendFailed > 0 -> "${safety.sent} sur ${safety.toSend}, ${safety.sendFailed} en échec à relancer dans l'onglet Envoi"
     else -> "${files(safety.toSend)} à envoyer. Gardez le SSD branché."
 }
