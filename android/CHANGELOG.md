@@ -56,6 +56,7 @@ le téléphone.
 - **Grave** : un fichier jamais copié pouvait être écarté parce qu'il avait le même nom, la même taille et presque
   la même date qu'une copie connue, alors que l'appli disait « Sauvegarde terminée ». Un fichier n'est plus écarté
   sans lecture que s'il a déjà été contrôlé sur cette carte.
+- Dossier mis à la corbeille de Drive pendant un envoi interrompu : l'appli ne renvoie plus le fichier entier dans la corbeille.
 - Droit d'écriture retiré sur un dossier déjà utilisé : l'envoi s'arrête et l'explique, au lieu d'échouer fichier par fichier.
 - Un fichier marqué « abîmé, ne pas utiliser » ne compte plus comme copie dans Drive : il est renvoyé.
 - Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double.

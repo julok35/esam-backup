@@ -229,7 +229,19 @@ internal class ResumableUploader(private val context: UploadContext) {
     /** Session expirée ou inconnue : peut-être parce que l'envoi était en fait terminé. */
     private fun replaceSession() {
         context.journal.log("session_lost", mapOf("confirmed_bytes" to state.confirmedBytes))
-        findFinished()?.let { return finish(it) }
+        val finished = try {
+            findFinished()
+        } catch (e: DriveException) {
+            // Le dossier lui-même n'existe plus.
+            if (e.httpCode != 404) throw e
+            null
+        }
+        finished?.let { return finish(it) }
+        if (context.client.isGone(state.parentId)) {
+            // Rouvrir ici enverrait tout dans la corbeille : l'arrivée doit être choisie de nouveau.
+            save(state.copy(attemptId = UploadState.newAttemptId(), sessionUri = null, confirmedBytes = 0))
+            throw StalledException(DriveException(DriveErrorKind.TEMPORARY, DriveUpload.FOLDER_GONE, "Le dossier d'arrivée n'est plus dans Drive."))
+        }
         if (++lostSessions > config.maxLostSessions) {
             throw DriveException(
                 DriveErrorKind.ACTION_REQUIRED, "sessionLost",
