@@ -96,6 +96,10 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         contents.remove(folderId)
     }
 
+    /** Un dossier a disparu : ceux du dessus ont pu disparaître avec lui. */
+    @Synchronized
+    fun forgetAll() = contents.clear()
+
     private fun contentOf(folderId: Long): Content = contents[folderId] ?: run {
         val folder = find(checkNotNull(queue.folder(folderId)) { "Dossier inconnu" })
         val listed = client.listChildren(folder)

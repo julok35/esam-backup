@@ -282,5 +282,8 @@ class DriveUpload(
 
         /** Aucune réponse de Google, contrairement à un refus de sa part. */
         const val NETWORK = "network"
+
+        /** Le dossier de l'envoi commencé a quitté Drive : le suivant repassera par le choix du dossier. */
+        const val FOLDER_GONE = "folderGone"
     }
 }

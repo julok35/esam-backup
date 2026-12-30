@@ -133,6 +133,14 @@ class DriveClient(
         return found.filterNot { it.trashed }
     }
 
+    /** Vrai si l'élément est à la corbeille, supprimé ou plus accessible. */
+    fun isGone(id: String): Boolean = try {
+        getItem(id).trashed
+    } catch (e: DriveException) {
+        if (e.httpCode != 404) throw e
+        true
+    }
+
     /** Fichier complet déjà créé par l'envoi [attemptId], ou null. Google ne liste que des envois terminés. */
     fun findUploaded(attemptId: String, parentId: String): DriveItem? {
         require(ATTEMPT_ID.matches(attemptId)) { "Identifiant d'essai incorrect" }

@@ -311,7 +311,14 @@ class QueueRunner(
             UploadStatus.CANCELLED -> Unit
             UploadStatus.AUTHORIZATION_REQUIRED -> end(QueueStatus.BLOCKED, result.message)
             UploadStatus.SOURCE_LOST -> sourceLost(item, result)
-            UploadStatus.STALLED -> if (result.reason == DriveUpload.NETWORK) offline(item) else retryLater(item, SLOW_DRIVE)
+            UploadStatus.STALLED -> when (result.reason) {
+                DriveUpload.NETWORK -> offline(item)
+                DriveUpload.FOLDER_GONE -> {
+                    destination.forgetAll()
+                    retryLater(item, "Le dossier d'arrivée n'est plus dans Drive.")
+                }
+                else -> retryLater(item, SLOW_DRIVE)
+            }
             UploadStatus.SOURCE_CHANGED -> retryLater(item, "Le fichier du SSD a changé pendant l'envoi.")
             UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
             UploadStatus.MISMATCH -> {

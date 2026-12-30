@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
+import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
@@ -29,6 +30,7 @@ import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.GoogleAuth
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunNotifications
+import fr.julok.esamsauvegarde.ui.files
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -373,10 +375,62 @@ internal object SendModel {
     }
 
     fun pause(context: Context) = act("Mise en pause...") {
-        QueueStore.get(context).updateSettings { it.copy(paused = true) }
-        SendJobService.pause(context)
+        hold(context, QueueStore.get(context))
         null
     }
+
+    private fun hold(context: Context, queue: UploadQueue) {
+        queue.updateSettings { it.copy(paused = true) }
+        SendJobService.pause(context)
+        RunNotifications.paused(context, pausedText(queue.state.value), SendOrderReceiver.resume(context))
+    }
+
+    private fun pausedText(queue: QueueSnapshot): String {
+        val left = queue.items.count { it.status == ItemStatus.PENDING }
+        return if (left == 0) "Il reprendra où il en était." else "Reste ${files(left)}. L'envoi reprendra où il en était."
+    }
+
+    /** Vrai s'il reste quelque chose à envoyer, ou une copie en cours qui va remplir la file. */
+    private fun expectsWork(context: Context, queue: UploadQueue) =
+        queue.state.value.hasWork || QueueFeed.state.value != null || BackupMemory(context).operation?.awaitsBackup == true
+
+    /** « Mettre en pause » dans la notification. [done] est toujours appelé, une fois l'ordre exécuté ou écarté. */
+    fun pauseFromNotification(context: Context, done: () -> Unit) = order("Mise en pause...", done) {
+        val queue = QueueStore.get(context)
+        // Dernier fichier arrivé entre-temps : la pause resterait posée sur le prochain envoi, que personne n'a voulu arrêter.
+        if (expectsWork(context, queue)) hold(context, queue)
+        null
+    }
+
+    /** « Reprendre » dans la notification. Ne lève que la pause, et seulement si Android accepte l'envoi. */
+    fun resumeFromNotification(context: Context, done: () -> Unit) = order("Reprise...", done) {
+        val queue = QueueStore.get(context)
+        val settings = queue.state.value.settings
+        if (!settings.paused || !expectsWork(context, queue)) {
+            // Déjà repris dans l'appli, ou plus rien à envoyer.
+            RunNotifications.clearPaused(context)
+            return@order null
+        }
+        settings.blockedBy?.let { cause ->
+            // Une cause qui demande un geste dans l'appli ne se lève pas d'ici.
+            RunNotifications.paused(context, "$cause Appuyez ici pour ouvrir l'appli.", resume = null)
+            return@order null
+        }
+        queue.updateSettings { it.copy(paused = false) }
+        queue.retryNow()
+        val accepted = try {
+            SendJobService.schedule(context, queue)
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (accepted) return@order null
+        // Appli hors de l'écran, Android peut refuser. La pause est remise : sinon plus rien ne dirait que l'envoi est arrêté.
+        queue.updateSettings { it.copy(paused = true) }
+        RunNotifications.paused(context, REFUSED_FROM_NOTIFICATION, resume = null)
+        null
+    }
+
+    private const val REFUSED_FROM_NOTIFICATION = "Android n'a pas laissé repartir l'envoi d'ici. Appuyez ici pour ouvrir l'appli, puis sur « Reprendre l'envoi »."
 
     /** Relance un échec, ou tous ceux qu'une relance peut réparer. */
     fun retry(context: Context, id: Long? = null) = act("Relance...") {
@@ -390,14 +444,16 @@ internal object SendModel {
 
     /** [onRemoved] reçoit le fichier une fois son retrait enregistré, pour pouvoir l'annuler. */
     fun remove(context: Context, id: Long, onRemoved: (QueueItem) -> Unit) = act("Retrait de la file...") {
-        QueueStore.get(context).remove(setOf(id)).firstOrNull()?.let(onRemoved)
+        val queue = QueueStore.get(context)
+        queue.remove(setOf(id)).firstOrNull()?.let(onRemoved)
+        if (!queue.state.value.hasWork) RunNotifications.clearPaused(context)
         null
     }
 
     /** Remet un fichier retiré il y a quelques secondes. L'envoi a pu se terminer sans lui : il repart, sauf en pause. */
-    fun restore(context: Context, item: QueueItem) = act("Remise dans la file...", wait = true) {
+    fun restore(context: Context, item: QueueItem) = order("Remise dans la file...") {
         val queue = QueueStore.get(context)
-        if (!queue.restore(item)) return@act "La file a changé entre-temps : ce fichier n'y a pas été remis. Il est sur le SSD, vous pouvez le choisir de nouveau."
+        if (!queue.restore(item)) return@order "La file a changé entre-temps : ce fichier n'y a pas été remis. Il est sur le SSD, vous pouvez le choisir de nouveau."
         val settings = queue.state.value.settings
         if (item.status != ItemStatus.PENDING || settings.paused || settings.blockedBy != null) null else schedule(context, queue)
     }
@@ -407,6 +463,7 @@ internal object SendModel {
         SendJobService.pause(context)
         val queue = QueueStore.get(context)
         queue.clear()
+        RunNotifications.clearPaused(context)
         // Une sauvegarde en cours, dont aucun fichier n'était encore dans la file, aura besoin de l'envoi.
         schedule(context, queue)
     }
@@ -424,28 +481,39 @@ internal object SendModel {
     private fun google(context: Context) = DriveClient(GoogleAuth(context)) { http }
 
     /** Une action à la fois. [action] retourne un message d'erreur, ou null. */
-    /** [wait] : attend la fin de l'action en cours au lieu d'être ignorée. Pour un geste qui ne pourra pas être refait. */
-    private fun act(label: String, wait: Boolean = false, action: suspend () -> String?) {
-        if (!wait && !turn.tryLock()) return
-        if (!wait) mutable.update { it.copy(busy = label, error = null) }
+    private fun act(label: String, action: suspend () -> String?) {
+        if (!turn.tryLock()) return
+        mutable.update { it.copy(busy = label, error = null) }
+        scope.launch { perform(action) }
+    }
+
+    /** Attend la fin de l'action en cours au lieu d'être ignoré : pour un geste qui ne pourra pas être refait. */
+    private fun order(label: String, done: () -> Unit = {}, action: suspend () -> String?) {
         scope.launch {
-            if (wait) {
+            try {
                 turn.lock()
                 mutable.update { it.copy(busy = label, error = null) }
+                perform(action)
+            } finally {
+                done()
             }
-            val problem = try {
-                action()
-            } catch (e: StorageException) {
-                CopyMessages.problem(StorageSide.DESTINATION, e.problem)
-            } catch (e: DriveException) {
-                e.userMessage
-            } catch (_: IOException) {
-                "Pas de réponse. Vérifiez la connexion Internet, puis réessayez."
-            } catch (e: RuntimeException) {
-                "Action impossible (${e.javaClass.simpleName}). Réessayez."
-            }
-            mutable.update { it.copy(busy = null, error = problem) }
-            turn.unlock()
         }
+    }
+
+    /** À appeler une fois son tour pris ; le rend toujours. */
+    private suspend fun perform(action: suspend () -> String?) {
+        val problem = try {
+            action()
+        } catch (e: StorageException) {
+            CopyMessages.problem(StorageSide.DESTINATION, e.problem)
+        } catch (e: DriveException) {
+            e.userMessage
+        } catch (_: IOException) {
+            "Pas de réponse. Vérifiez la connexion Internet, puis réessayez."
+        } catch (e: RuntimeException) {
+            "Action impossible (${e.javaClass.simpleName}). Réessayez."
+        }
+        mutable.update { it.copy(busy = null, error = problem) }
+        turn.unlock()
     }
 }
