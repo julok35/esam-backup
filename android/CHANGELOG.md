@@ -40,7 +40,7 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 ### À savoir
 
 - Une suppression faite directement dans Google Drive n'est pas détectée par le bilan de la carte.
-- La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli.
+- La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli. Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
 - La notification peut afficher deux « temps restant » différents.
 
 ## Versions précédentes

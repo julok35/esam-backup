@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `04e5ddc`, destinée à devenir
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `f59d353`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
@@ -30,6 +30,8 @@
   « Créer un dossier dans Drive » depuis l'onglet Envoi vide, échecs en tête de l'onglet Envoi.
 - **Présentation** : charte ESAM, thèmes clair et sombre, grandes polices (`PRODUCT.md`, `DESIGN.md`).
 - **Rien n'a été essayé sur un téléphone.**
+
+Lot 5 : les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
 
 ## Comment lire les tableaux
 

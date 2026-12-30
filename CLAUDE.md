@@ -10,6 +10,7 @@
 > dans `android/core`, pas reliés aux écrans (l'alerte batterie et le rappel du dossier de l'année le sont). Avant de relier la corbeille :
 > toute mise à la corbeille doit retirer la copie du bilan de la carte (`WithdrawnCopies.kt`, et les empreintes
 > `onDrive` des fiches `CardRecord`).
+> Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
 
 ## Contexte
 
