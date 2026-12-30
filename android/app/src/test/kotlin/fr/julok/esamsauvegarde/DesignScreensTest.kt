@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -76,7 +77,7 @@ class FirstLaunchTest {
         waitFor("Drive n'est pas connecté")
         screen.shot("$prefix-2-envoi")
         screen.onNodeWithText("Fichiers").performClick()
-        waitFor("Carte pas encore choisie")
+        waitFor("Pas encore choisie")
         screen.shot("$prefix-3-fichiers")
         screen.onNodeWithText("Historique").performClick()
         waitFor("Chaque sauvegarde et chaque envoi")
@@ -129,7 +130,8 @@ class DesignScreensTest : PluggedScreens() {
         screen.onNode(animals).performScrollTo().performTextInput("Ficelle")
         screen.onNodeWithText("Fichiers").performClick()
         waitFor("Actualiser")
-        screen.onNodeWithText("Carte").performClick()
+        // Aussi le nom du premier support de la liste : l'onglet est le dernier.
+        screen.onAllNodesWithText("Carte").onLast().performClick()
         waitFor("Ficelle")
         screen.onNodeWithContentDescription("Retour").performClick()
         analyse()

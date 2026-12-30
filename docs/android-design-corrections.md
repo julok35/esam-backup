@@ -14,7 +14,7 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | P0-1 Rouge et vert l'un sous l'autre dans Envoi | Un seul bloc orange : les fichiers sont arrivés, un autre est à supprimer | **envoi-abime** |
 | P0-2 « Réussi et vérifié » en vert avec une seule copie | « Copiée sur le SSD et vérifiée », neutre ; la notification dit s'il ne faut pas formater | **etat-historique-ouvert** ; test « titre de la notification de fin » |
 | P0-3 « Carte jamais sauvegardée » au-dessus de sa sauvegarde | Dit que ses fichiers ne sont pas sur le SSD branché, et lequel brancher | **carte-7-bilan** ; `carte-autre-ssd` |
-| P1-1 « Carte pas encore lue » ressemble à un verdict | « Lecture de la carte en cours. » avec un signe d'attente. « Ne pas formater » reste | **carte-1-prete** |
+| P1-1 « Carte pas encore lue » ressemble à un verdict | « Lecture de la carte en cours. » avec un signe d'attente. « Ne pas formater » reste | `carte-1-prete`, si l'image est prise avant la fin de la lecture (ce n'est plus le cas de celle du dépôt) |
 | P1-2 Le bouton plein fait écrire sur un support douteux, deux alertes de même poids | « Choisir un autre support » devient le bouton plein. « Ne pas formater » reste, sur une ligne sous la question | **dur-question-ssd** |
 | P1-3 « Vous pouvez partir » en alerte | Neutre, « sans envoi pour l'instant » ; « Départ possible, envoi non garanti » si Drive n'a pas répondu | **raccord-10-depart-avertissement** |
 | P1-4 Le bouton ne suit pas le conseil | « Ouvrir l'onglet Carte » en bouton plein | **envoi-recopier** |
@@ -25,7 +25,7 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | P1-9 SSD plein, bouton éteint sans raison | « Pas assez de place sur le SSD » et « Changer de SSD » | **dur-ssd-plein** |
 | P1-10 Dossier Drive disparu | « Choisir un autre dossier » garde la liste, décrit plus bas | `envoi-dossier-perdu-1` |
 | P1-11 Coches vertes sans relecture | Vert seulement si la carte et le SSD branchés le confirment ; sinon « Au dernier contrôle » | **raccord-1-autre-carte**, **carte-8-deux-copies** |
-| P2-1 Trois noms de plus pour les supports | **Écarté** : fixé par le cahier des charges | - |
+| P2-1 Trois noms de plus pour les supports | **Fait, décision de Julien** du 30 décembre 2026 : « Carte », « Disque dur », « Cloud » en titre, le nom du support dessous | **carte-1-prete**, **etat-fichiers-ssd** |
 | P2-2 Bouton plein alors que tout est fini | Contour, « Analyser de nouveau » | **carte-8-deux-copies** |
 | P2-3 La ligne Drive ne se touche pas | Elle ouvre l'onglet Envoi | **premier-1-carte** |
 | P2-4 « 5678-EF00 » incompréhensible | « sans nom (5678-EF00) », dans la réponse et dans la ligne de la carte | **raccord-1-autre-carte** |
@@ -34,7 +34,7 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | P2-7 « En pause » pour un SSD débranché | « SSD débranché » | **envoi-cours-3-ssd** |
 | P2-8 Bouton commun après toutes les causes | « Relancer tous les échecs » en tête, plus de bouton sur chaque ligne | **envoi-dix-mille** |
 | P2-9 Guillemet seul, « Vider la file » décalé | Même bord gauche, noms coupés après un tiret bas | **envoi-abime** |
-| P2-10 Croix rouge avant toute sauvegarde | **Écarté** : fixé par le cahier des charges | - |
+| P2-10 Croix rouge avant toute sauvegarde | **Fait, décision de Julien** du 30 décembre 2026 : trois points gris « pas encore copié ». Rouge si le fichier devrait être là, ou au moindre doute | `fichiers-jamais`, `fichiers-4-legende` ; test « neutre avant toute sauvegarde de la carte » |
 | P2-11 Choix du support dans les sous-dossiers | Caché dans un sous-dossier | `fichiers-2-voyants` |
 | P2-12 Essais techniques | A avant B, une phrase par essai, un bouton plein, raison sous un bouton éteint | **essais** |
 | P2-13 Rien sur les notifications ni la batterie | Sections Notifications et Batterie | **reglages** ; `reglages-notifications-coupees`, `etat-batterie-faible` |
@@ -133,7 +133,6 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 
 | Constat | Ce qui s'y oppose |
 |---|---|
-| P2-1 Noms des supports, P2-10 croix rouge | Le cahier des charges les fixe. À Julien de trancher |
 | P1-2 Cacher « Ne pas formater » pendant la question | Interdit de changer le moment d'un verdict. Réduit à une ligne |
 
 ## Propositions qui demandaient de la logique
@@ -153,7 +152,7 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 **Boutons dans les notifications : fait pour l'envoi**
 - « Mettre en pause » pendant l'envoi, « Reprendre » en pause, sans ouvrir l'appli (`SendOrderReceiver`).
 - L'ordre regarde l'état réel : plus rien à envoyer, déjà repris ou arrêté pour une autre raison, il ne change rien.
-- Appli fermée, Android peut refuser la reprise. La pause reste alors, et la notification dit d'ouvrir l'appli. À essayer (R23).
+- Appli fermée, Android peut refuser la reprise. La pause reste alors, et la notification dit d'ouvrir l'appli. À essayer (R24).
 - Pas de bouton pour la copie vers le SSD. Elle n'a pas de pause : l'arrêter la laisse incomplète, carte à garder. Un appui par
   erreur, téléphone en poche, ferait croire la carte copiée. Et la reprise doit revoir la carte et le SSD, dans l'appli.
 
@@ -170,3 +169,94 @@ Oui : une réponse en grand, un geste en bas, des supports nommés. Le parcours 
 largeur (`etat-large-*`). Le calendrier apparaît en anglais dans les images : la langue du simulateur, pas celle de l'appli.
 
 **Jamais vérifié** : téléphone réel, TalkBack, fluidité, vrai Drive. Notifications et alerte batterie : textes testés, sans image.
+
+## Passe règles d'interface
+
+Règles de `REGLES-INTERFACE.md` (R1 à R15), appliquées le 30 décembre 2026 après la passe impeccable. Ordre en cas de
+conflit : le cahier des charges et les demandes de Julok, puis `DESIGN.md`, puis impeccable, puis ces règles.
+Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
+
+### Avant de coder : trois lignes par écran
+
+| Écran | Ce qui compte le plus | Ce qui va ensemble | Ce qui peut attendre |
+|---|---|---|---|
+| Carte, accueil | La carte peut-elle être formatée ? | Le bilan et la carte branchée ; les trois supports ; la dernière sauvegarde | Les autres cartes, la vitesse |
+| Carte analysée | Combien de fichiers partent, et dans quel dossier | Date, animal et lieu ; appareil et prénoms récents ; réglages d'envoi | L'ordre de copie |
+| Sauvegarde en cours | Où elle en est, et peut-on partir | Pourcentage, temps, barre et compte ; consigne et ce qui rassure | Nom du dossier, vitesse |
+| Rien de nouveau | Manque-t-il la copie dans Drive ? | Bilan et compte lu ; intervention et réseau | Le détail du compte |
+| Envoi, la file | Où en est l'envoi, et ce qui l'arrête | Pourcentage et compte ; une cause d'échec, son conseil et ses fichiers | Fichiers en attente ou arrivés, vitesse, vider la file |
+| Choix des fichiers | Quels dossiers partent | Chemin et consigne ; case, nom et taille | Le détail des fichiers |
+| Où l'envoyer ? | Le dossier d'arrivée et ce qui y sera créé | Créer un dossier ; dossiers existants ; phrase et bouton du bas | Données mobiles, dossiers moins probables |
+| Fichiers | Ce fichier est-il partout où il devrait être ? | Nom, trois voyants et taille | L'explication des voyants, la légende |
+| Historique | Ce travail a-t-il réussi ? | Intervention, résultat et heure | Explication, vitesse, journal |
+| Réglages | Ce qui est branché ou connecté | Un titre par support ; notifications ; batterie | Les essais techniques |
+| Essais techniques | Ce qui manque pour lancer | Choix de l'essai, puis ses étapes | Mesures et courbe |
+| Fenêtres | Ce qu'on perd | Les deux réponses, de même taille | Rien |
+
+### Constats, corrections, preuves
+
+| Constat (règle) | Correction | Preuve |
+|---|---|---|
+| P1 Rubriques encadrées comme des objets (R1, R2) | Plus de cadre : titre et espace | `reglages`, `carte-7-bilan`, `carte-2-analysee` |
+| P1 Une boîte par fichier, dossier ou travail (R2) | Filets entre les lignes | `fichiers-2-voyants`, `raccord-14-historique` |
+| P1 Fond et trait à la fois (R1) | Ligne choisie : fond seul. Information neutre : fond seul | `etat-fichiers-ssd`, `raccord-10-depart-avertissement` |
+| P1 Boutons de 64 et 56 dp dans un même groupe, largeurs inégales dans les fenêtres (R8) | 60 dp partout, moitié-moitié dans les fenêtres, empilés en grande police | `carte-6-interrompue`, `dur-abandon` |
+| P1 Tout l'écran clignote au changement d'onglet, aucun sens au retour (R15) | Bandeau fixe, contenu en fondu, glissement seulement si le niveau change | Essais automatiques ; mouvement jamais vu sur un téléphone |
+| P1 La même idée deux fois : dossier ouvert dans le titre et le chemin, « SSD » puis « Disque dur », deux alertes par carte (R6) | Une fois chacune | `fichiers-3-detail`, `reglages`, `raccord-19-cartes-ouvertes` |
+| P1 Dossiers à choisir et manque de vols encadrés (R1, R2) | Filets entre les lignes, fond seul pour la ligne choisie | `envoi-2-choix`, `envoi-recopier` |
+| P1 « Envoi terminé, mais incomplet » sous un bandeau « Envoi incomplet » (R6) | Une fois ; la phrase qui nomme le vol reste | `envoi-recopier` |
+| P2 Chemin sous la liste, avec le dossier déjà en titre (R6, R12) | En tête, sans le répéter | `envoi-2-choix` |
+| P2 Compte écrit « 1 fichier sur 3 - 4,2 Go » (R6) | Points médians à l'écran ; notifications inchangées | `carte-4-en-cours`, `envoi-dix-mille` |
+| P2 Bandeau de l'envoi : fond et trait (R1) | Trait seul, comme la zone du bouton | `envoi-dix-mille` |
+| P2 Où finit « Dernière sauvegarde » ne se voyait plus (R1) | L'espace ne suffisait pas : un filet avant « Cartes connues » | `carte-7-bilan` |
+| P2 Nom et état d'un support sur trois lignes (R6) | « SSD · Branché · 34,4 Go libres » | `etat-supports-ouverts` |
+| P2 Icône à 12 ou 16 dp du texte, au milieu de trois lignes (R9) | 8 dp, sur la première ligne | `carte-1-prete`, `etat-essais-police-2` |
+| P2 Interlignes de 17 à 38 sp sans rapport (R10) | Tous multiples de 4 | `Theme.kt` |
+| P2 « Changer » et tailles de fichier hors du bord droit (R5) | Au bord droit, chiffres de même largeur | `carte-1-prete`, `fichiers-2-voyants` |
+| P2 Une icône sur une seule rubrique des réglages (R9) | Aucune | `reglages` |
+| P2 Couleur de marque écrite dans les boutons et les onglets (R13) | Rôles `primary` et `onPrimary` de la palette | `Theme.kt`, `Components.kt` |
+| P2 Fenêtre « Abandonner ? » de quatre phrases (R6) | Deux phrases, les trois conséquences gardées (R7) | `dur-abandon` |
+| P2 Légende « Pas présent », moins précise que le cahier des charges (R7) | « Absent alors qu'il devrait y être » | `fichiers-4-legende` |
+
+### L'exercice du retrait
+
+**Retiré, sans manque** : cadres des rubriques, traits des lignes au repos, filet sous le nom de l'intervention, titre
+« Autres », mot « Emplacement », « À choisir » à côté de « Choisir », « Pas encore connecté » à côté de « Se connecter »,
+triangle de « Sauvegarde interrompue », deuxième alerte par carte.
+
+**Fait en images**, trois variantes complètes comparées à l'écran normal : sans filets, sans traits, sans fonds.
+Elles ont fait retirer de plus les filets entre les trois supports (l'icône et l'espace suffisent) et le fond de la
+zone du bouton fixe (son trait suffit).
+
+**Remis, car leur absence gêne**
+
+| Élément | Sans lui |
+|---|---|
+| Filets entre cartes connues, fichiers, travaux | Les blocs se touchent dès qu'une ligne a trois phrases ou s'ouvre |
+| Trait au-dessus du bouton fixe | Le texte qui défile semble coupé au milieu |
+| Contour des puces | « Vidéos » ne ressemble plus à quelque chose qui se touche |
+| Fond de la ligne choisie | Le rond plein suffit de près, moins à bout de bras |
+| Trait des alertes | Rien ne manque dans l'image. Gardé par prudence pour le plein soleil, qu'aucune image ne montre |
+
+**Voulu** : le fond d'une ligne choisie déborde de 12 dp de la colonne, des deux côtés. Ramené dans la colonne, il
+décalerait le rond, la case et le texte de 12 dp par rapport au reste de la page (R5), et le texte bougerait à chaque
+choix.
+
+### Règles non respectées, et pourquoi
+
+| Règle | Écart | Raison |
+|---|---|---|
+| R1 un seul signal | Messages d'alerte : fond, trait et signe | `DESIGN.md` passe avant. Le trait seul ou le fond seul se lisent dans l'image ; à trancher au soleil, sur le téléphone |
+| R1 un seul signal | Puces choisies : fond, trait et coche | Choix multiple avec des gants : la coche seule se voit mal |
+| R4 rayons imbriqués | Fenêtre à 16 dp autour de boutons à 10 dp | La règle donnerait 34 dp, étranger aux formes de la charte ; à 24 dp de distance, l'écart ne se voit pas |
+| R5 une seule verticale | Boutons au texte centré, temps restant à droite du pourcentage | Usage d'Android ; en grande police, le temps passe à gauche, dessous |
+| R6 bouton de 1 à 3 mots | « C'est le SSD, écrire dessus », « Changer de compte ou de dossier », « Envoyer 3 fichiers vers Drive », « Choisir le dossier de l'année », « Autoriser les données mobiles » | R7 : le mot retiré changerait la conséquence ou l'objet |
+| R6 titre de 2 à 6 mots | « Fichiers », « Historique » | Nom exact de l'onglet |
+| R6 aide d'une ligne | « Lu sur la carte... Comparez avec l'appareil », consignes pendant la copie | R7 : consignes de sécurité |
+| R8 marge pour les traductions | Non mesurée | Appli en français seulement ; la police doublée joue le même rôle |
+| R10 photo et texte | Sans objet | Aucune photo de personne |
+| R12 cible de 44 | Dépassée : 56 dp au moins | Le cahier des charges passe avant |
+| R13 noms `color-[élément]-[priorité]-[état]` | Noms de rôle (`primary`, `outline`, `success`) gardés | Tous les écrans et la branche du lot 5 à renommer d'un coup, sans rien changer à l'écran. Plan : après la fusion du lot 5, un seul commit, par renommage automatique |
+| R13 jamais un primitif | Notification et étiquettes de la courbe | Hors du thème Compose : Android et le dessin veulent une valeur directe |
+| R14 dégradés | Sans objet | Aucun dégradé |
+| R15 un même objet se transforme | Le bilan ne se transforme pas : il est remplacé | Deux verdicts ne doivent jamais se mélanger |

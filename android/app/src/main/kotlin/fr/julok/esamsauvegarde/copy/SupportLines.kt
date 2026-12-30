@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,19 +49,23 @@ import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.files.SupportNames
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
+import fr.julok.esamsauvegarde.ui.FlushEnd
 import fr.julok.esamsauvegarde.ui.FlushStart
 import fr.julok.esamsauvegarde.ui.FoldSign
 import fr.julok.esamsauvegarde.ui.Folded
-import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.Group
+import fr.julok.esamsauvegarde.ui.ICON_GAP
+import fr.julok.esamsauvegarde.ui.LINE_INSET
+import fr.julok.esamsauvegarde.ui.LeadIcon
 import fr.julok.esamsauvegarde.ui.LocalOpenSend
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
-import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.Tone
-import fr.julok.esamsauvegarde.ui.rowPanel
+import fr.julok.esamsauvegarde.ui.line
+import fr.julok.esamsauvegarde.ui.meta
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -159,19 +162,20 @@ internal fun CardLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) 
     SupportLine(
         R.drawable.ic_sd_card, Place.CARD, state.cardName ?: presence.cardName, state.hasCard, presence.card,
         present = "Branchée",
-        missing = "Pas branchée", none = "À choisir. Rien ne sera écrit dessus.",
+        missing = "Pas branchée", none = "Rien ne sera écrit dessus.",
         enabled = enabled && !state.checking, onPick = onPick,
     )
 }
 
+/** [titled] : faux sous un titre de rubrique qui dit déjà « Disque dur ». */
 @Composable
-internal fun SsdLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
+internal fun SsdLine(presence: Presence, enabled: Boolean, titled: Boolean = true, onPick: () -> Unit) {
     val state by CopyModel.state.collectAsStateWithLifecycle()
     SupportLine(
         R.drawable.ic_storage, Place.SSD, state.ssdName, state.hasSsd, presence.ssd,
-        present = listOfNotNull("Branché", presence.ssdFreeBytes?.let { "${formatBytes(it)} libres" }).joinToString(" : "),
-        missing = "Pas branché", none = "À choisir. Aucun fichier existant ne sera modifié.",
-        enabled = enabled && !state.checking, onPick = onPick,
+        present = meta("Branché", presence.ssdFreeBytes?.let { "${formatBytes(it)} libres" }),
+        missing = "Pas branché", none = "Aucun fichier existant ne sera modifié.",
+        enabled = enabled && !state.checking, titled = titled, onPick = onPick,
     )
 }
 
@@ -184,11 +188,9 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(false) }
     val lines: @Composable () -> Unit = {
-        Panel {
+        Group(gap = 16.dp) {
             CardLine(presence, enabled, onPickCard)
-            HorizontalDivider(color = EsamColors.grid)
-            SsdLine(presence, enabled, onPickSsd)
-            HorizontalDivider(color = EsamColors.grid)
+            SsdLine(presence, enabled, onPick = onPickSsd)
             DriveLine()
         }
     }
@@ -196,12 +198,12 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
     val toDo = !state.hasCard || !state.hasSsd || drive.folder?.let { yearFolderReminder(it.name, LocalDate.now().year) } != null
     if (!summed || toDo) return lines()
     Row(
-        Modifier.rowPanel().clickable(role = Role.Button, onClickLabel = if (open) "Fermer" else "Voir ou changer les supports") { open = !open }
-            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp).semantics { stateDescription = if (open) "Ouvert" else "Fermé" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.line().clickable(role = Role.Button, onClickLabel = if (open) "Fermer" else "Voir ou changer les supports") { open = !open }
+            .heightIn(min = 56.dp).padding(horizontal = LINE_INSET, vertical = 12.dp).semantics { stateDescription = if (open) "Ouvert" else "Fermé" },
+        horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
     ) {
         val missing = presence.card == false || presence.ssd == false || otherSsd
-        Ico(if (missing) R.drawable.ic_warning else R.drawable.ic_storage, tint = if (missing) EsamColors.warning else EsamColors.accent)
+        LeadIcon(if (missing) R.drawable.ic_warning else R.drawable.ic_storage, if (missing) EsamColors.warning else EsamColors.accent, MaterialTheme.typography.titleMedium)
         Column(Modifier.weight(1f)) {
             SupportName(
                 when {
@@ -214,10 +216,10 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
                 },
             )
             Detail(
-                listOfNotNull(
+                meta(
                     presence.ssdFreeBytes?.takeIf { presence.ssd == true }?.let { "${formatBytes(it)} libres" },
                     drive.folder?.let { "Drive : « ${it.name} »" } ?: "Drive pas connecté".takeIf { !done },
-                ).joinToString(", "),
+                ),
             )
         }
         FoldSign(open)
@@ -225,35 +227,44 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
     Folded(open) { lines() }
 }
 
-/** Rappel du stockage définitif. Il se connecte dans l'onglet Envoi ou dans les réglages. */
+/** Rappel du cloud. Il se connecte dans l'onglet Envoi ou dans les réglages. */
 @Composable
 internal fun DriveLine() {
     val context = LocalContext.current
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
     val folder = drive.folder
     val openSend = LocalOpenSend.current.takeIf { folder == null }
-    Row(
-        Modifier.fillMaxWidth()
-            .then(if (openSend != null) Modifier.clickable(onClickLabel = "Ouvrir l'onglet Envoi", role = Role.Button, onClick = openSend) else Modifier)
-            .heightIn(min = 56.dp).semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Ico(R.drawable.ic_cloud_upload, tint = if (folder != null) EsamColors.accent else EsamColors.textSecondary)
-        Column(Modifier.weight(1f)) {
-            Detail(Place.DRIVE.role)
-            SupportName("« ${SupportNames.fallback(Place.DRIVE)} »")
-            Detail(folder?.let { "Dossier de l'année : ${it.name}" } ?: "Pas encore connecté. Appuyez pour vous connecter.")
+    SupportRow(R.drawable.ic_cloud_upload, folder != null, button = openSend?.let { open -> { QuietAction("Se connecter", onClick = open) } }) {
+        Column(Modifier.semantics(mergeDescendants = true) {}) {
+            SupportName(Place.DRIVE.label)
+            // Pas connecté : le bouton « Se connecter » le dit.
+            Detail(unbreakable(meta("« ${SupportNames.fallback(Place.DRIVE)} »", folder?.let { "Dossier « ${it.name} »" })), EsamColors.text)
             // En janvier, tant que le dossier de la nouvelle année n'a pas été choisi.
             folder?.let { yearFolderReminder(it.name, LocalDate.now().year) }?.let {
                 StatusLine("$it Changez-le dans les réglages, en haut à droite.", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (openSend != null) Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
     }
 }
 
-/** Le nom du support d'abord : son rôle et son état se lisent autour. */
+/** Icône, texte, et le bouton au bout de la ligne : la même forme pour les trois supports. [icon] null : pas d'icône. */
+@Composable
+private fun SupportRow(icon: Int?, lit: Boolean, button: (@Composable () -> Unit)?, text: @Composable () -> Unit) {
+    // Police agrandie : à côté, le bouton ne laisserait au nom que la moitié d'un mot.
+    val below = LocalDensity.current.fontScale > 1.3f
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
+        Row(Modifier.weight(1f).align(Alignment.CenterVertically), horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
+            if (icon != null) LeadIcon(icon, if (lit) EsamColors.accent else EsamColors.textSecondary, MaterialTheme.typography.titleMedium)
+            Column(Modifier.weight(1f)) {
+                text()
+                if (below && button != null) Box(FlushStart) { button() }
+            }
+        }
+        if (!below && button != null) Box(FlushEnd) { button() }
+    }
+}
+
+/** Ce que c'est, en titre : le nom donné au support et son état se lisent dessous. */
 @Composable
 private fun SupportName(text: String) = Text(unbreakable(text), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
 
@@ -281,35 +292,30 @@ internal fun SsdAnswers(enabled: Boolean, onPickSsd: () -> Unit) {
 private fun SupportLine(
     icon: Int, place: Place, name: String?, chosen: Boolean, plugged: Boolean?,
     present: String, missing: String, none: String,
-    enabled: Boolean, onPick: () -> Unit,
+    enabled: Boolean, titled: Boolean = true, onPick: () -> Unit,
 ) {
     val verb = if (chosen) "Changer" else "Choisir"
-    // Police agrandie : à côté, le bouton ne laisserait au nom que la moitié d'un mot.
-    val below = LocalDensity.current.fontScale > 1.3f
     val button: @Composable () -> Unit = {
         // Lu seul, « Changer » ne dirait pas quoi.
         QuietAction(verb, enabled, Modifier.semantics { contentDescription = "$verb : ${SupportNames.fallback(place)}" }, onPick)
     }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
-        Column(Modifier.weight(1f)) {
-            Column(Modifier.semantics(mergeDescendants = true) {}) {
-                Detail(place.role)
-                SupportName(if (chosen && name != null) readableCardName(name).replaceFirstChar { it.uppercase() } else SupportNames.fallback(place))
-                when {
-                    !chosen -> Detail(none)
-                    plugged == null -> Detail("Recherche...")
-                    plugged -> Detail(present, EsamColors.text)
-                    else -> StatusLine(missing, Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+    SupportRow(icon.takeIf { titled }, chosen && plugged == true, button) {
+        Column(Modifier.semantics(mergeDescendants = true) {}) {
+            if (titled) SupportName(place.label)
+            val shown = (name.takeIf { chosen } ?: SupportNames.fallback(place)).takeIf { !titled || SupportNames.addsToLabel(place, it) }?.let {
+                if (chosen && name != null) readableCardName(it).replaceFirstChar { first -> first.uppercase() } else it
+            }
+            when {
+                // Nom et état sur une ligne ; un support à rebrancher ou à choisir garde la sienne.
+                chosen && plugged == true -> Detail(unbreakable(meta(shown, present)), EsamColors.text)
+                else -> {
+                    if (shown != null) Detail(unbreakable(shown), EsamColors.text)
+                    if (!chosen) Detail(none)
+                    else if (plugged == null) Detail("Recherche...")
+                    else StatusLine(missing, Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (below) Box(FlushStart) { button() }
         }
-        if (!below) button()
     }
 }
 

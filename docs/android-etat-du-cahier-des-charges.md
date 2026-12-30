@@ -107,8 +107,8 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | États : attente, cours, pause, vérification, terminé, échec | Fait et testé ; la pause vaut pour toute la file, pas par fichier | `core:queue` ; `QueueRunnerTest` | E8 |
 | Actions : pause, reprise, annulation, relance | Fait, sans test pour les boutons | `app:send/SendModel.kt` | E8, P6, P7, T5 |
 | Dossier d'arrivée perdu ou refusé : la liste continue ailleurs | Fait et testé, histoires aléatoires comprises ; le choix de Google reste à voir | `core:queue` (`retarget`), `app:send/SendModel.kt` ; `QueueRunnerTest`, `SendScreensTest` | R15 |
-| Pause et reprise depuis la notification | Fait et testé ; reprise appli fermée à voir sur le téléphone, Android peut la refuser | `app:send/SendOrderReceiver.kt` ; `SendOrdersTest` | R23 |
-| Retrait d'un fichier, annulable quelques secondes | Fait et testé, histoires aléatoires comprises | `core:queue` (`restore`), `app:send/SendScreen.kt` ; `QueueRunnerTest`, `SendScreensTest` | R22 |
+| Pause et reprise depuis la notification | Fait et testé ; reprise appli fermée à voir sur le téléphone, Android peut la refuser | `app:send/SendOrderReceiver.kt` ; `SendOrdersTest` | R24 |
+| Retrait d'un fichier, annulable quelques secondes | Fait et testé, histoires aléatoires comprises | `core:queue` (`restore`), `app:send/SendScreen.kt` ; `QueueRunnerTest`, `SendScreensTest` | R23 |
 | Coupure réseau : reprise automatique | Fait et testé | `DriveUploadTest`, « changement de reseau reprend aussitot » ; `QueueRunnerTest`, « sans reseau, aucun fichier n'est declare en echec » | E4, A4 |
 | SSD débranché : pause, notification, reprise au rebranchement | Fait et testé pour la pause ; reprise seule jusqu'à 30 minutes, puis un appui | `app:send/SendJobService.kt` ; « SSD debranche... » | fiche P7, P8 |
 | Un échec ne bloque pas les suivants | Fait et testé | `QueueRunnerTest` | aucun essai prévu |
@@ -262,7 +262,8 @@ lot 1 : B4, B6, B7, A2 (point 2) et A3 à A9. Les autres essais du lot 1 semblen
 ## Hors tableaux
 
 La section 5.9 (voir les fichiers et leurs copies), ajoutée le 29 décembre, et la section 3.3 (lire les anciens
-fichiers découpés) n'étaient pas dans la demande : elles ne sont pas évaluées ligne par ligne ici. Essais F1 à F8.
+fichiers découpés) n'étaient pas dans la demande : elles ne sont pas évaluées ligne par ligne ici. Essais F1 à F8. Noms « Carte, Disque
+dur, Cloud » et signe neutre avant la première copie (décisions de Julok du 30 décembre 2026) : écrits et testés, essai R22.
 
 ## Risques connus et soupçons non prouvés
 

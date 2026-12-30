@@ -3,20 +3,24 @@ package fr.julok.esamsauvegarde.core.presence
 
 /** Les trois supports, dans l'ordre où passe un fichier. */
 enum class Place(
-    /** Rôle affiché à côté du nom du support choisi. */
-    val role: String,
-    /** Nom court, sous chaque voyant. */
     val label: String,
+    /** À côté d'un voyant, où la place manque. */
+    val shortLabel: String = label,
 ) {
-    CARD("Source originelle", "SD"),
-    SSD("Stockage temporaire", "SSD"),
-    DRIVE("Stockage définitif", "Cloud"),
+    CARD("Carte"),
+    SSD("Disque dur", "Disque"),
+    DRIVE("Cloud"),
 }
 
 /** Voyant d'un fichier sur un support. */
 enum class Signal {
     /** Présent, et contenu prouvé identique à l'original. */
     CONFORM,
+
+    /** Pas là, et rien ne l'y attendait encore : ni une copie qui existe, ni une copie perdue. */
+    NOT_YET,
+
+    /** Pas là, alors qu'il devrait y être. */
     ABSENT,
 
     /** Copie ou envoi en cours vers ce support. */
@@ -74,7 +78,7 @@ fun lamp(signal: Signal, phase: Float): Lamp = when (signal) {
     Signal.CONFORM -> Lamp(Tint.GREEN)
     Signal.ABSENT, Signal.DIFFERENT -> Lamp(Tint.RED)
     Signal.UNPROVEN -> Lamp(Tint.ORANGE)
-    Signal.UNKNOWN -> Lamp(Tint.GREY)
+    Signal.UNKNOWN, Signal.NOT_YET -> Lamp(Tint.GREY)
     Signal.TRANSFERRING -> Lamp(Tint.ORANGE, DIMMEST + (1 - DIMMEST) * kotlin.math.abs(2 * phase - 1))
     Signal.CHECKING -> Lamp(if (phase in 0.25f..0.75f) Tint.GREEN else Tint.ORANGE)
 }

@@ -25,6 +25,8 @@ data class Activity(
      * Null tant que Drive n'a jamais été lu : rien ne dit alors de quand datent ces envois.
      */
     val arrivedBefore: Set<String>? = null,
+    /** Une sauvegarde de carte est en cours, même entre deux fichiers : ce qui manque encore attend son tour. */
+    val backupRunning: Boolean = false,
 )
 
 /**
@@ -35,6 +37,23 @@ class PresenceBook(private val inventory: Inventory, private val activity: Activ
     private val queueBySha by lazy { activity.queue.filter { it.upload.sha256 != null }.groupBy { it.upload.sha256 } }
     private val queueByUri by lazy { activity.queue.groupBy { it.parts.first().uri } }
     private val queueByName by lazy { activity.queue.groupBy { it.name to it.size } }
+
+    /** Au moins un fichier de la carte a déjà été copié sur ce SSD. */
+    private val cardAlreadySaved by lazy {
+        val card = inventory.card
+        card != null && inventory.ssd?.index?.entries.orEmpty().any(card::hasOriginalOf)
+    }
+
+    /**
+     * Le SSD est lu et rien n'y attendait ce fichier : carte jamais sauvegardée dessus, ou sauvegarde en cours. Une fois
+     * la carte sauvegardée, un fichier sans copie est un manque. Au moindre doute, faux : mieux vaut alerter à tort.
+     * Une carte réutilisée sans formatage garde donc du rouge sur ses nouveaux fichiers (décision de Julok, 30 décembre 2026).
+     */
+    private fun neverExpected(file: SeenFile): Boolean {
+        val ssd = inventory.ssd ?: return false
+        return file.place == Place.CARD && inventory.card != null && !ssd.indexLost &&
+            ssd.index.byNameAndSize(file.name, file.size).isEmpty() && (activity.backupRunning || !cardAlreadySaved)
+    }
 
     /** Ce qui relie un fichier vu à ses copies. */
     private class Trace(val file: SeenFile, val hashes: Set<String>, val entries: List<IndexEntry>)
@@ -102,6 +121,7 @@ class PresenceBook(private val inventory: Inventory, private val activity: Activ
                 Presence(Signal.UNPROVEN, "Même nom et même taille, contenu jamais comparé.")
             // Envoyé depuis un SSD, donc pas « absent », mais l'index ne dit pas lequel.
             trace.hashes.any { it in queueBySha } -> Presence(Signal.UNPROVEN, "Envoyé depuis un SSD, copie jamais contrôlée.")
+            neverExpected(file) -> Presence(Signal.NOT_YET, "Pas encore copié sur ce SSD.")
             else -> Presence(Signal.ABSENT, "Pas copié par l'appli sur ce SSD.")
         }
     }
@@ -132,10 +152,30 @@ class PresenceBook(private val inventory: Inventory, private val activity: Activ
             similar.any { it.sha256 == null } -> GOOGLE_CHECKING
             similar.isNotEmpty() && trace.hashes.isEmpty() ->
                 Presence(Signal.UNPROVEN, "Même nom et même taille, contenu jamais comparé.")
-            waiting != null -> Presence(Signal.ABSENT, "En attente d'envoi.")
+            // Un premier envoi attend son tour. Déjà arrivé une fois, il devrait être là.
+            waiting != null -> Presence(if (arrived || failed != null) Signal.ABSENT else Signal.NOT_YET, "En attente d'envoi.")
             failed != null -> Presence(Signal.ABSENT, listOfNotNull("Échec de l'envoi.", failed.problem).joinToString(" "))
             arrived -> Presence(Signal.ABSENT, "Envoyé auparavant, mais introuvable dans Drive.")
+            neverSent(trace) && !drive.mayHaveReceived(file.name, file.size) -> Presence(Signal.NOT_YET, "Pas encore envoyé vers Drive.")
             else -> Presence(Signal.ABSENT, "Pas envoyé par l'appli.")
+        }
+    }
+
+    /** Ce fichier n'est pas dans la file. Sur la carte : s'il manque déjà sur le SSD, il manque aussi dans Drive. */
+    private fun neverSent(trace: Trace): Boolean {
+        val file = trace.file
+        // La file a pu être vidée depuis : la fiche de la carte, elle, garde ce que Drive a confirmé.
+        val sent = inventory.ssd?.sentBefore ?: return false
+        if (trace.hashes.any { it in sent }) return false
+        return when (file.place) {
+            Place.CARD -> when {
+                // Sans empreinte, un envoi du même nom et de la même taille était peut-être le sien.
+                file.name to file.size in queueByName -> false
+                trace.entries.isNotEmpty() -> true
+                else -> neverExpected(file)
+            }
+            Place.SSD -> !SendPlan.isIncomplete(file.name)
+            Place.DRIVE -> false
         }
     }
 

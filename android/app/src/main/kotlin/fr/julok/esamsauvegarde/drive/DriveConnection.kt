@@ -4,6 +4,7 @@ package fr.julok.esamsauvegarde.drive
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,9 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.Group
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
-import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.Tone
 
@@ -65,15 +66,17 @@ internal fun DriveConnection(enabled: Boolean) {
     val busy by DriveEssay.busy.collectAsStateWithLifecycle()
     val connect = rememberDriveConnect()
     DriveFeedback()
-    Panel {
+    Group {
         val folder = drive.folder
         if (folder == null) {
             Body("Pas encore connecté.")
-            Detail("Connectez-vous avec le compte ESAM, puis choisissez le dossier de l'année, par exemple « 2026 ».")
+            Detail("Prenez le compte ESAM, puis le dossier de l'année, par exemple « 2026 ».")
             MainAction("Se connecter à Drive", enabled, busy, connect)
         } else {
-            Body("Dossier de l'année : ${folder.name}")
-            Detail("Compte : ${drive.email.orEmpty()}")
+            Column {
+                Body("Dossier de l'année : ${folder.name}")
+                Detail("Compte : ${drive.email.orEmpty()}")
+            }
             SecondaryAction(busy ?: "Changer de compte ou de dossier", enabled && busy == null, onClick = connect)
         }
     }

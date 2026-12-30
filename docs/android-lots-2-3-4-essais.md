@@ -126,18 +126,19 @@ Choisir un des trois supports en haut, puis ouvrir ses dossiers. Un appui sur un
 | Voyant | Sens |
 |---|---|
 | Vert | Présent et conforme |
-| Rouge | Pas présent. Avec « ! » : présent, mais différent de l'original |
+| Gris, trois points | Pas encore copié ou envoyé : aucune copie n'existe là |
+| Rouge | Absent alors qu'il devrait y être. Avec « ! » : présent, mais différent de l'original |
 | Orange, clignotant lent | Copie ou envoi en cours |
 | Orange et vert, en alternance | Contrôle de conformité en cours |
 | Orange fixe | Présent, mais conformité jamais contrôlée (par exemple un fichier copié à la main) |
-| Gris | Support débranché, ou Drive non lu : l'appli ne sait pas |
+| Gris, « ? » | Support débranché, ou Drive non lu : l'appli ne sait pas |
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
-| F1 | Ouvrir l'onglet, carte et SSD branchés | « Source originelle », « Stockage temporaire » et « Stockage définitif » suivis du nom de chaque support | |
+| F1 | Ouvrir l'onglet, carte et SSD branchés | « Carte », « Disque dur » et « Cloud » suivis du nom de chaque support | |
 | F2 | Parcourir la carte, le SSD, puis Drive | Mêmes dossiers et fichiers que dans l'appli Fichiers du téléphone et dans Drive (envois de l'appli seulement) | |
 | F3 | Fichier sauvegardé et envoyé, vu depuis chacun des trois | Trois voyants verts | |
-| F4 | Pendant une sauvegarde, regarder la carte | Voyant SSD du fichier en cours : orange clignotant, puis orange et vert, puis vert | |
+| F4 | Pendant une sauvegarde, regarder la carte | Voyant Disque du fichier en cours : orange clignotant, puis orange et vert, puis vert | |
 | F5 | Pendant un envoi, regarder la carte ou le SSD | Même chose pour le voyant Cloud | |
 | F6 | Débrancher la carte, puis le SSD | Voyants gris en quelques secondes, jamais rouges. Retour à la normale au rebranchement | |
 | F7 | Mode avion, puis **Actualiser** | Voyant Cloud gris, avec un message clair | |
@@ -148,7 +149,7 @@ Après chaque essai raté : onglet **Historique**, toucher la ligne, **Partager 
 ## Limites connues
 
 - Onglet Fichiers : sur Drive, l'appli ne voit que ses propres envois. Un rush envoyé avec l'appli Google Drive a donc
-  un voyant Cloud rouge. De même, un fichier copié à la main sur le SSD n'est pas reconnu depuis la carte.
+  un voyant Cloud « pas encore copié » ou rouge. De même, un fichier copié à la main sur le SSD n'est pas reconnu depuis la carte.
 - Envoyer pendant la copie peut la ralentir, car la carte et le SSD partagent le hub : l'option est donc coupée
   au départ, puis l'appli garde le dernier choix. À trancher avec l'essai P2.
 - L'ordre choisi vaut pour l'onglet **Carte** et l'envoi qui suit, pas pour un envoi lancé depuis l'onglet

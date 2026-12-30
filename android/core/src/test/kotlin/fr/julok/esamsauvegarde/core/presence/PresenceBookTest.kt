@@ -66,10 +66,48 @@ class PresenceBookTest {
 
     @Test
     fun `absent des autres supports, vu depuis chacun des trois`() {
-        assertEquals(listOf(Signal.CONFORM, Signal.ABSENT, Signal.ABSENT), signals(fromCard, Inventory(card, emptySsd, emptyDrive)))
-        assertEquals(listOf(Signal.ABSENT, Signal.CONFORM, Signal.ABSENT), signals(fromSsd, Inventory(emptyCard, ssd, emptyDrive)))
+        assertEquals(listOf(Signal.CONFORM, Signal.NOT_YET, Signal.NOT_YET), signals(fromCard, Inventory(card, emptySsd, emptyDrive)))
+        assertEquals(listOf(Signal.ABSENT, Signal.CONFORM, Signal.NOT_YET), signals(fromSsd, Inventory(emptyCard, ssd, emptyDrive)))
         val gone = ssd(entry, sizes = emptyMap())
         assertEquals(listOf(Signal.ABSENT, Signal.ABSENT, Signal.CONFORM), signals(fromDrive, Inventory(emptyCard, gone, drive)))
+    }
+
+    @Test
+    fun `neutre avant toute sauvegarde de la carte, rouge des qu'un fichier devrait y etre`() {
+        val newPath = "DCIM/DJI_001/DJI_2_W.MP4"
+        val new = fromCard.copy(key = newPath, path = newPath, name = "DJI_2_W.MP4")
+        val both = CardFiles(listOf(ImportCandidate("DJI_1_W.MP4", 10, date, cardPath), ImportCandidate("DJI_2_W.MP4", 10, date, newPath)))
+        fun of(file: SeenFile, ssd: SsdFiles?, activity: Activity = Activity()) = signals(file, Inventory(both, ssd, emptyDrive), activity).drop(1)
+        val neutral = listOf(Signal.NOT_YET, Signal.NOT_YET)
+        val missing = listOf(Signal.ABSENT, Signal.ABSENT)
+
+        assertEquals("carte jamais sauvegardée", neutral, of(new, emptySsd))
+        assertEquals("carte déjà sauvegardée, sans ce fichier", missing, of(new, ssd))
+        assertEquals("sauvegarde en cours, il attend son tour", neutral, of(new, ssd, Activity(backupRunning = true)))
+        // Copié puis perdu : rouge sur le SSD, même pendant une autre sauvegarde.
+        val gone = ssd(entry, sizes = emptyMap())
+        for (running in listOf(false, true)) assertEquals(Signal.ABSENT, of(fromCard, gone, Activity(backupRunning = running)).first())
+        // Le même nom et la même taille sont dans l'index à une autre date : c'était peut-être lui.
+        assertEquals(missing, of(fromCard.copy(mtime = date + 3_600_000), gone))
+        // Index illisible, ou SSD débranché : rien ne prouve que le fichier n'était pas attendu.
+        assertEquals(missing, of(new, SsdFiles(MediaIndex(), indexLost = true) { null }))
+        assertEquals(listOf(Signal.UNKNOWN, Signal.ABSENT), of(new, null))
+    }
+
+    @Test
+    fun `envoye puis efface de Drive, rouge meme quand la file a ete videe`() {
+        fun noted(sent: Set<String>?) = SsdFiles(MediaIndex(listOf(entry)), sentBefore = sent) { 10 }
+        for (file in listOf(fromCard, fromSsd)) {
+            assertEquals("jamais envoyé", Signal.NOT_YET, signals(file, Inventory(card, noted(emptySet()), emptyDrive))[2])
+            assertEquals("confirmé par Drive autrefois", Signal.ABSENT, signals(file, Inventory(card, noted(setOf(sha)), emptyDrive))[2])
+            assertEquals("fiches illisibles", Signal.ABSENT, signals(file, Inventory(card, noted(null), emptyDrive))[2])
+        }
+    }
+
+    @Test
+    fun `le signe neutre n'est ni vert, ni rouge, ni clignotant`() {
+        for (phase in listOf(0f, 0.3f, 0.5f, 1f)) assertEquals(Lamp(Tint.GREY), lamp(Signal.NOT_YET, phase))
+        assertEquals(false, Signal.NOT_YET.isMoving)
     }
 
     @Test
@@ -131,7 +169,7 @@ class PresenceBookTest {
         fun ssdSignal(file: SeenFile, stage: CopyStage) = signals(file, start, Activity(CopyInProgress(cardPath, stage)))[1]
         assertEquals(Signal.TRANSFERRING, ssdSignal(fromCard, CopyStage.COPYING))
         assertEquals(Signal.CHECKING, ssdSignal(fromCard, CopyStage.CHECKING))
-        assertEquals(Signal.ABSENT, ssdSignal(fromCard.copy(path = "DCIM/autre.MP4", name = "autre.MP4"), CopyStage.COPYING))
+        assertEquals(Signal.NOT_YET, ssdSignal(fromCard.copy(path = "DCIM/autre.MP4", name = "autre.MP4"), CopyStage.COPYING))
         val partial = fromSsd.copy(name = "DJI_1_W.MP4.esam-partiel", path = "$ssdPath.esam-partiel", size = 4)
         assertEquals(Signal.TRANSFERRING, ssdSignal(partial, CopyStage.COPYING))
         assertEquals(Signal.ABSENT, signals(partial, start)[1])
@@ -143,7 +181,10 @@ class PresenceBookTest {
         val start = Inventory(card, ssd, emptyDrive)
         fun during(stage: FileProgress.Stage) = Activity(queue = listOf(item()), sending = mapOf(1L to FileProgress(stage, 4)))
         for (file in listOf(fromCard, fromSsd)) {
-            assertEquals(Presence(Signal.ABSENT, "En attente d'envoi."), cloud(file, start, Activity(queue = listOf(item()))))
+            assertEquals(Presence(Signal.NOT_YET, "En attente d'envoi."), cloud(file, start, Activity(queue = listOf(item()))))
+            // Déjà arrivé une fois, puis remis en file : il devrait être dans Drive.
+            val again = Activity(queue = listOf(item(ItemStatus.SENT).copy(id = 2), item()), arrivedBefore = setOf("essai-1"))
+            assertEquals(Presence(Signal.ABSENT, "En attente d'envoi."), cloud(file, start, again))
             assertEquals(Signal.TRANSFERRING, cloud(file, start, during(FileProgress.Stage.PREPARING)).signal)
             assertEquals(Presence(Signal.TRANSFERRING, "Envoi en cours : 40 %."), cloud(file, start, during(FileProgress.Stage.SENDING)))
             assertEquals(Signal.CHECKING, cloud(file, start, during(FileProgress.Stage.CHECKING)).signal)

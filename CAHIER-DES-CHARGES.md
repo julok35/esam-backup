@@ -202,11 +202,17 @@ Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive
 
 Demande de Julok du 29 décembre 2026.
 
-- Trois supports, nommés partout de la même façon, suivis du nom de celui qui est choisi : **Source originelle**
-  (« Carte SD Julien »), **Stockage temporaire** (« SSD Julien »), **Stockage définitif** (« Google Drive »).
+- Trois supports, nommés partout de la même façon, suivis du nom de celui qui est choisi : **Carte**
+  (« Carte SD Julien »), **Disque dur** (« SSD Julien »), **Cloud** (« Google Drive »). Décision de Julok du
+  30 décembre 2026. Les messages et les boutons gardent « SSD » et « Drive ».
 - Contenu de chacun consultable, dossier par dossier.
-- Pour chaque fichier, quel que soit le support regardé, trois voyants SD, SSD et Cloud : vert, présent et conforme ;
-  rouge, pas présent ; orange clignotant lent, transfert en cours ; orange et vert en alternance, contrôle en cours.
+- Pour chaque fichier, quel que soit le support regardé, trois voyants Carte, Disque (dur) et Cloud : vert, présent et conforme ;
+  rouge, absent alors qu'il devrait y être ; orange clignotant lent, transfert en cours ; orange et vert en alternance, contrôle en cours.
+- Signe neutre « pas encore copié » (trois points, gris) avant la première copie ou le premier envoi : rien n'attendait
+  encore le fichier sur ce support. Jamais vert. Au moindre doute, la croix rouge reste. Décision de Julok du
+  30 décembre 2026.
+  Décision de Julok du 30 décembre 2026 (« garde le rouge ») : sur une carte déjà sauvegardée puis réutilisée sans
+  formatage, les nouveaux fichiers restent en rouge jusqu'à leur copie.
 - Ajoutés pour ne jamais affirmer sans preuve : orange fixe, présent mais jamais contrôlé ; gris, support non lu.
 
 ## 6. Règles de sécurité des données

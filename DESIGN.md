@@ -65,12 +65,12 @@ typography:
     fontFamily: "Montserrat"
     fontSize: "17sp"
     fontWeight: 500
-    lineHeight: "25sp"
+    lineHeight: "24sp"
   body-medium:
     fontFamily: "Montserrat"
     fontSize: "16sp"
     fontWeight: 500
-    lineHeight: "22sp"
+    lineHeight: "24sp"
   label-medium:
     fontFamily: "Montserrat"
     fontSize: "14sp"
@@ -88,12 +88,12 @@ components:
     textColor: "{colors.black}"
     typography: "{typography.title-medium}"
     rounded: "{rounded.button}"
-    height: "64dp"
+    height: "60dp"
   secondary-action:
     textColor: "{colors.night-text}"
     typography: "{typography.title-medium}"
     rounded: "{rounded.button}"
-    height: "56dp"
+    height: "60dp"
   panel:
     backgroundColor: "{colors.night-surface}"
     rounded: "{rounded.panel}"
@@ -101,6 +101,9 @@ components:
 ---
 
 # Design System: ESAM Sauvegarde
+
+> Règles d'interface de Julok, à appliquer avec cette charte : `REGLES-INTERFACE.md`. En cas de conflit,
+> le cahier des charges passe d'abord, puis cette charte, puis le skill impeccable, puis ces règles.
 
 Tiré du code Android (`android/app/src/main/kotlin/fr/julok/esamsauvegarde/ui`, surtout `Theme.kt`, `Components.kt` et `ScreenFrame.kt`). Le code fait foi : changer une valeur là-bas, puis ici.
 
@@ -123,7 +126,7 @@ Les couleurs ont un rôle, pas une place. `EsamColors` donne la bonne valeur sel
 | Bleu nuit `#24384F` | bandeau du thème sombre, souligné d'un trait glacier ; ligne choisie | en thème clair |
 | Vert | réussite **prouvée et complète** : deux copies vérifiées, ou ce qu'un contrôle vient de confirmer | pour « copié », « envoyé » ou « branché » sans vérification, ni pour une sauvegarde sur le SSD seul, un réglage ou une connexion |
 | Orange | quelque chose à faire ou à ne pas faire : rebrancher, « Ne pas formater » | pour décorer ou mettre en valeur |
-| Rouge | échec, ou fichier absent d'un support | pour un simple avertissement |
+| Rouge | échec, ou fichier absent d'un support où il devrait être | pour un simple avertissement |
 | Jaune `#FFD400` | logo, repère du clavier | pour un état : trop proche de l'orange |
 | Gris | précision, support non lu, travail en attente | pour un texte qu'il faut lire |
 
@@ -166,6 +169,8 @@ Les grands nombres prennent une espace (« 10 000 fichiers »), et un nombre ne 
 ## Layout
 
 - `ScreenFrame` : bandeau, contenu qui défile, action fixe en bas. Téléphone couché, l'action passe à droite pour laisser la hauteur au contenu, et le titre de l'écran remplace le nom de l'appli dans le bandeau.
+- **Séparer par l'espace.** Dans l'ordre : espace, titre de rubrique, filet, fond teinté, trait ; on s'arrête au premier qui suffit. Une rubrique de page n'a jamais de cadre (`Group`), une liste a des filets (`Rule`).
+- **Une seule verticale.** Titres, icônes et textes partent du bord gauche. Une ligne choisie ou touchée déborde de 12 dp dans la marge (`Modifier.line`) : son texte, lui, ne bouge pas. Les actions de fin de ligne et les tailles de fichier finissent au bord droit.
 - Bords de 16 dp, 8 dp à l'intérieur d'un groupe (pourcentage, barre, compte), 12 dp entre deux éléments, 20 à 24 dp avant un nouveau groupe, 8 dp entre deux boutons. Largeur du contenu limitée sur grand écran.
 - L'ordre d'un écran : la réponse, en Anton, puis ce qui l'explique, puis l'état des supports, puis le détail replié. S'il y a un bilan à lire, les supports se résument en une ligne (`Supports`), avant lui.
 - Le geste annoncé par le texte est le bouton fixe en bas, jamais un bouton que la police agrandie pousse hors de l'écran.
@@ -173,13 +178,13 @@ Les grands nombres prennent une espace (« 10 000 fichiers »), et un nombre ne 
 
 ## Elevation & Depth
 
-Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh`) et d'un trait. Le trait est obligatoire : en plein soleil, deux fonds voisins se confondent.
+Aucune ombre, et presque aucune boîte. Restent encadrés : ce qui engage les données (`Answer`, `Notice` en orange, rouge ou vert), car en plein soleil un fond teinté seul s'efface ; les champs, les puces et les boutons secondaires. Une information neutre n'a que son fond.
 
 ## Motion
 
 Le mouvement montre ce qui change, il ne décore pas.
 
-- Changement d'onglet ou d'écran : le nouvel écran apparaît en 150 ms. L'ancien part d'un coup : jamais deux verdicts superposés.
+- Changement d'onglet : le contenu apparaît en 200 ms, le bandeau et les onglets ne bougent pas. Aller plus loin ou revenir : il glisse en plus de 48 dp, du côté où il se trouve (`Trail`). L'ancien part d'un coup : jamais deux verdicts superposés.
 - Détail replié (`Folded`) : 200 ms, la flèche suit.
 - Lecture en cours : un petit cercle, toujours à côté d'une phrase.
 - Aucune animation à la réussite, aucun rebond. Tout s'arrête si les animations sont coupées dans Android.
@@ -187,14 +192,14 @@ Le mouvement montre ce qui change, il ne décore pas.
 ## Shapes
 
 - Boutons, puces et flèches de date : coins de 10 dp, contour de 2 dp.
-- Panneaux, messages et lignes à choisir : coins de 12 dp. Trait de 1 dp au repos, de 2 dp en couleur s'ils sont choisis ou s'ils portent un état.
+- Messages : coins de 12 dp, trait de 2 dp s'ils portent un état. Lignes choisies : coins de 12 dp, fond seul.
 - Rond : seulement le logo, les voyants et l'icône de lancement.
 
 ## Components
 
 - **Bandeau** : logo, ESAM SAUVEGARDE, version, roue dentée. Écran suivant : retour et titre. Glacier et trait noir le jour, bleu nuit et trait glacier la nuit.
-- **Bouton principal** (`MainAction`) : 64 dp, glacier, texte et contour noirs. Un seul par écran. Bloqué, il dit ce qui manque (« Branchez la carte ») ; occupé, il dit ce qu'il fait.
-- **Bouton secondaire** (`SecondaryAction`) : 56 dp, contour seul. **Action discrète** (`QuietAction`) : 56 dp, texte seul, pour le rare.
+- **Bouton principal** (`MainAction`) : 60 dp, glacier, texte et contour noirs. Un seul par écran. Bloqué, il dit ce qui manque (« Branchez la carte ») ; occupé, il dit ce qu'il fait.
+- **Bouton secondaire** (`SecondaryAction`) : 60 dp, contour seul. **Action discrète** (`QuietAction`) : 60 dp, texte seul, pour le rare. Même hauteur et même largeur dans un groupe : le fond et le contour disent lequel compte le plus.
 - **Réponse** (`Answer`) : la réponse en Anton, la raison dessous, une précision au besoin. Pour le bilan d'une carte, le départ, un support débranché, une carte vide. Lue par TalkBack dès qu'elle change.
 - **Bilan d'une carte** (`CardVerdict`) : les mots du moteur. Orange tant qu'il n'y a pas deux copies vérifiées. En vert seulement, l'ordre s'inverse : « La carte peut être formatée dans l'appareil », puis « Deux copies vérifiées, SSD et Drive. »
 - **De quelle carte parle-t-on** : la réponse nomme la carte branchée (l'appareil, sinon le nom du support). Si la dernière sauvegarde concerne une autre carte, son titre le dit et ses coches perdent le vert.
@@ -207,12 +212,13 @@ Le mouvement montre ce qui change, il ne décore pas.
 - **Confirmation brève** (`LocalSnackbar`) : au-dessus de l'action fixe, pour un geste déjà fait et sans suite (« Retiré de la file. Le fichier reste sur le SSD. »). Jamais pour une erreur ni pour une consigne.
 - **État vide** (`EmptyState`) : une icône, ce qui manque, la première chose à faire. Le bouton fixe en bas fait cette chose. **Lecture** (`Loading`) : une phrase, pas un écran vide.
 - **Feuille du bas** : une aide à consulter sans quitter l'écran (légende des voyants), avec un bouton « Fermer ».
-- **Ligne cliquable** (`rowPanel`, `FolderRow`) : un panneau d'un seul tenant, avec une flèche quand elle ouvre autre chose.
+- **Ligne cliquable** (`Modifier.line`, `FolderRow`) : sans cadre, avec une flèche quand elle ouvre autre chose.
+- **Icône et texte** : l'icône a la hauteur de la ligne, à 8 dp du texte (`LeadIcon`, `ICON_GAP`), sur la première ligne s'il y en a plusieurs.
+- **Précisions courtes** (`meta`) : sur une ligne, séparées par un point médian (« 08:12 · 270 Mo »).
 - **Ligne d'état** (`StatusLine`) : icône et mot de la même couleur. Une phrase du moteur qui commence par « Ne pas formater » en devient toujours une (`MessageLines`).
-- **Panneau** (`Panel`) : regroupe ce qui va ensemble. Jamais un panneau dans un autre.
-- **Ligne à choisir** (`RadioLine`), **puce** (`ChoiceChip`) : le choix se voit au fond, au trait et au signe.
+- **Ligne à choisir** (`RadioLine`), **puce** (`ChoiceChip`) : la ligne choisie se voit au rond plein et au fond, la puce au fond, au trait et à la coche.
 - **Confirmation** (`ConfirmDialog`) : seulement avant un geste sans retour. Le bouton plein est celui qui ne fait rien perdre (« Garder », « Continuer »).
-- **Voyants** SD, SSD et Cloud : signe et nom sous la couleur. Le clignotement s'arrête si les animations sont coupées dans Android.
+- **Voyants** Carte, Disque et Cloud : signe et nom avec la couleur. Creux et gris quand il n'y a ni résultat ni copie : « ? » support non lu, trois points « pas encore copié ». Le clignotement s'arrête si les animations sont coupées dans Android.
 - **Icônes** : lancement, logo ESAM sur glacier ; notification, patte seule, lisible à 24 dp.
 
 ## Vocabulaire
@@ -231,7 +237,7 @@ Un mot par chose, le même sur le texte et sur le bouton.
 | Se connecter, Se reconnecter à Drive | première autorisation, autorisation à refaire |
 | appuyez sur « ... » | le geste, suivi du nom exact du bouton |
 
-Source originelle, Stockage temporaire, Stockage définitif et les voyants SD, SSD et Cloud viennent du cahier des charges : ils nomment le rôle d'un support, pas une action.
+Carte, Disque dur et Cloud titrent les trois supports dans les listes (« Disque » à côté d'un voyant, faute de place). Le nom du support choisi se lit dessous, sauf s'il répète le titre. Messages et boutons disent toujours « SSD » et « Drive ».
 
 ## Do's and Don'ts
 

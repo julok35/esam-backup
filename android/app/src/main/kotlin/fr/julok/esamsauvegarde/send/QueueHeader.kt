@@ -34,11 +34,13 @@ import fr.julok.esamsauvegarde.run.timeLeft
 import fr.julok.esamsauvegarde.ui.CONTENT_WIDTH
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
+import fr.julok.esamsauvegarde.ui.ICON_GAP
 import fr.julok.esamsauvegarde.ui.LeadIcon
 import fr.julok.esamsauvegarde.ui.LimitedFont
 import fr.julok.esamsauvegarde.ui.Percent
 import fr.julok.esamsauvegarde.ui.ProgressBar
 import fr.julok.esamsauvegarde.ui.Tone
+import fr.julok.esamsauvegarde.ui.counts
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.icon
 import fr.julok.esamsauvegarde.ui.notice
@@ -52,7 +54,7 @@ import fr.julok.esamsauvegarde.ui.tabular
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun QueueHeader(totals: QueueTotals, sending: RunState?, held: Boolean, word: String?, compact: Boolean) = Surface(color = EsamColors.surface, contentColor = EsamColors.text) {
+internal fun QueueHeader(totals: QueueTotals, sending: RunState?, held: Boolean, word: String?, compact: Boolean) = Surface(color = EsamColors.background, contentColor = EsamColors.text) {
     // Fixe : trop agrandi, il prendrait la place des échecs.
     LimitedFont(LARGEST_HEADER_FONT) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -80,7 +82,7 @@ internal fun QueueHeader(totals: QueueTotals, sending: RunState?, held: Boolean,
                     }
                 }
                 ProgressBar(percent, if (sending?.needsAction == true) EsamColors.warning else EsamColors.accent)
-                Text(readable(totals.detail), style = MaterialTheme.typography.titleSmall.tabular())
+                Text(counts(totals.detail), style = MaterialTheme.typography.titleSmall.tabular())
             }
             HorizontalDivider(color = EsamColors.grid)
         }
@@ -95,10 +97,10 @@ internal fun FailureNotice(group: FailureGroup) {
     val tone = if (group.settled) Tone.INFO else if (group.onlyCleaning) Tone.WARNING else Tone.FAILURE
     Row(
         Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
     ) {
         LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.titleMedium)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val count = if (group.items.size > 1) "${files(group.items.size)} : " else ""
             Text(readable(count + group.cause), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
             LongNames(readable(group.advice), MaterialTheme.typography.bodyMedium)

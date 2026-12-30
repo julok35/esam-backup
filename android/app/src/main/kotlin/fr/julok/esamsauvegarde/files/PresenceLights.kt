@@ -1,4 +1,4 @@
-// Les trois voyants SD, SSD et Cloud d'un fichier, et leur légende.
+// Les trois voyants d'un fichier : carte, disque dur et cloud, et leur légende.
 package fr.julok.esamsauvegarde.files
 
 import androidx.compose.animation.core.LinearEasing
@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,8 @@ import fr.julok.esamsauvegarde.core.presence.Tint
 import fr.julok.esamsauvegarde.core.presence.lamp
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.EsamPalette
+import fr.julok.esamsauvegarde.ui.ICON_GAP
+import fr.julok.esamsauvegarde.ui.line
 
 private fun EsamPalette.of(tint: Tint): Color = when (tint) {
     Tint.GREEN -> success
@@ -46,6 +49,7 @@ private fun EsamPalette.of(tint: Tint): Color = when (tint) {
 private val Signal.sign: Sign
     get() = when (this) {
         Signal.CONFORM -> Sign.CHECK
+        Signal.NOT_YET -> Sign.DOTS
         Signal.ABSENT -> Sign.CROSS
         Signal.TRANSFERRING -> Sign.UP
         Signal.CHECKING -> Sign.MAGNIFIER
@@ -56,7 +60,8 @@ private val Signal.sign: Sign
 private val Signal.meaning: String
     get() = when (this) {
         Signal.CONFORM -> "présent et conforme"
-        Signal.ABSENT -> "pas présent"
+        Signal.NOT_YET -> "pas encore copié"
+        Signal.ABSENT -> "absent alors qu'il devrait y être"
         Signal.TRANSFERRING -> "copie ou envoi en cours"
         Signal.CHECKING -> "contrôle de conformité en cours"
         Signal.UNPROVEN -> "présent, conformité jamais contrôlée"
@@ -85,8 +90,8 @@ private fun Light(signal: Signal, phase: State<Float>) {
             // Le contour reste : un voyant qui clignote ne disparaît jamais tout à fait.
             val line = 2.dp.toPx()
             drawCircle(color, radius = (size.minDimension - line) / 2, style = Stroke(line))
-            // Un support non lu ne donne aucun résultat : voyant creux, plus discret que les autres.
-            if (signal == Signal.UNKNOWN) {
+            // Ni résultat ni copie : voyant creux, qui ne peut pas passer pour une coche verte.
+            if (signal == Signal.UNKNOWN || signal == Signal.NOT_YET) {
                 signal.sign.draw(this, color)
             } else {
                 drawCircle(color.copy(alpha = lamp.strength))
@@ -99,7 +104,8 @@ private fun Light(signal: Signal, phase: State<Float>) {
 
 @Composable
 internal fun PresenceLights(presences: Map<Place, Presence>, phase: State<Float>, modifier: Modifier = Modifier) =
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Police agrandie : un voyant passe à la ligne en entier, son nom n'est jamais coupé.
+    FlowRow(modifier, Arrangement.spacedBy(12.dp), Arrangement.spacedBy(8.dp)) {
         for (place in Place.entries) {
             val signal = presences.getValue(place).signal
             Row(
@@ -107,7 +113,7 @@ internal fun PresenceLights(presences: Map<Place, Presence>, phase: State<Float>
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Light(signal, phase)
-                Text(place.label, Modifier.padding(start = 4.dp), color = EsamColors.text, style = MaterialTheme.typography.bodyMedium)
+                Text(place.shortLabel, Modifier.padding(start = 4.dp), color = EsamColors.text, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -117,9 +123,9 @@ internal fun Legend() {
     val phase = blinkPhase(moving = true)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (signal in Signal.entries) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row {
                 Light(signal, phase)
-                Text(signal.meaning.replaceFirstChar { it.uppercase() }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                Text(signal.meaning.replaceFirstChar { it.uppercase() }, Modifier.padding(start = ICON_GAP), color = EsamColors.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
     }

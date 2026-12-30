@@ -22,6 +22,10 @@ internal object SupportNames {
         return name
     }
 
+    /** « Carte SD » sous « Carte » n'apprend rien. « SSD » sous « Disque dur » reste : les boutons disent « SSD ». */
+    fun addsToLabel(place: Place, name: String): Boolean =
+        place != Place.CARD || listOf(place.label, "SD", fallback(place)).none { it.equals(name.trim(), ignoreCase = true) }
+
     fun fallback(place: Place): String = when (place) {
         Place.CARD -> "Carte SD"
         Place.SSD -> "SSD"
