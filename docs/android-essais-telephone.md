@@ -204,6 +204,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R13 Onglet Fichiers, supports changés | Onglet ouvert, changer de carte puis de SSD pendant la lecture | Les voyants et le contenu sont ceux du nouveau support (un changement peut mettre quelques secondes à se voir) | [ ] |
 | R14 Nouveau téléphone (rare) | Transférer vers un autre téléphone avec Smart Switch, puis ouvrir l'appli | L'appli s'ouvre sans erreur ; refaire les réglages si elle le demande, ne rien supposer sauvegardé sans rebrancher la carte | [ ] |
 | R15 Dossier d'arrivée supprimé | Mettre le dossier d'arrivée à la corbeille dans Drive, puis envoyer | La consigne est lisible, et **Vider la file** se trouve sans chercher | [ ] |
+| R16 Téléphone plein (rare) | Remplir le stockage du téléphone, ouvrir l'appli, **Sauvegarder et envoyer** une petite carte ; libérer de la place, analyser de nouveau, envoyer | Les fichiers sont sur le SSD ; l'écran dit « La file d'envoi ne s'ouvre pas... La copie vers le SSD marche quand même. » et « Ne pas formater » ; ensuite l'envoi est proposé, sans rien recopier. Un téléphone plein n'empêche pas toujours la file de s'ouvrir : le message peut ne pas apparaître | [ ] |
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des

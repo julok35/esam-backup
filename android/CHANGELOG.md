@@ -47,6 +47,8 @@ le téléphone.
   s'enregistre pas pendant une copie.
 - Une toute première écriture des fiches de cartes coupée à moitié ne bloque plus « deux copies ».
 - Des voyants verts à tort dans l'onglet Fichiers.
+- Une file d'envoi qui ne s'ouvre pas (téléphone plein) n'empêche plus la copie vers le SSD. Ensuite, l'envoi ne
+  part pas tout seul : analysez de nouveau la carte, ou passez par l'onglet Envoi.
 - La copie ne peut plus annoncer un faux succès. En particulier : deux fichiers de même nom, taille et date dans
   deux dossiers ne sont plus confondus après un échec (dans l'onglet Fichiers, deux vrais doublons restent orange).
 - Une carte remplacée par une autre efface aussitôt le bilan affiché, quand Android annonce le retrait.

@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `5690503`, version
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `cda1144`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
@@ -32,6 +32,8 @@
   2 000 histoires sans envoi et 200 avec envoi jouées à chaque `:core:test`, six promesses contrôlées à chaque
   étape (`core/src/test/.../invariants/`). Réserves : l'enchaînement propre à l'appli est recopié dans `Scenario.kt`,
   pas exécuté ; l'envoi pendant la copie n'est pas joué ; rien de ce qui dépend d'Android ou du matériel.
+- **Copie sans la file d'envoi** : analyse, copie, reprise et bilan marchent même si la file ne s'ouvre pas
+  (`app:backup/BackupJob.kt`, `QueueFeeder.kt`).
 - **Avant de partir** : « Sauvegarder et envoyer » contrôle l'accord Google, le dossier et le réseau sans retarder
   la copie (`app:send/SendCheck.kt`, `app:backup/DepartureNotice.kt`).
 - **Pannes** : jeton refusé, Wi-Fi seul, coupures, liste Drive en retard (pas de doublon), SSD absent longtemps.
@@ -270,6 +272,9 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Même contenu sous deux noms et coupure avant l'index | Deux exemplaires sur le SSD, rien de perdu | Aucune |
 | Fichier sans date sur la carte | La carte n'est jamais dite formatable | Voulu |
 | Relecture unique des cartes après la mise à jour | Longue sur une carte pleine, durée non mesurée ; « Ne pas formater » jusque-là | La faire à la maison (fiche P20 bis) |
+| File d'envoi fermée : un échec « différent de la carte » pas encore reporté sur le SSD n'est pas lisible | Ce fichier peut compter comme sauvegardé jusqu'à la réouverture ; jamais de feu vert pour formater | Libérer de la place, puis analyser de nouveau |
+| Téléphone plein au point de ne plus écrire les réglages, puis appli tuée pendant la copie | « Reprendre la sauvegarde » peut manquer (lu dans le code, pas essayé) | Analyser de nouveau |
+| File d'envoi fermée : l'onglet Fichiers, côté Drive, affiche « Lecture impossible » ; l'écran de copie dans cet état n'a pas été vu en image | Confort | Fiche R16 |
 | La preuve de relecture accepte 99 % d'octets lus sur le disque | Une petite part peut venir de la mémoire du téléphone | À observer (fiche R1) |
 | Vidéo découpée sans index dont le dernier morceau manque, les autres de même taille | Indétectable | Cas de l'ancienne appli web seulement |
 | Android n'annonce pas le retrait d'une carte vite remplacée | L'ancien bilan peut rester jusqu'à 60 secondes | Fiche P19 bis |
