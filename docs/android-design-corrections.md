@@ -181,6 +181,9 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 | Carte analysée | Combien de fichiers partent, et dans quel dossier | Date, animal et lieu ; appareil et prénoms récents ; réglages d'envoi | L'ordre de copie |
 | Sauvegarde en cours | Où elle en est, et peut-on partir | Pourcentage, temps, barre et compte ; consigne et ce qui rassure | Nom du dossier, vitesse |
 | Rien de nouveau | Manque-t-il la copie dans Drive ? | Bilan et compte lu ; intervention et réseau | Le détail du compte |
+| Envoi, la file | Où en est l'envoi, et ce qui l'arrête | Pourcentage et compte ; une cause d'échec, son conseil et ses fichiers | Fichiers en attente ou arrivés, vitesse, vider la file |
+| Choix des fichiers | Quels dossiers partent | Chemin et consigne ; case, nom et taille | Le détail des fichiers |
+| Où l'envoyer ? | Le dossier d'arrivée et ce qui y sera créé | Créer un dossier ; dossiers existants ; phrase et bouton du bas | Données mobiles, dossiers moins probables |
 | Fichiers | Ce fichier est-il partout où il devrait être ? | Nom, trois voyants et taille | L'explication des voyants, la légende |
 | Historique | Ce travail a-t-il réussi ? | Intervention, résultat et heure | Explication, vitesse, journal |
 | Réglages | Ce qui est branché ou connecté | Un titre par support ; notifications ; batterie | Les essais techniques |
@@ -197,6 +200,12 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 | P1 Boutons de 64 et 56 dp dans un même groupe, largeurs inégales dans les fenêtres (R8) | 60 dp partout, moitié-moitié dans les fenêtres, empilés en grande police | `carte-6-interrompue`, `dur-abandon` |
 | P1 Tout l'écran clignote au changement d'onglet, aucun sens au retour (R15) | Bandeau fixe, contenu en fondu, glissement seulement si le niveau change | Essais automatiques ; mouvement jamais vu sur un téléphone |
 | P1 La même idée deux fois : dossier ouvert dans le titre et le chemin, « SSD » puis « Disque dur », deux alertes par carte (R6) | Une fois chacune | `fichiers-3-detail`, `reglages`, `raccord-19-cartes-ouvertes` |
+| P1 Dossiers à choisir et manque de vols encadrés (R1, R2) | Filets entre les lignes, fond seul pour la ligne choisie | `envoi-2-choix`, `envoi-recopier` |
+| P1 « Envoi terminé, mais incomplet » sous un bandeau « Envoi incomplet » (R6) | Une fois ; la phrase qui nomme le vol reste | `envoi-recopier` |
+| P2 Chemin sous la liste, avec le dossier déjà en titre (R6, R12) | En tête, sans le répéter | `envoi-2-choix` |
+| P2 Compte écrit « 1 fichier sur 3 - 4,2 Go » (R6) | Points médians à l'écran ; notifications inchangées | `carte-4-en-cours`, `envoi-dix-mille` |
+| P2 Bandeau de l'envoi : fond et trait (R1) | Trait seul, comme la zone du bouton | `envoi-dix-mille` |
+| P2 Où finit « Dernière sauvegarde » ne se voyait plus (R1) | L'espace ne suffisait pas : un filet avant « Cartes connues » | `carte-7-bilan` |
 | P2 Nom et état d'un support sur trois lignes (R6) | « SSD · Branché · 34,4 Go libres » | `etat-supports-ouverts` |
 | P2 Icône à 12 ou 16 dp du texte, au milieu de trois lignes (R9) | 8 dp, sur la première ligne | `carte-1-prete`, `etat-essais-police-2` |
 | P2 Interlignes de 17 à 38 sp sans rapport (R10) | Tous multiples de 4 | `Theme.kt` |
@@ -225,6 +234,10 @@ zone du bouton fixe (son trait suffit).
 | Contour des puces | « Vidéos » ne ressemble plus à quelque chose qui se touche |
 | Fond de la ligne choisie | Le rond plein suffit de près, moins à bout de bras |
 | Trait des alertes | Rien ne manque dans l'image. Gardé par prudence pour le plein soleil, qu'aucune image ne montre |
+
+**Voulu** : le fond d'une ligne choisie déborde de 12 dp de la colonne, des deux côtés. Ramené dans la colonne, il
+décalerait le rond, la case et le texte de 12 dp par rapport au reste de la page (R5), et le texte bougerait à chaque
+choix.
 
 ### Règles non respectées, et pourquoi
 
