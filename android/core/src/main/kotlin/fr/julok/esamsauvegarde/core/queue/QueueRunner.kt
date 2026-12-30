@@ -88,7 +88,7 @@ class QueueRunner(
     private val coming: () -> Coming? = { null },
     private val http: () -> OkHttpClient,
 ) {
-    private class Flight(val control: UploadControl, val big: Boolean) {
+    private class Flight(val control: UploadControl, val big: Boolean, val content: Any?) {
         @Volatile var progress: FileProgress? = null
     }
 
@@ -159,7 +159,7 @@ class QueueRunner(
     private fun launchReady() {
         while (ending == null && flights.size < limit.value) {
             val item = next() ?: return
-            val flight = Flight(UploadControl(), item.size > config.bigFileBytes)
+            val flight = Flight(UploadControl(), item.size > config.bigFileBytes, content(item))
             flights[item.id] = flight
             // Un arrêt demandé à l'instant n'a peut-être pas vu ce nouvel envoi.
             if (ending != null) flight.control.cancel()
@@ -173,13 +173,20 @@ class QueueRunner(
      */
     private fun next(): QueueItem? {
         val time = now()
+        val leaving = flights.values.mapNotNullTo(HashSet()) { it.content }
         val ready = queue.state.value.items.filter {
-            it.status == ItemStatus.PENDING && isDue(it, time) && !flights.containsKey(it.id)
+            it.status == ItemStatus.PENDING && isDue(it, time) && !flights.containsKey(it.id) && content(it) !in leaving
         }.sortedBy { it.attempts > 0 }
         val onlyBig = flights.isNotEmpty() && flights.values.all { it.big }
         val small = if (onlyBig) ready.firstOrNull { it.size <= config.bigFileBytes } else null
         return small ?: ready.firstOrNull()
     }
+
+    /**
+     * Le même contenu vers le même dossier, depuis deux SSD ou deux copies : l'un après l'autre, sinon aucun des deux
+     * ne verrait l'autre déjà arrivé, et Drive le garderait en double. Null si l'empreinte n'est pas encore connue.
+     */
+    private fun content(item: QueueItem): Any? = (item.upload.expectedSha256 ?: item.upload.sha256)?.let { item.folderId to it }
 
     /** Une attente plus longue que la plus longue possible : l'heure du téléphone a reculé, le délai ne veut plus rien dire. */
     private fun isDue(item: QueueItem, time: Long) = item.retryAtMs <= time || item.retryAtMs - time > config.retryMaxMs

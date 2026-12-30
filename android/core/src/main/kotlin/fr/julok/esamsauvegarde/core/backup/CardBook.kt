@@ -38,7 +38,17 @@ class CardBook(private val ssd: BackupStore) {
         // Sous verrou : pendant une écriture, les deux exemplaires lus l'un après l'autre pourraient sembler abîmés.
         // Vide : première écriture coupée net. Il n'y a rien à garder, et la prendre pour abîmée bloquerait toutes les fiches.
         val texts = listOf(FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem).filter { it.isNotBlank() }
-        if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
+        if (texts.isEmpty() || isFirstWriteCut()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
+    }
+
+    /**
+     * Toute première écriture coupée à moitié : le second exemplaire n'a jamais existé, et le premier n'est que le
+     * début d'un texte de l'appli. Aucune fiche n'a pu se perdre, et la croire abîmée bloquerait toutes les cartes.
+     */
+    private fun isFirstWriteCut(): Boolean {
+        if (ssd.readSystem(COPY_NAME) != null) return false
+        val text = ssd.readSystem(FILE_NAME) ?: return false
+        return parse(text) == null && (text.startsWith(BEGINNING) || BEGINNING.startsWith(text))
     }
 
     /** Fiches entières, écrites par une version plus récente : à ne pas remplacer par un ancien exemplaire. */
@@ -185,6 +195,7 @@ class CardBook(private val ssd: BackupStore) {
         const val FILE_NAME = "cartes.json"
         const val COPY_NAME = "cartes.copie.json"
         const val VERSION = 1
+        const val BEGINNING = "{\"version\":$VERSION,\"cards\":["
 
         /** La fin d'un envoi et la fin d'une copie peuvent écrire une fiche au même moment. */
         val LOCK = Any()

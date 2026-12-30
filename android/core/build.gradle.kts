@@ -22,3 +22,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
 }
+
+// Essais aléatoires plus longs, à la main : voir InvariantsTest.
+tasks.test {
+    for (name in listOf("esam.graine", "esam.scenarios")) {
+        providers.gradleProperty(name).orNull?.let { systemProperty(name, it) }
+    }
+}

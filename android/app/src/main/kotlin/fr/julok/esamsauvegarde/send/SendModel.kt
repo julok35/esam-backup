@@ -266,6 +266,15 @@ internal object SendModel {
         schedule(context, queue)
     }
 
+    /** Drive vient d'être reconnecté : l'envoi que Google avait arrêté repart. Une pause demandée reste une pause. */
+    fun reconnected(context: Context) = act("Reprise...") {
+        val queue = QueueStore.get(context)
+        queue.updateSettings { it.copy(blockedBy = null) }
+        if (queue.state.value.settings.paused) return@act null
+        queue.retryNow()
+        schedule(context, queue)
+    }
+
     fun setMobileData(context: Context, allowed: Boolean) = act("Changement de réseau...") {
         val queue = QueueStore.get(context)
         queue.updateSettings { it.copy(allowMobileData = allowed) }

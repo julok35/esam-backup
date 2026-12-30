@@ -115,7 +115,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
     val runs by RunHub.runs.collectAsStateWithLifecycle()
     val connect = rememberDriveConnect()
     // L'accord redonné, il n'y a plus rien à décider : l'envoi repart sans un appui de plus.
-    val reconnect = rememberReconnect { SendModel.resume(context) }
+    val reconnect = rememberReconnect { SendModel.reconnected(context) }
     val pickSsd = rememberSsdPicker()
     val free = ui.busy == null
     val connected = drive.folder != null

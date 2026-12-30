@@ -370,15 +370,15 @@ class EngineSafetyTest {
     /** Ce que fait la fin d'une sauvegarde dont la relecture est prouvée, impossible sur Android simulé. */
     private fun recordAsSaved(root: File): String {
         val ssd = SsdStore(context, FakeDocuments.tree(SSD))
+        val tree = FakeDocuments.volumes.entries.single { it.value == root }.key
+        val print = PreparedBackup.inspect(SdCard(context, FakeDocuments.tree(tree)), ssd, 0).fingerprint
         val entries = root.walk().filter { it.isFile }.map { file ->
             val sha = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
             val path = "01 - Secours/2026/essai/${root.name}/${file.name}"
             File(disk, "ESAM/$path").apply { parentFile?.mkdirs() }.writeBytes(file.readBytes())
-            IndexEntry(sha, file.length(), file.name, file.lastModified(), path, "x", "essai", isoInstant(0), "x")
+            IndexEntry(sha, file.length(), file.name, file.lastModified(), path, "x", "essai", isoInstant(0), print.id, cardPath = file.toRelativeString(root))
         }.toList()
         IndexStore(ssd).save(MediaIndex(IndexStore(ssd).peek().entries + entries))
-        val tree = FakeDocuments.volumes.entries.single { it.value == root }.key
-        val print = PreparedBackup.inspect(SdCard(context, FakeDocuments.tree(tree)), ssd, 0).fingerprint
         CardBook(ssd).save(createCardRecord(print, isoInstant(1), root.name).copy(contents = entries.mapTo(HashSet()) { it.sha256 }))
         return print.id
     }
