@@ -177,8 +177,8 @@ class FilesTest {
         screen.onNodeWithText("Fichiers").performClick()
         for (text in listOf("Source originelle", "« Carte SD Julien »", "Stockage temporaire", "« SSD Julien »", "Stockage définitif", "Pas encore connecté")) waitFor(text)
         waitFor("DCIM")
-        // Fin de la lecture des supports : avant, la liste peut encore être refaite sous le doigt.
-        waitFor("Actualiser")
+        // L'essai d'avant finit dans « DCIM » : son titre, montré un instant, n'est pas le dossier à ouvrir.
+        ui { ui -> ui.path.isEmpty() && ui.folders.any { it.name == "DCIM" } }
         shot("$prefix-1-racine")
         screen.onNodeWithText("DCIM").performScrollTo().performClick()
         waitFor("DJI_001")
