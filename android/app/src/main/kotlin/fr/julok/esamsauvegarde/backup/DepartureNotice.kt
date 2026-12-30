@@ -72,6 +72,19 @@ internal fun DepartureNotice(departure: Departure, copying: Boolean, onConnect: 
     }
 }
 
+/** Ce que le contrôle a appris sur les cartes déjà sauvegardées. Rien à voir avec le départ : dit à part, et en premier. */
+@Composable
+internal fun CardsNotice(departure: Departure?) {
+    val readiness = (departure as? Departure.Checked)?.readiness ?: return
+    if (readiness.copiesLost) {
+        Answer("Ne formatez pas les cartes concernées", Tone.WARNING, "Des dossiers déjà envoyés ne sont plus dans Drive : ils ne comptent plus comme copie." + if (readiness.copiesUnchecked) " $UNCHECKED" else "")
+    } else if (readiness.copiesUnchecked) {
+        Answer("Contrôlez Drive avant de formater une carte", Tone.WARNING, UNCHECKED)
+    }
+}
+
+private const val UNCHECKED = "L'appli n'a pas pu contrôler tous les dossiers déjà envoyés. Avant de formater une carte, ouvrez son dossier dans « Ranger dans Drive »."
+
 /** Copie en cours, le bouton est fixe en bas ([DepartureAction]) : à côté du texte, une police agrandie le cacherait. */
 @Composable
 private fun Blocked(fix: DepartureFix, copying: Boolean, onConnect: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

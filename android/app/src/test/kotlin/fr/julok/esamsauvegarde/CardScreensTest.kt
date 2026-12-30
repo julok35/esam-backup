@@ -347,6 +347,32 @@ class CardScreensTest : PluggedScreens() {
         }
     }
 
+    @Test
+    fun `depart, dossier perdu dans Drive, la consigne sur les cartes passe devant`() =
+        depart(SendReadiness(Level.READY, "Prêt : l'envoi ira dans « 2026 ».", copiesLost = true, copiesUnchecked = true)) {
+            waitFor("Ne formatez pas les cartes concernées")
+            waitFor("L'appli n'a pas pu contrôler tous les dossiers déjà envoyés.")
+            waitFor("Vous pouvez partir")
+            assertNever("sans envoi pour l'instant")
+            shot("depart-dossier-perdu")
+        }
+
+    @Test
+    fun `depart, dossiers pas tous controles, l'ecran le dit sans retenir l'envoi`() =
+        depart(SendReadiness(Level.READY, "Prêt : l'envoi ira dans « 2026 ».", copiesUnchecked = true)) {
+            waitFor("Contrôlez Drive avant de formater une carte")
+            waitFor("Vous pouvez partir")
+            assertNever("sans envoi pour l'instant")
+            shot("depart-controle-incomplet")
+        }
+
+    @Test
+    fun `depart bloque et dossier perdu, les deux se lisent`() = depart(refused.copy(copiesLost = true)) {
+        waitFor("Ne formatez pas les cartes concernées")
+        waitFor("À faire avant de partir")
+        shot("depart-dossier-perdu-et-bloque")
+    }
+
     private val refused = SendReadiness(Level.ACTION, "L'appli n'a plus accès au dossier « 2026 ». Choisissez-le de nouveau.")
 
     @Test

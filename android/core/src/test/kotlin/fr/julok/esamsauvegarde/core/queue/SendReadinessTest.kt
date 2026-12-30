@@ -59,6 +59,8 @@ class SendReadinessTest {
         val action = SendReadiness(Level.ACTION, "Agir.")
         assertEquals(action, action.withWarning("Remarque."))
         assertEquals(SendReadiness(Level.WARNING, "Remarque."), SendReadiness(Level.READY, "Prêt.").withWarning("Remarque."))
+        val lost = SendReadiness(Level.READY, "Prêt.", copiesLost = true, copiesUnchecked = true)
+        assertEquals("ce qui est dit des cartes survit aux remarques", lost.copy(level = Level.WARNING, text = "Remarque."), lost.withWarning("Remarque."))
         assertEquals("A. B.", SendReadiness(Level.WARNING, "A.").withWarning("B.").text)
     }
 

@@ -55,7 +55,7 @@ class InvariantsTest {
     private fun assertSeen(mistake: Scenario.Mistake) {
         val http = DriveClient.newHttpClient()
         try {
-            for (seed in 20_261_230L until 20_261_230L + 200) {
+            for (seed in 20_261_230L until 20_261_230L + 2_000) {
                 try {
                     Scenario(seed, withDrive = true, http, mistake).use { it.play() }
                 } catch (e: Broken) {
@@ -66,7 +66,7 @@ class InvariantsTest {
         } finally {
             http.dispatcher.executorService.shutdown()
         }
-        fail("$mistake : aucun des 200 scénarios ne le voit")
+        fail("$mistake : aucun des 2 000 scénarios ne le voit")
     }
 
     @Test

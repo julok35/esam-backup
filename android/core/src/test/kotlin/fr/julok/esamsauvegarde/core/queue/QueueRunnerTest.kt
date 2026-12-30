@@ -1493,6 +1493,8 @@ class QueueRunnerTest {
             if (seen()) report += "M02 envoi n${n + 2} dans dossier jeté=${drive.folders.getValue(session.parent).trashed}, ${body.size} octets, A compte encore=${queue.state.value.items.any { it.name == "A.MP4" && it.status.isArrived }}; "
             null
         } }
+        runner().run()
+        assertTrue("l'essai doit passer par folder_gone", seen())
         assertFalse(report, "A compte encore=true" in report)
     }
 

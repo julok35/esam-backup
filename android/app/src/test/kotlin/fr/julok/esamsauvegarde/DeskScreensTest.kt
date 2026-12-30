@@ -979,7 +979,90 @@ class DeskScreensTest : PluggedScreens() {
         send(90, *Array(53) { "z$it" to "%064x".format(it) })
         look("dolly")
         // 53, et celui dont le dossier exact n'est pas noté.
-        assertEquals("4 éléments", DeskModel.state.value.message!!.text.substringBefore(" envoyés"))
+        assertTrue(DeskModel.state.value.message!!.text, "carte : 4 éléments envoyés ne sont plus" in DeskModel.state.value.message!!.text)
+    }
+
+    /** Faux aussi quand l'appli refuse de se prononcer. */
+    private fun canFormat(): Boolean {
+        var last: PluggedCard = PluggedCard.Unchecked
+        screen.waitUntil(WAIT_MS) {
+            runBlocking { BackupModel.watchCard(context, fresh = true) }
+            last = BackupModel.state.value.plugged
+            last is PluggedCard.Known || last is PluggedCard.Unreadable
+        }
+        return (last as? PluggedCard.Known)?.balance?.canFormat == true
+    }
+
+    private fun assertWaiting() {
+        assertTrue(BackupMemory(context).hasUnknownLoss)
+        assertFalse(canFormat())
+        assertTrue(BackupModel.state.value.cards.isEmpty())
+        assertTrue(DeskModel.state.value.message!!.text, "Ne formatez aucune carte" in DeskModel.state.value.message!!.text)
+    }
+
+    @Test fun `x1 fichier jete, Drive muet sur lui, rien n'est formatable avant sa reponse`() {
+        savedTwice()
+        entries.getValue("b2").trashed = true; silent = "b2"
+        look("dolly"); assertWaiting()
+        silent = null
+        // N'importe quel dossier suffit : l'appli redemande ce qui est noté.
+        look("rex"); assertFalse(BackupMemory(context).hasUnknownLoss); verdict("Drive a répondu")
+    }
+
+    @Test fun `x1 fichier absent mais vivant, la carte redevient verte a la reponse de Drive`() {
+        savedTwice()
+        entries.getValue("b2").parent = "vieux"; silent = "b2"
+        look("dolly"); assertWaiting()
+        silent = null
+        look("dolly"); assertFalse(BackupMemory(context).hasUnknownLoss); assertTrue(canFormat())
+        // Sa nouvelle place compte.
+        entries.getValue("b2").trashed = true
+        look("vieux"); verdict("jeté depuis sa nouvelle place")
+    }
+
+    @Test fun `x2 fichier jete au-dela du cinquantieme, rien n'est formatable avant la fin`() {
+        savedTwice()
+        send(90, *Array(53) { "z$it" to "%064x".format(it) })
+        for (i in 0 until 53) entries["z$i"] = Entry("z$i", "z$i.MP4", "vieux", folder = false, sent = true, sha = "%064x".format(i))
+        entries.getValue("b2").trashed = true; entries.getValue("a1").trashed = true
+        look("dolly"); assertWaiting()
+        look("dolly"); assertFalse(BackupMemory(context).hasUnknownLoss); verdict("tout demandé")
+    }
+
+    @Test fun `x3 cinquante fichiers deplaces avec Google Drive, rouvrir finit par demander celui qui est jete`() {
+        savedTwice()
+        send(90, *Array(61) { "z$it" to "%064x".format(it) })
+        for (i in 0 until 61) entries["z$i"] = Entry("z$i", "z$i.MP4", "vieux", folder = false, sent = true, sha = "%064x".format(i))
+        look("dolly"); look("dolly")
+        assertFalse(BackupMemory(context).hasUnknownLoss)
+        // Jeté ensuite : demandé dès la première ouverture, avant tous ceux déjà connus ailleurs.
+        entries.getValue("b2").trashed = true
+        look("dolly"); assertFalse(BackupMemory(context).hasUnknownLoss); verdict("jeté après 61 déplacés")
+    }
+
+    @Test fun `x7 fichier jete, Drive muet, liste relue apres un renommage, l'ecran le dit`() {
+        savedTwice(); look("dolly")
+        entries.getValue("b2").trashed = true; silent = "b2"
+        renameAsked("a1"); assertWaiting()
+        assertTrue(DeskModel.state.value.message!!.text.startsWith("Nouveau nom : « Treuil"))
+    }
+
+    @Test fun `controle avant de partir, dossier perdu puis Drive muet, les deux sont dits et l'envoi part`() {
+        savedIntoIntervention()
+        entries.getValue("annee").trashed = false
+        val answer = checkBeforeLeaving()
+        assertTrue("$answer", answer.copiesLost && !answer.copiesUnchecked)
+        verdict("sous-dossier jeté")
+        savedAgainThenSilent()
+    }
+
+    private fun savedAgainThenSilent() {
+        send(95, "z1" to "1".repeat(64))
+        BackupMemory(context).absentFrom("rex", setOf("z2"), emptySet(), 50)
+        silent = "z2"
+        val answer = checkBeforeLeaving()
+        assertTrue("$answer", answer.copiesUnchecked)
+        assertFalse(canFormat())
     }
 
     // Relecture du 30 décembre 2026 : tout ce qui laissait une carte verte à tort. Voir aussi m01 à m03 dans QueueRunnerTest.
@@ -1041,7 +1124,7 @@ class DeskScreensTest : PluggedScreens() {
         for (id in listOf("annee", "dolly", "a1", "b2", "x9")) entries.getValue(id).trashed = true
     }
     @Test fun `r05 dossier de l'annee au-dessus du dossier designe, controle avant de partir`() {
-        savedIntoIntervention()
+        savedIntoIntervention(); checkBeforeLeaving(); verdict("parent du dossier désigné, contrôle avant de partir")
     }
     @Test fun `r05b dossier de l'annee au-dessus du dossier designe, rangement`() {
         savedIntoIntervention(); look("annee"); verdict("parent du dossier désigné, rangement")
@@ -1116,6 +1199,8 @@ class DeskScreensTest : PluggedScreens() {
         runBlocking(Dispatchers.IO) { queue.modify(waiting.id) { it.copy(status = ItemStatus.PENDING) } }
         trashed(); look("annee")
         runBlocking(Dispatchers.IO) { queue.modify(waiting.id) { it.copy(status = ItemStatus.SENT) } }
+        // Relire la carte est ce qui rendait la copie à tort.
+        plugged()
         assertTrue("le contenu du dossier jeté compte de nouveau", h[1] in WithdrawnStore(context).hashes)
     }
     @Test fun `r13 fichier deplace, ancien dossier jete, rouge a tort`() {

@@ -38,6 +38,7 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 | R10g | Pareil, avec le dossier de l'intervention, puis ouvrir le dossier de l'année | La carte repasse à **Ne pas formater** | |
 | R10h | Déplacer un fichier avec l'appli, puis mettre son **nouveau** dossier à la corbeille et l'ouvrir dans l'appli | La carte repasse à **Ne pas formater** | |
 | R10i | Avec un compte Google d'essai qui ne voit pas les dossiers de l'ancien : se connecter, puis ouvrir l'ancien dossier par un favori | Les cartes de l'ancien compte repassent à **Ne pas formater** : c'est voulu | |
+| R10j | Carte d'essai affichée **peut être formatée** : ouvrir son dossier dans **Ranger dans Drive**, mettre un de ses fichiers à la corbeille dans Google Drive, puis renommer un autre fichier avec l'appli | La carte repasse à **Ne pas formater** | |
 | R10f | Avec une carte d'essai affichée **peut être formatée** : supprimer définitivement le dossier de son intervention dans Google Drive, puis lancer un autre envoi vers cette intervention | La carte repasse à **Ne pas formater** | |
 | R10g | Avec une carte d'essai affichée **peut être formatée** : en mode avion, ouvrir son dossier dans **Ranger dans Drive** | Une erreur de connexion, et le bilan de la carte ne change pas | |
 | R11 | **Ouvrir dans Google Drive** | Le bon dossier s'ouvre dans l'appli Google Drive | |
@@ -59,7 +60,9 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 - Elle ne déplace rien d'un Drive partagé à un autre.
 - Un fichier ou un dossier mis à la corbeille, supprimé ou déplacé directement dans Google Drive n'est vu que lorsque l'appli regarde :
   - **ouvrir le dossier de l'intervention** dans **Ranger dans Drive** : l'appli demande à Google ce qui y manque, un par un,
-    fichiers et sous-dossiers, 50 au plus à la fois. Elle le dit s'il en reste. Chercher un nom ne suffit pas ;
+    fichiers et sous-dossiers, 50 au plus à la fois. **Tant qu'il en reste sans réponse de Google, aucune carte n'est dite
+    formatable**, même après avoir fermé l'appli : rouvrir un dossier avec du réseau continue le contrôle. Chercher un nom ne
+    suffit pas ;
   - **contrôle avant de partir** : il relit les dossiers des envois passés, 40 au plus, en 8 secondes au plus, les plus récents d'abord.
     Il ne voit pas un fichier jeté seul ;
   - **envoi** vers ce dossier.

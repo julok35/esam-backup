@@ -110,6 +110,7 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
             // Avant l'avancement : à lire à l'arrêt, avant de verrouiller.
             ui.error?.let { Notice(it, ui.errorTone) }
             // Un support à rebrancher passe avant tout : « Vous pouvez partir » serait alors faux.
+            CardsNotice(departure)
             if (departure != null && !run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
             RunProgress(run)
             if (departure?.needsAction == true && run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
@@ -163,6 +164,7 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             }
             val safety = operation?.safety
             val departure = ui.departure
+            CardsNotice(departure)
             if (departure?.needsAction == true && operation?.send == true && (safety == null || safety.sent < safety.toSend)) {
                 DepartureNotice(departure, copying = false, onReconnect)
             }

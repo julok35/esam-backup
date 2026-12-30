@@ -7,7 +7,14 @@ import fr.julok.esamsauvegarde.core.drive.DriveException
 import java.io.IOException
 
 /** Résultat du contrôle, avec une phrase qui dit quoi faire. */
-data class SendReadiness(val level: Level, val text: String) {
+data class SendReadiness(
+    val level: Level,
+    val text: String,
+    /** Des dossiers d'envois passés ont quitté Drive : des cartes n'ont plus leurs deux copies. Vrai quel que soit [level]. */
+    val copiesLost: Boolean = false,
+    /** Le contrôle de ces dossiers n'est pas allé au bout. */
+    val copiesUnchecked: Boolean = false,
+) {
     enum class Level {
         /** Tout est vérifié : l'envoi peut partir. */
         READY,
@@ -22,7 +29,7 @@ data class SendReadiness(val level: Level, val text: String) {
     /** Ajoute une remarque, sans jamais cacher une action nécessaire. */
     fun withWarning(warning: String?): SendReadiness = when {
         warning == null || level == Level.ACTION -> this
-        level == Level.READY -> SendReadiness(Level.WARNING, warning)
+        level == Level.READY -> copy(level = Level.WARNING, text = warning)
         else -> copy(text = "$text $warning")
     }
 

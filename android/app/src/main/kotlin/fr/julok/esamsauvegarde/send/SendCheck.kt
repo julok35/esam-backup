@@ -1,6 +1,8 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
+import fr.julok.esamsauvegarde.backup.BackupMemory
+import fr.julok.esamsauvegarde.backup.askAbsent
 import fr.julok.esamsauvegarde.backup.noticeGone
 import fr.julok.esamsauvegarde.backup.rereadArrivals
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
@@ -25,6 +27,7 @@ internal object SendCheck {
     /** Temps laissé aux dossiers des envois passés : la réponse sur le départ ne doit pas en dépendre. */
     private const val ARRIVALS_MS = 8_000L
     private const val MAX_FOLDERS = 40
+    private const val MAX_ABSENT = 10
 
     /**
      * [year] : année de l'intervention, pour contrôler le dossier où elle ira vraiment. Rend sa réponse en une
@@ -45,7 +48,7 @@ internal object SendCheck {
                 val client = DriveClient(tokens, google) { http }
                 val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ARRIVALS_MS)
                 val answer = SendReadiness.ofDestination(client, folder.id, folder.name) { noticeGone(context, folder.id, isFolder = true, drive = client) }
-                if (answer.text == SendReadiness.UNVERIFIED) answer else answer.withWarning(checkArrivals(context, client, folder.id, until))
+                if (answer.text == SendReadiness.UNVERIFIED) answer else answer.withArrivals(context, client, folder.id, until)
             }
         } ?: SendReadiness(Level.WARNING, SendReadiness.UNVERIFIED)
         return drive.withWarning(JobNetwork.departureWarning(context, allowMobileData))
@@ -53,28 +56,27 @@ internal object SendCheck {
     }
 
     /**
-     * Les dossiers où des fichiers sont arrivés, les plus récents d'abord : jetés dans Google Drive, ils ne comptent plus. Rend
-     * ce qu'il faut en dire, ou null si tous sont en place.
+     * Les dossiers où des fichiers sont arrivés, les plus récents d'abord : jetés dans Google Drive, ils ne comptent plus.
+     * Ce qui en est dit reste à part de l'envoi : une carte à ne pas formater se dit même quand l'envoi part.
      */
-    private fun checkArrivals(context: Context, client: DriveClient, checked: String, until: Long): String? {
+    private fun SendReadiness.withArrivals(context: Context, client: DriveClient, checked: String, until: Long): SendReadiness {
         rereadArrivals(context, client)
-        val state = QueueStore.getOrNull(context)?.state?.value ?: return NOT_ALL
-        val folders = state.arrivalFolders() - checked
-        var lost = 0
+        val absentLeft = !askAbsent(context, client, MAX_ABSENT)
+        val state = QueueStore.getOrNull(context)?.state?.value ?: return copy(copiesUnchecked = true)
+        var lost = false
+        var complete = false
         try {
-            for ((done, id) in folders.withIndex()) {
-                if (done == MAX_FOLDERS || System.nanoTime() > until) return if (lost > 0) LOST else NOT_ALL
+            for ((done, id) in (state.arrivalFolders() - checked).withIndex()) {
+                if (done == MAX_FOLDERS || System.nanoTime() > until) return copy(copiesLost = lost, copiesUnchecked = true)
                 if (client.folderState(id).losesCopies) {
-                    lost++
+                    lost = true
                     noticeGone(context, id, isFolder = true, drive = client)
                 }
             }
+            complete = !absentLeft && !BackupMemory(context).hasUnknownLoss
         } catch (_: IOException) {
-            return if (lost > 0) LOST else NOT_ALL
+            // Le reste n'est pas contrôlé, et c'est dit.
         }
-        return if (lost > 0) LOST else null
+        return copy(copiesLost = lost, copiesUnchecked = !complete)
     }
-
-    private const val LOST = "Des dossiers déjà envoyés ne sont plus dans Drive : ils ne comptent plus comme copie. Ne formatez pas les cartes concernées."
-    private const val NOT_ALL = "L'appli n'a pas pu contrôler tous les dossiers déjà envoyés. Avant de formater une carte, ouvrez son dossier dans « Ranger dans Drive »."
 }

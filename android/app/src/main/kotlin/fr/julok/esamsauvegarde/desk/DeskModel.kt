@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.REFUSED
 import fr.julok.esamsauvegarde.backup.checkMissing
 import fr.julok.esamsauvegarde.backup.noteMove
 import fr.julok.esamsauvegarde.backup.noticeGone
@@ -213,19 +214,25 @@ internal object DeskModel {
     private fun change(context: Context, label: String, action: (DriveOrganizer) -> ActionMessage) = act(label) {
         val result = RunHub.whileIdle { action(organizer(context)) } ?: return@act problem(BUSY)
         val ui = mutable.value
-        try {
-            if (ui.path.isNotEmpty()) show(context, ui.path)
-            else ui.search?.let { text ->
-                val found = organizer(context).search(text, settings(context).folder?.driveId)
-                mutable.update { it.copy(entries = found, chosen = emptySet()) }
+        val warning = try {
+            if (ui.path.isNotEmpty()) show(context, ui.path)?.text
+            else {
+                ui.search?.let { text ->
+                    val found = organizer(context).search(text, settings(context).folder?.driveId)
+                    mutable.update { it.copy(entries = found, chosen = emptySet()) }
+                }
+                null
             }
-        } catch (_: IOException) {
+        } catch (e: IOException) {
             // La liste affichée n'est plus sûre : mieux vaut la fermer que proposer un fichier déjà parti.
             home()
+            // Dossier perdu : c'est l'appli qui le dit, avec la consigne sur les cartes. Une panne, elle, n'apprend rien.
+            (e as? DriveException)?.takeIf { it.reason == REFUSED }?.userMessage
         }
         // Les voyants « Cloud » de l'onglet Fichiers suivent.
         FilesModel.refresh(context)
-        result
+        // Ce que la relecture a appris sur les cartes se lit aussi, après le résultat.
+        if (warning == null) result else problem("${result.text}\n$warning")
     }
 
     private fun summary(report: OrganizeReport, one: String, many: String): ActionMessage {

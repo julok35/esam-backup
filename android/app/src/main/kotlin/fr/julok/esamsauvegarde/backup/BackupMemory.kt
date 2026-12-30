@@ -290,6 +290,13 @@ internal class BackupMemory(context: Context) {
         correctCards(context)
     }
 
+    /** Voir [WithdrawnStore.absentFrom]. */
+    fun absentFrom(folder: String, missing: Set<String>, shown: Set<String>, room: Int) = synchronized(LOCK) { withdrawn.absentFrom(folder, missing, shown, room) }
+
+    fun absenceAnswered(id: String, alive: Boolean) = synchronized(LOCK) { withdrawn.answered(id, alive) }
+
+    val hasAbsent: Boolean get() = withdrawn.absent.isNotEmpty()
+
     private fun correctCards(context: Context) {
         val ssd = CopyMemory(context).ssd ?: return
         try {
@@ -354,9 +361,9 @@ internal class BackupMemory(context: Context) {
 
     /**
      * Une perte dans Drive a été constatée, mais impossible de dire encore quelles cartes ont perdu une copie : la file ne
-     * s'ouvre pas ou ne s'enregistre pas, ou Drive n'a pas répondu pour les autres dossiers ([hasToReread]).
+     * s'ouvre pas ou ne s'enregistre pas, ou Drive n'a pas répondu pour les autres dossiers ([hasToReread]) ou pour des fichiers absents ([hasAbsent]).
      */
-    val hasUnknownLoss: Boolean get() = withdrawn.seen.isNotEmpty() || hasToReread
+    val hasUnknownLoss: Boolean get() = withdrawn.seen.isNotEmpty() || hasToReread || hasAbsent
 
     /**
      * SSD branché, s'il porte la fiche de toute carte que ce téléphone connaît pour ce contenu. Null sinon : ailleurs,
