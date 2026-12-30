@@ -700,6 +700,8 @@ class HardScreensTest : PluggedScreens() {
         screen.onAllNodes(contains("Ne pas formater la carte")).onFirst().assertIsDisplayed()
         screen.onNodeWithText("Analyser la carte").assertIsDisplayed()
         shot("double-police-1-bilan")
+        screen.onNode(contains("Cartes connues")).performScrollTo()
+        shot("double-police-1b-cartes-connues")
         val run = checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte"))
         try {
             run.overall(Overall(48_000_000_000, 78_000_000_000, "61 %", "52 fichiers sur 84 - 24 Go sur 39 Go"))
