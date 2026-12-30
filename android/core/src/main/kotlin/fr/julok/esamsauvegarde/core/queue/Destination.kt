@@ -17,11 +17,20 @@ import java.io.IOException
  *
  * Un seul fil à la fois, réseau compris : c'est ce qui évite deux dossiers du même nom.
  */
-internal class Destination(private val queue: UploadQueue, private val client: DriveClient) {
-    /** Contenu connu d'un dossier de Drive. */
-    private class Content(val folder: DriveItem, val items: MutableList<DriveItem>, val taken: MutableMap<Long, String>)
+internal class Destination(
+    private val queue: UploadQueue, private val client: DriveClient,
+    /** Vrai si l'envoi de ce fichier est encore en cours. */
+    private val isLeaving: (Long) -> Boolean,
+) {
+    /** Nom et contenu promis à un fichier dont l'envoi a commencé. */
+    private class Promise(val name: String, val sha256: String?)
 
-    private val contents = HashMap<Long, Content>()
+    /** Contenu connu d'un dossier de Drive. */
+    private class Content(val folder: DriveItem, val items: MutableList<DriveItem>, val taken: MutableMap<Long, Promise>)
+
+    /** Par identifiant de Drive : le même dossier peut être désigné directement, ou par celui qui le contient. */
+    private val contents = mutableMapOf<String, Content>()
+    private val driveIds = mutableMapOf<Long, String>()
 
     /** Donne à l'envoi son dossier et un nom libre. Null si le même contenu y est déjà. */
     @Synchronized
@@ -32,16 +41,20 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         val refused = queue.state.value.items.flatMapTo(HashSet()) { other -> other.upload.damaged.map { it.id } }
         val usable = files.filterNot { it.isSetAside || it.id in refused }
         if (usable.any { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }) return null
+        // Un autre fichier de la file l'envoie en ce moment : l'attendre, sinon Drive garderait le contenu en double.
+        if (state.sha256 != null && content.taken.any { (id, promise) -> id != item.id && promise.sha256 == state.sha256 && isLeaving(id) }) {
+            throw DriveException(DriveErrorKind.ACTION_REQUIRED, SAME_CONTENT, "Le même contenu est en cours d'envoi.")
+        }
         // Drive calcule encore l'empreinte de ce fichier : attendre plutôt que d'envoyer un double.
         if (files.any { it.sha256 == null && isNameOf(item.name, it.name) && (it.size == null || it.size == state.size) }) {
-            contents.remove(item.folderId)
+            forget(item.folderId)
             throw DriveException(
                 DriveErrorKind.TEMPORARY, "checksumPending", "Drive contrôle encore un fichier du même nom.",
             )
         }
-        val used = files.map { it.name } + content.taken.filterKeys { it != item.id }.values
+        val used = files.map { it.name } + content.taken.filterKeys { it != item.id }.values.map { it.name }
         val name = resolveFileNameCollision(item.name, used)
-        content.taken[item.id] = name
+        content.taken[item.id] = Promise(name, state.sha256)
         return state.copy(parentId = content.folder.id, name = name)
     }
 
@@ -60,10 +73,9 @@ internal class Destination(private val queue: UploadQueue, private val client: D
      * trompe. Rien n'est supprimé. En cas de refus, le bon fichier portera un nom décalé.
      */
     @Synchronized
-    fun setAside(item: QueueItem): Boolean {
-        contents.remove(item.folderId)
-        val upload = item.upload
-        return setAside(DamagedCopy(upload.fileId ?: return false, upload.name))
+    fun setAside(folderId: Long, copy: DamagedCopy): Boolean {
+        forget(folderId)
+        return setAside(copy)
     }
 
     /** Retire le nom du vrai à un fichier faux. Faux si Google refuse ou ne répond pas. */
@@ -79,12 +91,11 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         }
     }
 
-    /** Un fichier vient d'arriver : le compter sans redemander la liste. */
+    /** Un fichier vient d'arriver, même si sa ligne n'est plus dans la file : le dossier le contient, sans redemander la liste. */
     @Synchronized
-    fun arrived(item: QueueItem) {
-        val content = contents[item.folderId] ?: return
-        val upload = item.upload
-        content.taken.remove(item.id)
+    fun arrived(folderId: Long, itemId: Long, upload: UploadState) {
+        val content = contents[driveIds[folderId]] ?: return
+        content.taken.remove(itemId)
         content.items += DriveItem(
             id = upload.fileId ?: return, name = upload.name, mimeType = upload.mimeType, driveId = content.folder.driveId,
             canAddChildren = null, size = upload.size, sha256 = upload.sha256, trashed = false,
@@ -94,27 +105,34 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     /** Oublie ce qu'on croyait savoir : le prochain envoi reposera la question à Drive. */
     @Synchronized
     fun forget(folderId: Long) {
-        contents.remove(folderId)
+        contents.remove(driveIds.remove(folderId))
     }
 
     /** Un dossier a disparu : ceux du dessus ont pu disparaître avec lui. */
     @Synchronized
-    fun forgetAll() = contents.clear()
+    fun forgetAll() {
+        contents.clear()
+        driveIds.clear()
+    }
 
-    private fun contentOf(folderId: Long): Content = contents[folderId] ?: run {
+    private fun contentOf(folderId: Long): Content = contents[driveIds[folderId]] ?: run {
         val folder = find(checkNotNull(queue.folder(folderId)) { "Dossier inconnu" })
-        val listed = client.listChildren(folder)
-        Content(folder, (listed + justSent(folderId, folder, listed)).toMutableList(), mutableMapOf()).also { contents[folderId] = it }
+        driveIds[folderId] = folder.id
+        contents.getOrPut(folder.id) {
+            val listed = client.listChildren(folder)
+            Content(folder, (listed + justSent(folder, listed)).toMutableList(), mutableMapOf())
+        }
     }
 
     /**
      * La liste de Drive a parfois du retard sur un envoi qui vient de finir. Ce que la file dit envoyé et que la
      * liste ne montre pas est donc demandé un par un ; un fichier supprimé ou déplacé depuis ne compte pas.
      */
-    private fun justSent(folderId: Long, folder: DriveItem, listed: List<DriveItem>): List<DriveItem> {
+    private fun justSent(folder: DriveItem, listed: List<DriveItem>): List<DriveItem> {
         val known = listed.mapTo(HashSet()) { it.id }
+        val same = queue.state.value.folders.filter { it.driveId == folder.id }.mapTo(HashSet()) { it.id }
         return queue.state.value.items
-            .filter { it.folderId == folderId && it.status == ItemStatus.SENT }
+            .filter { it.folderId in same && it.status == ItemStatus.SENT }
             .mapNotNull { it.upload.fileId }.distinct().filter { it !in known }
             .mapNotNull { existing(it) }
             .filter { it.parents.isEmpty() || folder.id in it.parents }
@@ -130,7 +148,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
                 client.createFolder(parent.folder.id, folder.name).also { parent.items += it }
             } catch (e: Exception) {
                 // Peut-être créé quand même : relire la liste avant tout nouvel essai.
-                contents.remove(parentId)
+                forget(parentId)
                 throw e
             }
         queue.update(folder.copy(driveId = found.id))
@@ -173,6 +191,9 @@ internal class Destination(private val queue: UploadQueue, private val client: D
 
     companion object {
         const val TARGET_UNAVAILABLE = "targetUnavailable"
+
+        /** À reprendre quand l'autre envoi du même contenu sera fini. */
+        const val SAME_CONTENT = "sameContentLeaving"
 
         /** Le bouton est sur l'écran de l'envoi arrêté, reconnu par [QueueSettings.needsAnotherFolder]. */
         private const val ELSEWHERE = "Ou choisissez un autre dossier : la liste est gardée."

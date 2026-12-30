@@ -230,7 +230,7 @@ class SendJobService : JobService() {
                 // Le bilan de la carte nomme déjà ses vols incomplets : ajouter seulement ceux des autres envois.
                 ?.let {
                     val state = queue.state.value
-                    listOfNotNull(it, QueueRunner.incompleteFlights(otherSends(state)), QueueRunner.damagedInDrive(state.items)).joinToString("\n")
+                    listOfNotNull(it, QueueRunner.incompleteFlights(otherSends(state)), outcome.damaged).joinToString("\n")
                 }
         } else {
             null

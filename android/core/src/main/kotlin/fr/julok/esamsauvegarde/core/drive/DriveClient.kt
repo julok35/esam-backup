@@ -60,6 +60,8 @@ enum class FolderState {
     /** Supprimé, ou accès perdu : Google répond la même chose. */
     MISSING;
 
+    val isLost: Boolean get() = this == TRASHED || this == MISSING
+
     /** Ce que risquent les [arrived] fichiers déjà dans ce dossier, et quoi faire. Null s'ils ne risquent rien. [where] null : la phrase d'avant vient de nommer ce dossier. */
     fun danger(arrived: Int, where: String? = null): String? {
         val many = arrived > 1
