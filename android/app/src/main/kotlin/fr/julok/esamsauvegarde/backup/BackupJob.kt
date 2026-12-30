@@ -24,6 +24,7 @@ import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunNotifications
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunSession
+import fr.julok.esamsauvegarde.send.QUEUE_CLOSED
 import fr.julok.esamsauvegarde.send.QueueStore
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -38,6 +39,12 @@ internal data class CopyLive(val current: CopyInProgress? = null, val saved: Lis
 /** Où en est l'envoi à la fin de la copie. Le bilan à l'écran le dit autrement, car cela change ensuite. */
 internal const val SEND_STARTS = "L'envoi vers Drive commence : gardez le SSD branché."
 internal const val SEND_CONTINUES = "L'envoi vers Drive continue : gardez le SSD branché."
+
+private const val SEND_LATER = "$QUEUE_CLOSED Libérez de la place dans le téléphone, puis analysez de nouveau cette carte : " +
+    "l'envoi sera proposé, sans rien recopier."
+
+/** Numéro de la fiche de cette carte sur le SSD. */
+private val PreparedBackup.cardId get() = known?.id ?: fingerprint.id
 
 /**
  * Sauvegarde décrite par [BackupMemory], dans le fil appelant. Un support débranché met en pause :
@@ -60,7 +67,7 @@ internal class BackupJob(
         val ssd = SsdStore(context, ssdTree)
         val feeder = QueueFeeder(context, operation, ssd, session)
         try {
-            memory.distrustChanged(ssd, QueueStore.get(context).state.value)
+            QueueStore.getOrNull(context)?.let { memory.distrustChanged(ssd, it.state.value) }
             feeder.open()
             copy(operation, card, ssd, feeder) { requireUsableVolumes(context.contentResolver, cardTree, ssdTree) }
         } finally {
@@ -176,7 +183,12 @@ internal class BackupJob(
         if (finished && operation.send && here.isNotEmpty()) {
             try {
                 val plan = feeder.finish(here)
-                if (plan == null) problem = "Vous avez vidé la file d'envoi : cette carte ne sera pas envoyée."
+                if (feeder.isClosed) {
+                    problem = SEND_LATER
+                    // Envoyés plus tard, par quelque chemin que ce soit, ils compteront sur la fiche de cette carte.
+                    val since = operation.batchAtMs ?: System.currentTimeMillis()
+                    memory.follow(Delivery(prepared.cardId, since, here.mapTo(HashSet()) { it.sha256 }))
+                } else if (plan == null) problem = "Vous avez vidé la file d'envoi : cette carte ne sera pas envoyée."
                 hashes = plan?.files.orEmpty().mapNotNullTo(HashSet()) { it.sha256 }
                 // Un fichier sans empreinte ne pourra jamais être confirmé : il compte, et empêche d'annoncer deux copies.
                 safety = safety.copy(toSend = hashes.size + plan?.files.orEmpty().count { it.sha256 == null })
@@ -188,14 +200,14 @@ internal class BackupJob(
         }
         if (finished) {
             memory.operation = operation.copy(
-                cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes,
+                cardId = prepared.cardId, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes,
             )
             memory.operation?.let { done ->
                 val batchAtMs = done.batchAtMs
                 if (batchAtMs != null && done.cardId != null && hashes.isNotEmpty()) memory.follow(Delivery(done.cardId, batchAtMs, hashes))
             }
             // Tout est peut-être déjà arrivé pendant la copie : aucun envoi ne viendrait alors compléter le bilan.
-            if (feeder.allSent && memory.conclude(context, QueueStore.get(context).state.value) != null) {
+            if (feeder.allSent && QueueStore.opened?.let { memory.conclude(context, it.state.value) } != null) {
                 safety = memory.operation?.safety ?: safety
             }
         }

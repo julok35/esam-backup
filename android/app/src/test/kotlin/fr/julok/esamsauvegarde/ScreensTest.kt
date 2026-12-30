@@ -1,6 +1,7 @@
 /* Parcours complet dans les vrais écrans, avec des supports simulés. Garde une image de chaque écran. */
 package fr.julok.esamsauvegarde
 
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -42,6 +43,7 @@ import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyModel
+import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardSafety
@@ -90,6 +92,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -98,6 +102,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
@@ -303,6 +308,32 @@ class ScreensTest : PluggedScreens() {
         screen.onNodeWithText("Sauvegarder et envoyer").assertIsEnabled()
         screen.onNodeWithContentDescription("Retour").performClick()
         waitFor("Analyser la carte")
+    }
+
+    @Test
+    fun `file d'envoi fermee, analyse et sauvegarde vers le SSD marchent, sans promettre l'envoi`() {
+        connectDrive()
+        BackupMemory(context).rememberSource("Drone M30T")
+        refresh()
+        screen.waitUntil(20_000) { QueueStore.opened != null }
+        closeQueue(context)
+        waitFor("Branchée")
+        screen.onNodeWithText("Analyser la carte").performClick()
+        waitFor("3 fichiers à copier")
+        waitFor("rien ne part vers Drive. Gardez les cartes.")
+        shot("carte-file-fermee")
+        screen.onNode(field("Animal ou animaux")).performScrollTo().performTextInput("Rex")
+        screen.onNode(field("Commune ou lieu")).performScrollTo().performTextInput("Vif")
+        screen.onNodeWithText("Drone M30T").performScrollTo().performClick()
+        screen.onNodeWithText("Sauvegarder et envoyer").performClick()
+        screen.waitUntil(20_000) { BackupModel.state.value.run { busy == null && prepared == null } }
+        assertEquals("Vif", BackupMemory(context).operation?.target?.intervention?.substringAfter(" - "))
+        assertEquals(CopyService::class.java.name, shadowOf(context as Application).nextStartedService?.component?.className)
+        assertNull("Le départ n'est pas promis", BackupModel.state.value.departure)
+        assertTrue(BackupModel.state.value.error, BackupModel.state.value.sendBlocked)
+        // La file rouverte, le message s'efface tout seul.
+        openQueue(context)
+        screen.waitUntil(20_000) { BackupModel.state.value.error == null }
     }
 
     @Test

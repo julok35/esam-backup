@@ -1,14 +1,19 @@
 // De bout en bout : une copie s'abîme sur le SSD, l'envoi le voit, la carte est sauvegardée de nouveau.
 package fr.julok.esamsauvegarde
 
+import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.os.Looper
 import fr.julok.esamsauvegarde.backup.BackupJob
 import fr.julok.esamsauvegarde.backup.BackupMemory
+import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.Operation
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
+import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.DeviceReader
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardState
@@ -24,13 +29,18 @@ import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueConfig
 import fr.julok.esamsauvegarde.core.queue.QueueRunner
 import fr.julok.esamsauvegarde.core.queue.QueueStatus
+import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.drive.DriveFolder
 import fr.julok.esamsauvegarde.drive.DriveSettings
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunSession
+import fr.julok.esamsauvegarde.send.QUEUE_CLOSED
+import fr.julok.esamsauvegarde.send.QueueFeed
 import fr.julok.esamsauvegarde.send.QueueStore
+import fr.julok.esamsauvegarde.send.SendModel
+import fr.julok.esamsauvegarde.send.SendUi
 import fr.julok.esamsauvegarde.send.SsdSupport
 import fr.julok.esamsauvegarde.send.failureGroups
 import java.io.File
@@ -52,6 +62,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -60,6 +71,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -70,6 +82,20 @@ class ShadowDeviceReader {
     @Implementation
     @Suppress("unused")
     fun bytesFromDevice(): Long? = Long.MAX_VALUE
+}
+
+private fun forgetQueue() = QueueStore::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+
+/** Une base que rien n'ouvre, comme sur un téléphone plein. */
+internal fun closeQueue(context: Context) {
+    File(context.noBackupFilesDir, "envoi.db").apply { deleteRecursively() }.mkdirs()
+    forgetQueue()
+}
+
+/** La place est revenue. */
+internal fun openQueue(context: Context) {
+    File(context.noBackupFilesDir, "envoi.db").deleteRecursively()
+    forgetQueue()
 }
 
 /** Imitation de Drive dans l'appli, sans réseau : garde les octets reçus et calcule leur empreinte. */
@@ -143,8 +169,11 @@ private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").dige
     instrumentedPackages = ["fr.julok.esamsauvegarde.copy"],
 )
 class RecopyTest {
-    @get:Rule
+    @get:Rule(order = 0)
     val temporary = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val fresh = FreshApp()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val worker = Executors.newSingleThreadExecutor()
@@ -286,6 +315,102 @@ class RecopyTest {
 
     @Test
     fun `copie abimee pendant un envoi mene avec la copie, refaire la sauvegarde suffit aussi`() = recopied(whileCopying = true, sameDate = true)
+
+    /** Téléphone plein : la sauvegarde lancée avec envoi met quand même la carte sur le SSD, et le dit sans rien promettre. */
+    private fun savedWithoutQueue(whileCopying: Boolean) {
+        closeQueue(context)
+        val session = backup(whileCopying)
+        assertEquals(session.text, RunOutcome.VERIFIED, session.outcome)
+        assertTrue(session.text, "Sauvegarde terminée" in session.text)
+        assertTrue(session.text, QUEUE_CLOSED in session.text)
+        assertTrue(session.text, "Ne pas formater la carte : une seule copie vérifiée" in session.text)
+        assertFalse(session.text, "L'envoi vers Drive co" in session.text)
+        contents.forEach { (name, content) -> assertArrayEquals(name, content, File(folder, name).readBytes()) }
+        assertEquals(1, BackupMemory(context).operation?.safety?.copies)
+        assertEquals(CardState.ONE_COPY, inspect().balance.state)
+        assertNull("Aucun envoi annoncé", QueueFeed.state.value)
+        openQueue(context)
+    }
+
+    private fun assertTwoCopies() {
+        assertTrue(inspect().balance.toString(), inspect().balance.canFormat)
+        contents.forEach { (name, content) -> assertEquals(name, 1, drive.files.count { it.content.contentEquals(content) }) }
+    }
+
+    @Test
+    fun `file fermee, la carte va sur le SSD, puis Envoyer vers Drive suffit pour deux copies`() {
+        savedWithoutQueue(whileCopying = false)
+        assertTrue("Rien de nouveau" in backup(whileCopying = false).text)
+        assertEquals(contents.keys, folder.list()!!.toSet())
+        assertEquals(3, queue.state.value.items.size)
+        assertTrue("Deux copies vérifiées" in send().orEmpty())
+        assertTwoCopies()
+    }
+
+    @Test
+    fun `file fermee pendant une copie qui devait envoyer aussitot, puis Choisir quoi envoyer suffit pour deux copies`() {
+        savedWithoutQueue(whileCopying = true)
+        SendModel.startChoosing(context)
+        waitForSend { it.entries.isNotEmpty() }
+        SendModel.chooseAll(true)
+        SendModel.review(context)
+        waitForSend { it.plan != null }
+        onWorker { queue.add(checkNotNull(SendModel.state.value.plan), TargetFolder("annee", "2026"), System.currentTimeMillis()) }
+        assertEquals(3, queue.state.value.items.size)
+        assertEquals(CardState.ONE_COPY, inspect().balance.state)
+        send()
+        assertTwoCopies()
+    }
+
+    @Test
+    fun `file rouverte pendant la copie, l'envoi est prepare a la fin`() {
+        closeQueue(context)
+        val session = onWorker {
+            BackupMemory(context).operation = Operation(
+                target, isoInstant(System.currentTimeMillis()), inspect().fingerprint.id, send = true, sendWhileCopying = true,
+            )
+            // La place revient juste après le départ de la copie.
+            val opening = object : RunSession by Session() {
+                var text = ""
+                override fun log(event: String, data: Map<String, Any?>) {
+                    if (event == "backup_plan") openQueue(context)
+                }
+                override fun finish(outcome: RunOutcome, message: String) {
+                    text = message
+                }
+            }
+            opening.also { BackupJob(context, it, CancelSignal()) { false }.run() }.text
+        }
+        assertFalse(session, QUEUE_CLOSED in session)
+        assertEquals(3, queue.state.value.items.size)
+        assertTrue("Deux copies vérifiées" in send().orEmpty())
+        assertTwoCopies()
+    }
+
+    @Test
+    fun `file ouverte mais qui n'enregistre plus, la copie part et l'envoi n'est pas promis`() {
+        onWorker { queue.updateSettings { it.copy(paused = true) } }
+        SQLiteDatabase.openDatabase(File(context.noBackupFilesDir, "envoi.db").path, null, SQLiteDatabase.OPEN_READWRITE)
+            .use { it.execSQL("DROP TABLE settings") }
+        BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), "carte", send = true)
+        BackupModel.resume(context)
+        val limit = System.nanoTime() + 20_000_000_000
+        while (BackupModel.state.value.error == null && System.nanoTime() < limit) Thread.sleep(5)
+        assertEquals(CopyService::class.java.name, shadowOf(context as Application).nextStartedService?.component?.className)
+        assertTrue("${BackupModel.state.value}", BackupModel.state.value.error.orEmpty().startsWith("La copie continue"))
+        assertNull(BackupModel.state.value.departure)
+        assertTrue(BackupModel.state.value.sendBlocked)
+        openQueue(context)
+    }
+
+    private fun waitForSend(ready: (SendUi) -> Boolean) {
+        val limit = System.nanoTime() + 20_000_000_000
+        while (SendModel.state.value.let { it.busy != null || !ready(it) }) {
+            check(System.nanoTime() < limit) { "Rien ne vient : ${SendModel.state.value}" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+    }
 
     private companion object {
         const val CARD = "1234-ABCD"
