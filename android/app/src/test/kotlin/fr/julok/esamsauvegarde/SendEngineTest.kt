@@ -149,7 +149,7 @@ class SendEngineTest {
         assertTrue(SendJobService.schedule(context, queue))
         val service = Robolectric.buildService(SendJobService::class.java).create().get()
         service.onBind(null)
-        assertTrue(service.onStartJob(parameters()))
+        assertTrue(service.onStartJob(jobParameters()))
         val posted = jobs.getPendingJob(SendJobService.JOB_ID)
         assertTrue(SendJobService.schedule(context, queue))
         assertTrue("Même choix : l'envoi en cours n'est pas coupé", posted === jobs.getPendingJob(SendJobService.JOB_ID))
@@ -296,7 +296,7 @@ class SendEngineTest {
         QueueFeed.set(Coming(1, 10))
         val service = Robolectric.buildService(SendJobService::class.java).create().get()
         service.onBind(null)
-        assertTrue(service.onStartJob(parameters()))
+        assertTrue(service.onStartJob(jobParameters()))
         Thread.sleep(1_500)
         assertTrue("Une file vide attend la copie", SendJobService.running.value)
         assertNull(queue.state.value.settings.runId)
@@ -338,7 +338,7 @@ class SendEngineTest {
         val before = RunHub.runs.value.send
         val service = Robolectric.buildService(SendJobService::class.java).create().get()
         service.onBind(null)
-        service.onStartJob(parameters())
+        service.onStartJob(jobParameters())
         waitUntil { !SendJobService.running.value }
         assertTrue(shadowOf(service).isJobFinished)
         assertTrue("Android doit relancer", shadowOf(service).isRescheduleNeeded)
@@ -349,7 +349,7 @@ class SendEngineTest {
         // Rebranché : le même essai d'Android suffit, sans aucun appui.
         File(disk, "A.MP4").writeText("contenu")
         FakeDocuments.unplugged.clear()
-        service.onStartJob(parameters())
+        service.onStartJob(jobParameters())
         waitUntil { !SendJobService.running.value }
         assertTrue(queue.state.value.settings.blockedBy.orEmpty().contains("reconnectez-vous"))
         onWorker { queue.clear() }
@@ -453,7 +453,7 @@ class SendEngineTest {
         RunNotifications.ensureChannels(context)
         val service = Robolectric.buildService(SendJobService::class.java).create().get()
         service.onBind(null)
-        service.onStartJob(parameters())
+        service.onStartJob(jobParameters())
         waitUntil { !SendJobService.running.value }
         val group = failureGroups(queue.state.value.items).single()
         assertFalse(group.cause, group.canRetry)
@@ -475,20 +475,20 @@ class SendEngineTest {
             Thread.sleep(20)
         }
     }
-
-    /** Android ne permet pas d'en créer : seuls les champs lus par le service sont remplis. */
-    private fun parameters(): JobParameters {
-        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
-        val params = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
-            .invoke(unsafe, JobParameters::class.java) as JobParameters
-        ReflectionHelpers.setField(params, "jobId", SendJobService.JOB_ID)
-        val callback = Class.forName("android.app.job.IJobCallback")
-        ReflectionHelpers.setField(params, "callback", ReflectionHelpers.createNullProxy(callback).asBinder())
-        return params
-    }
-
-    private fun Any.asBinder(): Any = ReflectionHelpers.createDelegatingProxy(android.os.IBinder::class.java, object {
-        @Suppress("unused")
-        fun queryLocalInterface(@Suppress("UNUSED_PARAMETER") name: String): Any = this@asBinder
-    })
 }
+
+/** Android ne permet pas d'en créer : seuls les champs lus par le service sont remplis. */
+internal fun jobParameters(): JobParameters {
+    val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+    val params = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        .invoke(unsafe, JobParameters::class.java) as JobParameters
+    ReflectionHelpers.setField(params, "jobId", SendJobService.JOB_ID)
+    val callback = Class.forName("android.app.job.IJobCallback")
+    ReflectionHelpers.setField(params, "callback", ReflectionHelpers.createNullProxy(callback).asBinder())
+    return params
+}
+
+private fun Any.asBinder(): Any = ReflectionHelpers.createDelegatingProxy(android.os.IBinder::class.java, object {
+    @Suppress("unused")
+    fun queryLocalInterface(@Suppress("UNUSED_PARAMETER") name: String): Any = this@asBinder
+})

@@ -34,6 +34,7 @@ le téléphone.
   formatée dans l'appareil ».
 - Dossier d'arrivée disparu, plein ou refusé : « Choisir un autre dossier » garde la liste et la continue ailleurs. Ce qui
   est déjà arrivé reste où il est et n'est pas renvoyé.
+- Notification d'envoi : « Mettre en pause », puis « Reprendre », sans ouvrir l'appli.
 - « Retiré de la file » se rattrape avec « Annuler » pendant une dizaine de secondes : le fichier reprend sa place et son avancement.
 - Après « Se reconnecter à Drive », l'envoi reprend seul.
 - Mots communs : « Reprendre » pour ce qui est arrêté ou en pause, « Relancer » pour ce qui a échoué.

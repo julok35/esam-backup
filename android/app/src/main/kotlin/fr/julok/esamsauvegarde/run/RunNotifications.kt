@@ -27,6 +27,9 @@ object RunNotifications {
     /** À part aussi : la fin d'un travail ne doit pas la cacher. */
     const val BATTERY_ID = 6
 
+    /** À part : Android retire celle de l'envoi quand il s'arrête. */
+    const val PAUSED_ID = 7
+
     private const val ONGOING_CHANNEL = "essai_en_cours"
     private const val FINISHED_CHANNEL = "essai_termine"
 
@@ -46,7 +49,7 @@ object RunNotifications {
     }
 
     /** Notification silencieuse et permanente d'un essai en cours. [state] null : préparation. */
-    fun ongoing(context: Context, title: String, state: RunState?): Notification {
+    fun ongoing(context: Context, title: String, state: RunState?, action: Notification.Action? = null): Notification {
         val builder = builder(context, ONGOING_CHANNEL)
             .setContentTitle(title)
             .setOngoing(true)
@@ -54,6 +57,7 @@ object RunNotifications {
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        action?.let(builder::addAction)
         if (state == null) return builder.setContentText("Préparation").setProgress(0, 0, true).build()
 
         val percent = state.overall?.let { percentDone(it.bytesDone, it.bytesTotal) }
@@ -94,6 +98,22 @@ object RunNotifications {
     )
 
     fun clearBattery(context: Context) = manager(context).cancel(BATTERY_ID)
+
+    /** Envoi en pause, sans son : Julok vient de le demander. [resume] null si un appui ici ne peut pas le faire repartir. */
+    fun paused(context: Context, text: String, resume: Notification.Action?) {
+        // Un ordre reçu appli fermée passe ici avant tout écran.
+        ensureChannels(context)
+        val shown = Redactor.text(text)
+        val builder = builder(context, ONGOING_CHANNEL)
+            .setContentTitle("Envoi en pause")
+            .setContentText(shown)
+            .setStyle(Notification.BigTextStyle().bigText(shown))
+            .setShowWhen(false)
+        resume?.let(builder::addAction)
+        manager(context).notify(PAUSED_ID, builder.build())
+    }
+
+    fun clearPaused(context: Context) = manager(context).cancel(PAUSED_ID)
 
     /** Prévient avec un son qu'il faut faire quelque chose, sans que le travail soit terminé. */
     fun actionNeeded(context: Context, kind: RunKind, message: String) {
