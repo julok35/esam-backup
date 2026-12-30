@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import fr.julok.esamsauvegarde.BuildConfig
+import fr.julok.esamsauvegarde.core.journal.Redactor
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -38,9 +39,11 @@ object CrashReport {
     }
 
     fun install(app: Application) {
+        val android = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            // Rapport impossible à garder (téléphone plein) : le message d'Android vaut mieux qu'une fermeture muette.
+            if (!record(app, thread.name, error) && android != null) return@setDefaultUncaughtExceptionHandler android.uncaughtException(thread, error)
             try {
-                file(app).writeText(describe(thread.name, error))
                 // Refusé par Android si l'appli n'est pas à l'écran : le rapport sera montré à la prochaine ouverture.
                 app.startActivity(Intent(app, CrashActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             } catch (_: Throwable) {
@@ -51,8 +54,19 @@ object CrashReport {
         }
     }
 
+    /** Vrai si le rapport est gardé. */
+    internal fun record(context: Context, thread: String, error: Throwable): Boolean = try {
+        file(context).writeText(describe(thread, error))
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
     internal fun describe(thread: String, error: Throwable): String {
-        val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
+        // Le rapport est fait pour être copié et envoyé : les messages d'erreur passent par le même filtre que les
+        // journaux (adresses de fichiers, sessions d'envoi, identifiants). Les lignes « at », du code seul, restent.
+        val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString().lineSequence()
+            .joinToString("\n") { line -> if (line.trimStart().startsWith("at ")) line else Redactor.text(line) }
         return buildString {
             appendLine("ESAM Sauvegarde ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
