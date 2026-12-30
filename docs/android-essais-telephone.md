@@ -190,6 +190,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R10 Carte intacte | Empreintes de la carte sur ordinateur avant et après tous les essais | Identiques : l'appli n'écrit jamais sur la carte (essai S9 des lots précédents) | [ ] |
 | R11 Icônes | Regarder l'icône de l'appli et des notifications | Reconnaissables | [ ] |
 | R12 Drive plein | Envoyer vers un Drive qui n'a plus de place (seulement si cela se présente) | L'envoi s'arrête et le dit, sans réessayer sans fin ; la carte reste « Ne pas formater » | [ ] |
+| R13 Onglet Fichiers, supports changés | Onglet ouvert, changer de carte puis de SSD pendant la lecture | Les voyants et le contenu sont ceux du nouveau support (un changement peut mettre quelques secondes à se voir) | [ ] |
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des

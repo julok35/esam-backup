@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `4d99f49`, version
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `2c710b8`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans

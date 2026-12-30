@@ -33,6 +33,7 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 - Un lecteur qui décroche à chaque lecture arrête la sauvegarde et le dit, au lieu de boucler.
 - Un dossier du SSD illisible un instant ne fait plus oublier ses copies.
 - Des fiches de cartes illisibles sont signalées.
+- Onglet Fichiers : après un changement de carte ou de SSD, les voyants de l'ancien support ne restent plus affichés.
 - Un fichier différent de la carte n'est plus annoncé envoyé. Un fichier abîmé dans Drive est renommé
   « (abîmé, ne pas utiliser) » et le bon est renvoyé. Rien n'est supprimé.
 - Une copie abîmée sur le SSD est refaite à côté, sous un nom finissant par `_2`, à la sauvegarde suivante de la
