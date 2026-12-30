@@ -27,8 +27,8 @@ android {
         applicationId = "fr.julok.esamsauvegarde"
         minSdk = 34
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.9.0-lot5"
+        versionCode = 11
+        versionName = "0.9.1-lot5"
     }
 
     signingConfigs {

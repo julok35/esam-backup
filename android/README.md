@@ -4,7 +4,7 @@ Lots 1 à 5 du [cahier des charges](../CAHIER-DES-CHARGES.md) : essais de faisab
 sauvegarde d'une carte, enchaînement des deux, rangement dans Drive. Essais, point d'entrée :
 [fiche d'essais](../docs/android-essais-telephone.md) (puis [lot 1](../docs/android-lot-1-essais.md),
 [lots 2 à 4](../docs/android-lots-2-3-4-essais.md) et [lot 5](../docs/android-lot-5-essais.md)). [Fiche d'usage](../docs/android-fiche-usage.md),
-[notes de version](CHANGELOG.md). Rien de la version `0.9.0-lot5` n'est validé sur un téléphone.
+[notes de version](CHANGELOG.md). Rien de la version `0.9.1-lot5` n'est validé sur un téléphone.
 
 | Dossier | Contenu |
 |---|---|

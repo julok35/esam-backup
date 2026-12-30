@@ -8,7 +8,7 @@
 **Rien de ce qui suit n'est encore validé sur le téléphone ni sur le vrai Drive.** Les tests automatiques passent
 par un faux Drive et un Android simulé.
 
-Installer la version `0.9.0-lot5` : voir [« Avant de commencer »](android-lots-2-3-4-essais.md#avant-de-commencer).
+Installer la version `0.9.1-lot5` : voir [« Avant de commencer »](android-lots-2-3-4-essais.md#avant-de-commencer).
 
 ## Ranger dans Drive
 

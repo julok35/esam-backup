@@ -1,5 +1,18 @@
 # Notes de version, appli Android
 
+## 0.9.1-lot5 (versionCode 11)
+
+À installer par-dessus la `0.9.0-lot5`, sans la désinstaller. Aucune autre fonction ne change.
+
+### Corrigé
+
+- **L'appli se fermait dès l'ouverture** quand la carte déjà choisie n'était pas branchée et qu'un fichier du SSD avait été
+  choisi autrefois pour l'essai Drive : elle prenait ce fichier pour une carte. Le défaut existait déjà dans la `0.7`.
+
+### Nouveau
+
+- Si l'appli tombe en panne, elle montre un écran avec un rapport à copier, au lieu de se fermer sans rien dire.
+
 ## 0.9.0-lot5 (versionCode 10)
 
 **Pas encore essayée sur un téléphone ni sur le Drive réels.** Contient tout le contenu de la `0.8.0-bilan`, ci-dessous, y

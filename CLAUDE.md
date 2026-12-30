@@ -3,7 +3,7 @@
 > **Appli Android native en cours** (`android/`, voir `android/README.md`) : `CAHIER-DES-CHARGES.md`
 > remplace ce fichier là où ils se contredisent, notamment sur l'envoi vers Drive et l'arrière-plan.
 > L'appli web décrite ci-dessous reste en place, sans évolution, jusqu'à la validation du lot 3 natif.
-> Version `0.9.0-lot5` : lots 1 à 5 écrits, **rien de validé sur le téléphone** pour cette version. Point d'entrée des
+> Version `0.9.1-lot5` : lots 1 à 5 écrits, **rien de validé sur le téléphone** pour cette version. Point d'entrée des
 > essais : `docs/android-essais-telephone.md`, puis `docs/android-lot-5-essais.md` ; usage : `docs/android-fiche-usage.md` ;
 > détail par exigence et risques : `docs/android-etat-du-cahier-des-charges.md` ; notes de version : `android/CHANGELOG.md`.
 > Lot 5 relié aux écrans : rangement dans Drive (`app/desk`), courbe et comparaison dans l'historique. Règle à garder : une

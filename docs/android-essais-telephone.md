@@ -1,6 +1,6 @@
 # Appli Android : la fiche d'essais à suivre sur le S24 Ultra
 
-Point d'entrée unique, pour la version `0.9.0-lot5`. Elle rassemble ce qui n'a pas pu être prouvé sans
+Point d'entrée unique, pour la version `0.9.1-lot5`. Elle rassemble ce qui n'a pas pu être prouvé sans
 matériel.
 
 **Rien de cette version n'a été essayé sur un vrai téléphone, une vraie carte, un vrai SSD ni le vrai Drive.**
@@ -27,7 +27,7 @@ Après un essai raté : onglet **Historique**, toucher la ligne, **Partager le j
    Les fichiers mis en file par l'ancienne version ne profitent pas du nouveau contrôle contre la carte.
 2. Installez la nouvelle version **par-dessus** l'ancienne, sans désinstaller (même clé de signature).
    Désinstaller effacerait la connexion à Drive et la mémoire de l'appli.
-3. Roue dentée en haut : en bas des réglages, la version affichée est `0.9.0-lot5`, et Drive est toujours
+3. Roue dentée en haut : en bas des réglages, la version affichée est `0.9.1-lot5`, et Drive est toujours
    connecté avec le bon dossier d'année.
 
 - [ ] Fait. Version lue : ______
