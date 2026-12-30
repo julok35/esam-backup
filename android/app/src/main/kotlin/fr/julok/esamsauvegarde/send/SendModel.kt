@@ -93,7 +93,7 @@ internal object SendModel {
     private val turn = Mutex()
     private val mutable = MutableStateFlow(SendUi())
     private val openedQueue = MutableStateFlow<UploadQueue?>(null)
-    private const val NOT_OPENED = "Impossible d'ouvrir la file d'envoi : rien ne part vers le Drive. Libérez de la place dans le " +
+    private const val NOT_OPENED = "Impossible d'ouvrir la file d'envoi : rien ne part vers Drive. Libérez de la place dans le " +
         "téléphone, puis fermez et rouvrez l'appli. Gardez les cartes en attendant."
     private val http by lazy { DriveClient.newHttpClient() }
 
