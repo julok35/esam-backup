@@ -1,7 +1,6 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
-import android.database.SQLException
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
@@ -93,8 +92,7 @@ internal object SendModel {
     private val turn = Mutex()
     private val mutable = MutableStateFlow(SendUi())
     private val openedQueue = MutableStateFlow<UploadQueue?>(null)
-    private const val NOT_OPENED = "La file d'envoi ne s'ouvre pas : rien ne part vers Drive. Gardez les cartes. Libérez de la " +
-        "place dans le téléphone, puis rouvrez l'onglet Envoi."
+    private const val NOT_OPENED = "$QUEUE_CLOSED Libérez de la place dans le téléphone, puis rouvrez l'onglet Envoi."
     private val http by lazy { DriveClient.newHttpClient() }
 
     val state: StateFlow<SendUi> = mutable.asStateFlow()
@@ -104,9 +102,7 @@ internal object SendModel {
 
     fun open(context: Context) {
         scope.launch {
-            val queue = try {
-                QueueStore.get(context)
-            } catch (_: SQLException) {
+            val queue = QueueStore.getOrNull(context) ?: run {
                 // Téléphone plein, le plus souvent. Sans ceci l'appli se fermerait, et une copie avec elle. L'écran le
                 // dit, et la notification aussi : on peut être dans un autre onglet.
                 mutable.update { it.copy(error = NOT_OPENED) }

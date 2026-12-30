@@ -119,7 +119,7 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
                     (if (departure is Departure.Checked && !departure.needsAction) "" else "Laissez la carte et le SSD branchés. ") +
                         (if (departure is Departure.Checking) "Un son" else "Vous pouvez verrouiller le téléphone : un son") + " annoncera la fin de la copie." +
                         // Tant que Drive n'a pas répondu, rien ne dit que l'envoi suivra.
-                        if (departure is Departure.Checking || departure?.needsAction == true) ""
+                        if (departure is Departure.Checking || departure?.needsAction == true || ui.sendBlocked) ""
                         else if (operation?.sendWhileCopying == true) " L'envoi avance en même temps."
                         else if (operation?.send == true) " L'envoi suivra tout seul."
                         else "",
