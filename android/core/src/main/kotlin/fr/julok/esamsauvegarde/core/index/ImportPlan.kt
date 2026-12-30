@@ -67,6 +67,9 @@ fun planImport(
     // Un contenu ne justifie qu'un seul fichier de la carte : deux fichiers de mêmes nom, taille et date, dans
     // deux dossiers, peuvent avoir des contenus différents. Les fichiers vides, eux, sont tous pareils.
     val claimed = known.mapNotNullTo(HashSet()) { it?.sha256 }
+    val ambiguous = if (fullVerification) emptySet() else {
+        lookAlikes(index, candidates.filterIndexed { i, _ -> known[i] == null }, claimed, mtimeToleranceMs)
+    }
     val files = candidates.mapIndexed { i, candidate ->
         if (fullVerification) return@mapIndexed PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.FULL_VERIFICATION)
         known[i]?.let { return@mapIndexed PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, it) }
@@ -75,7 +78,7 @@ fun planImport(
             .minByOrNull { abs(it.mtime - candidate.mtime) }
         when {
             // Sans date, le nom et la taille ne suffisent pas : l'empreinte tranchera.
-            match != null && candidate.mtime > 0 -> {
+            match != null && candidate.mtime > 0 && candidate !in ambiguous -> {
                 claimed += match.sha256
                 PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
             }
@@ -89,6 +92,31 @@ fun planImport(
         files,
         PlanSummary(totals(PlanDecision.COPY), totals(PlanDecision.SKIP_QUICK), totals(PlanDecision.HASH_THEN_DECIDE)),
     )
+}
+
+/**
+ * Fichiers de la carte qui se ressemblent (mêmes nom, taille et date) plus nombreux que les contenus connus. Lequel
+ * est déjà sauvegardé ? Au hasard, celui qui manque passerait pour l'autre et ne serait jamais copié : tous sont relus.
+ */
+internal fun lookAlikes(
+    index: MediaIndex,
+    files: List<ImportCandidate>,
+    /** Contenus déjà attribués à d'autres fichiers de la carte. */
+    claimed: Set<String> = emptySet(),
+    toleranceMs: Long = DEFAULT_MTIME_TOLERANCE_MS,
+): Set<ImportCandidate> {
+    val ambiguous = HashSet<ImportCandidate>()
+    for (group in files.filter { it.size > 0 && it.mtime > 0 }.groupBy { it.name to it.size }.values) {
+        if (group.size < 2) continue
+        val contents = group.associateWith { file ->
+            index.quickMatches(file.name, file.size, file.mtime, toleranceMs).mapNotNullTo(HashSet()) { entry -> entry.sha256.takeIf { it !in claimed } }
+        }.filterValues { it.isNotEmpty() }
+        for ((file, own) in contents) {
+            val rivals = contents.values.filter { other -> other.any { it in own } }
+            if (rivals.flatMapTo(HashSet()) { it }.size < rivals.size) ambiguous += file
+        }
+    }
+    return ambiguous
 }
 
 sealed interface HashDecision {

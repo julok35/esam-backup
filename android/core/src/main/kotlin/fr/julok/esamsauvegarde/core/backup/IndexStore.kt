@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.core.backup
 
 import fr.julok.esamsauvegarde.core.index.INDEX_FILE_NAME
+import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.IndexException
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.index.mergeIndexes
@@ -74,7 +75,14 @@ class IndexStore(private val ssd: BackupStore) {
      * un fichier effacé du SSD serait annoncé « déjà sauvegardé ». Seules les tailles présentes sur
      * la carte sont contrôlées : les autres entrées ne peuvent pas correspondre.
      */
-    fun dropMissing(index: MediaIndex, cardSizes: Set<Long>): MediaIndex {
+    fun dropMissing(index: MediaIndex, cardSizes: Set<Long>): MediaIndex = check(index, cardSizes).index
+
+    /** [unread] : entrées écartées seulement parce que leur dossier ne s'est pas laissé lire. À garder dans l'index écrit. */
+    class Checked(val index: MediaIndex, val unread: List<IndexEntry>)
+
+    /** Comme [dropMissing], sans confondre un fichier disparu et un dossier illisible pour l'instant. */
+    fun check(index: MediaIndex, cardSizes: Set<Long>): Checked {
+        val unreadFolders = HashSet<List<String>>()
         val folders = HashMap<List<String>, Map<String, Long>>()
         fun sizeOf(path: String): Long? {
             val steps = path.split('/')
@@ -83,17 +91,19 @@ class IndexStore(private val ssd: BackupStore) {
                     ssd.list(steps.dropLast(1)).filterNot { it.isFolder }.associate { it.name to it.size }
                 } catch (e: StorageException) {
                     // Un seul dossier illisible : ses fichiers ne comptent plus comme sauvegardés, et seront recopiés.
-                    if (ssd.isReachable()) emptyMap() else throw e
+                    if (!ssd.isReachable()) throw e
+                    unreadFolders += steps.dropLast(1)
+                    emptyMap()
                 }
             }[steps.last()]
         }
-        return MediaIndex(
-            index.entries.filter { entry ->
-                entry.size !in cardSizes || storedPaths(entry).map(::sizeOf).let { sizes ->
-                    null !in sizes && sizes.sumOf { it ?: 0 } == entry.size
-                }
-            },
-        )
+        val (kept, dropped) = index.entries.partition { entry ->
+            entry.size !in cardSizes || storedPaths(entry).map(::sizeOf).let { sizes ->
+                null !in sizes && sizes.sumOf { it ?: 0 } == entry.size
+            }
+        }
+        val unread = dropped.filter { entry -> storedPaths(entry).any { it.split('/').dropLast(1) in unreadFolders } }
+        return Checked(MediaIndex(kept), unread)
     }
 
     private companion object {

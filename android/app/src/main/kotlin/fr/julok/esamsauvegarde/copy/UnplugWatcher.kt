@@ -9,7 +9,9 @@ import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import fr.julok.esamsauvegarde.backup.BackupModel
 import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -27,8 +29,16 @@ internal object UnplugWatcher {
         Environment.MEDIA_REMOVED,
     )
     private var started = false
+    private val seen = AtomicInteger()
 
-    /** À appeler depuis le fil principal. */
+    /**
+     * Change dès qu'un support, quel qu'il soit, est branché ou débranché. Deux cartes peuvent porter le même numéro :
+     * leur adresse est alors la même, et seul ce compteur dit que l'une a remplacé l'autre.
+     */
+    val changes: Int get() = seen.get()
+
+    /** Peut être appelé plusieurs fois, depuis n'importe quel fil. */
+    @Synchronized
     fun start(context: Context) {
         if (started) return
         started = true
@@ -37,6 +47,7 @@ internal object UnplugWatcher {
             app.mainExecutor,
             object : StorageManager.StorageVolumeCallback() {
                 override fun onStateChanged(volume: StorageVolume) {
+                    onChanged()
                     if (volume.state in GONE) onGone(app, volume.uuid)
                 }
             },
@@ -45,10 +56,14 @@ internal object UnplugWatcher {
             addAction(Intent.ACTION_MEDIA_UNMOUNTED)
             addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
             addAction(Intent.ACTION_MEDIA_REMOVED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
             addDataScheme("file")
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context, intent: Intent) {
+                onChanged()
+                if (intent.action == Intent.ACTION_MEDIA_EJECT || intent.action == Intent.ACTION_MEDIA_MOUNTED) return
                 val volume = IntentCompat.getParcelableExtra(
                     intent, StorageVolume.EXTRA_STORAGE_VOLUME, StorageVolume::class.java,
                 )
@@ -56,6 +71,11 @@ internal object UnplugWatcher {
             }
         }
         ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private fun onChanged() {
+        seen.incrementAndGet()
+        BackupModel.supportsChanged()
     }
 
     private fun onGone(context: Context, volumeId: String?) {
