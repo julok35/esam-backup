@@ -113,6 +113,31 @@ class CardBalanceTest {
     }
 
     @Test
+    fun `fiches abimees en deux exemplaires, jamais deux copies et c'est signale`() {
+        val card = card("a.MP4", "b.MP4")
+        send(run(card))
+        assertEquals(null, PreparedBackup.prepare(card, ssd, clock).warning)
+        for (name in listOf("cartes.json", "cartes.copie.json")) ssd.files["_systeme/$name"] = "{\"vers".encodeToByteArray()
+        assertFalse("sans fiche lisible, rien n'est promis", balance(card).canFormat)
+        val warning = PreparedBackup.prepare(card, ssd, clock).warning.orEmpty()
+        assertTrue(warning, "fiches des cartes" in warning)
+        val again = run(card)
+        assertTrue(again.warnings.toString(), again.warnings.any { "fiches des cartes" in it })
+        assertFalse(balance(card).canFormat)
+    }
+
+    @Test
+    fun `toute premiere fiche coupee avant son second exemplaire, elle est refaite`() {
+        val card = card("a.MP4")
+        ssd.before = { step, path -> if (step == "système vidé" && path == "cartes.json") ssd.killed = true }
+        assertTrue(runCatching { run(card) }.isFailure)
+        ssd.killed = false
+        ssd.before = { _, _ -> }
+        send(run(card))
+        assertTrue(balance(card).canFormat)
+    }
+
+    @Test
     fun `fiche d'une version plus ancienne, rien n'est promis`() {
         val card = card("a.MP4", "b.MP4")
         send(run(card))

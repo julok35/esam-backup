@@ -7,6 +7,7 @@ import fr.julok.esamsauvegarde.core.index.DEFAULT_MTIME_TOLERANCE_MS
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
+import fr.julok.esamsauvegarde.core.index.lookAlikes
 import fr.julok.esamsauvegarde.core.index.sameMtime
 import fr.julok.esamsauvegarde.core.index.storedPaths
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -16,6 +17,12 @@ class CardFiles(val files: List<ImportCandidate>) {
     private val byNameAndSize by lazy { files.groupBy { it.name to it.size } }
 
     fun hasSimilar(name: String, size: Long) = (name to size) in byNameAndSize
+
+    /** Plusieurs fichiers de la carte se ressemblent, et trop peu de contenus sont connus pour dire lequel est sauvegardé. */
+    fun isAmbiguous(file: SeenFile, index: MediaIndex): Boolean {
+        val group = byNameAndSize[file.name to file.size].orEmpty()
+        return group.size > 1 && lookAlikes(index, group).any { it.relativePath == file.path }
+    }
 
     /** Même règle que la sauvegarde : mêmes nom, taille et date que le fichier dont l'empreinte est connue. */
     fun hasOriginalOf(entry: IndexEntry) = byNameAndSize[entry.name to entry.size].orEmpty()

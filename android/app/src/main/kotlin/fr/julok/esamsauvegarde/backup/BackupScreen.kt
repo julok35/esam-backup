@@ -26,6 +26,7 @@ import fr.julok.esamsauvegarde.copy.CopyEssay
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyUiState
 import fr.julok.esamsauvegarde.copy.DriveLine
+import fr.julok.esamsauvegarde.copy.SsdAnswers
 import fr.julok.esamsauvegarde.copy.SsdLine
 import fr.julok.esamsauvegarde.copy.SupportQuestion
 import fr.julok.esamsauvegarde.copy.rememberCardPicker
@@ -34,10 +35,12 @@ import fr.julok.esamsauvegarde.copy.rememberSsdPicker
 import fr.julok.esamsauvegarde.copy.toPlug
 import fr.julok.esamsauvegarde.core.backup.CardBalance
 import fr.julok.esamsauvegarde.core.backup.CardSafety
+import fr.julok.esamsauvegarde.drive.rememberReconnect
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunState
 import fr.julok.esamsauvegarde.run.withoutFormatPermission
+import fr.julok.esamsauvegarde.ui.Answer
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.ConfirmDialog
 import fr.julok.esamsauvegarde.ui.Detail
@@ -74,7 +77,8 @@ internal fun BackupScreen() {
         onPauseOrDispose { }
     }
     WatchPluggedCard()
-    val reconnect = rememberReconnect()
+    // Contrôle refait dès la connexion rétablie : l'avertissement ne doit pas rester après la réparation.
+    val reconnect = rememberReconnect { BackupModel.reconnected(context) }
     val prepared = ui.prepared
     val mine = runs.copy?.takeIf { it.kind == RunKind.BACKUP }
     BackHandler(enabled = prepared != null) { BackupModel.leave() }
@@ -93,14 +97,17 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
     ScreenFrame(
         "Sauvegarde de la carte",
         action = {
+            DepartureAction(departure, onReconnect)
             StopAction("Arrêter la sauvegarde", "Ce qui est déjà copié est gardé, et vous pourrez reprendre.") { CopyEssay.cancel(context) }
         },
     ) {
         ScrollBody {
             // Avant l'avancement : à lire à l'arrêt, avant de verrouiller.
             ui.error?.let { Notice(it, ui.errorTone) }
-            if (departure != null) DepartureNotice(departure, onReconnect)
+            // Un support à rebrancher passe avant tout : « Vous pouvez partir » serait alors faux.
+            if (departure != null && !run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
             RunProgress(run)
+            if (departure?.needsAction == true && run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
             if (operation != null) {
                 Panel {
                     Body(operation.target.intervention)
@@ -109,9 +116,10 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
             }
             if (!run.needsAction) {
                 Detail(
-                    "Laissez la carte et le SSD branchés. " +
+                    (if (departure is Departure.Checked && !departure.needsAction) "" else "Laissez la carte et le SSD branchés. ") +
                         (if (departure is Departure.Checking) "Un son" else "Vous pouvez verrouiller le téléphone : un son") + " annoncera la fin de la copie." +
-                        if (departure?.needsAction == true) ""
+                        // Tant que Drive n'a pas répondu, rien ne dit que l'envoi suivra.
+                        if (departure is Departure.Checking || departure?.needsAction == true) ""
                         else if (operation?.sendWhileCopying == true) " L'envoi avance en même temps."
                         else if (operation?.send == true) " L'envoi suivra tout seul."
                         else "",
@@ -135,19 +143,22 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
     // Le bilan ou la reprise ne concernent que leur carte. Une autre a pu être branchée depuis.
     val otherCard = plugged is PluggedCard.Known && !plugged.isLast
 
+    val empty = ui.error == EMPTY_CARD
     ScreenFrame("Sauvegarder une carte", action = { HomeActions(ui, supports, presence.toPlug, otherCard, free, pickCard, pickSsd) }) {
         ScrollBody {
-            ui.error?.let { Notice(it, ui.errorTone) }
+            if (empty) answerOf(EMPTY_CARD, Tone.WARNING).let { (answer, reason) -> Answer(answer, Tone.WARNING, reason) }
+            else ui.error?.let { Notice(it, ui.errorTone) }
             if (running) Notice("Un essai technique est en cours. La sauvegarde sera possible ensuite.", Tone.INFO)
-            SupportQuestion(free, pickSsd)
+            SupportQuestion()
             val safety = operation?.safety
             val departure = ui.departure
             if (departure?.needsAction == true && operation?.send == true && (safety == null || safety.sent < safety.toSend)) {
-                DepartureNotice(departure, onReconnect)
+                DepartureNotice(departure, copying = false, onReconnect)
             }
             // D'abord la carte branchée : peut-elle être formatée ?
-            if (showsVerdict(ui, supports.hasCard, running)) CardVerdict(plugged)
-            ui.interrupted?.let { Interrupted(it, run, otherCard) }
+            val answered = showsVerdict(ui, supports.hasCard, running)
+            if (answered) CardVerdict(plugged)
+            ui.interrupted?.let { Interrupted(it, run, otherCard, answered) }
             if (safety != null) LastBackup(ui, operation, safety, run)
             // Arrêt avant tout début de copie : la seule explication est ici.
             else if (operation == null && run?.outcome != null) RunVerdict(run)
@@ -183,8 +194,7 @@ private fun ColumnScope.HomeActions(
     val ready = free && !supports.checking
     val busy = ui.busy ?: if (supports.checking) "Lecture du support..." else null
     when {
-        // La question sur le SSD a déjà ses deux boutons.
-        supports.ssdQuestion != null -> Detail("Répondez d'abord à la question sur le SSD.")
+        supports.ssdQuestion != null -> SsdAnswers(free, pickSsd)
         !supports.hasCard -> MainAction("Choisir la carte", ready, busy, pickCard)
         !supports.hasSsd -> MainAction("Choisir le SSD", ready, busy, pickSsd)
         // La reprise refuserait cette carte.
@@ -211,16 +221,22 @@ private fun Abandon(enabled: Boolean, onForget: () -> Unit) {
 }
 
 @Composable
-private fun Interrupted(operation: Operation, run: RunState?, otherCard: Boolean) = Panel {
-    Verdict("Sauvegarde interrompue", Tone.WARNING)
-    Body(operation.target.intervention)
-    Detail(operation.target.source)
-    if (otherCard) Body("Ce n'est pas sa carte qui est branchée. Pour la reprendre, branchez la bonne.")
-    val reasons = run?.message?.lines().orEmpty().filter { it.isNotBlank() }
-    if (reasons.isEmpty()) Body("Ce qui est déjà copié ne sera pas recopié.") else MessageLines(reasons)
+private fun Interrupted(operation: Operation, run: RunState?, otherCard: Boolean, answered: Boolean) {
     // Le moteur le dit au bilan, qui n'existe pas encore ici : même phrase.
     val advice = CardSafety(complete = false, saved = 0).advice
-    if (advice !in reasons) MessageLines(listOf(advice))
+    if (!answered) answerOf(advice, Tone.WARNING).let { (answer, reason) -> Answer(answer, Tone.WARNING, reason) }
+    Panel {
+        Verdict("Sauvegarde interrompue", Tone.WARNING)
+        Column {
+            Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+            Detail(operation.target.source)
+        }
+        // La réponse en tête d'écran parle de la carte branchée, pas forcément de celle-ci.
+        if (answered) MessageLines(listOf(advice))
+        if (otherCard) Body("Ce n'est pas sa carte qui est branchée. Pour la reprendre, branchez la bonne.")
+        val reasons = run?.message?.lines().orEmpty().filter { it.isNotBlank() && it != advice }
+        if (reasons.isEmpty()) Body("Ce qui est déjà copié ne sera pas recopié.") else MessageLines(reasons)
+    }
 }
 
 /** Ce qu'est devenue la dernière sauvegarde. Jamais une autorisation de formater : elle ne dit rien de la carte branchée. */
@@ -240,8 +256,8 @@ private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, r
         CopyPlace(
             "SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}",
             if (safety.complete) Tone.SUCCESS else Tone.WARNING,
-            // Réussite : la première phrase ne fait que détailler ce nombre. Sinon, elle dit quoi faire.
-            lines.firstOrNull()?.takeIf { safety.complete },
+            // Réussite : la première phrase détaille ce nombre, ou ne fait que le répéter. Sinon, elle dit quoi faire.
+            lines.firstOrNull()?.takeIf { safety.complete && NOTHING_MORE !in it },
         )
         CopyPlace("Drive : ${driveText(safety, lost = operation.lost.count { it in operation.hashes })}", driveTone(safety))
         MessageLines(lines.drop(if (safety.complete) 1 else 0))
@@ -264,6 +280,9 @@ private fun CopyPlace(text: String, tone: Tone, detail: String? = null) =
             if (detail != null) Detail(detail)
         }
     }
+
+/** Fin de la phrase du moteur quand tout vient d'être copié, sans rien d'autre à dire. */
+private const val NOTHING_MORE = ", 0 déjà sauvegardé, 0 échec"
 
 private fun driveTone(safety: CardSafety): Tone = when {
     safety.toSend > 0 && safety.sent == safety.toSend -> Tone.SUCCESS

@@ -15,6 +15,8 @@ colors:
   night-text-secondary: "#B4BDCA"
   night-outline: "#8792A1"
   night-grid: "#3A414B"
+  night-band: "#24384F"
+  night-on-band: "#F2F4F7"
   night-accent: "#AFC8E8"
   night-success: "#6FD08C"
   night-success-container: "#12301D"
@@ -115,8 +117,9 @@ Les couleurs ont un rôle, pas une place. `EsamColors` donne la bonne valeur sel
 
 | Rôle | Quand | Jamais |
 |---|---|---|
-| Glacier `#AFC8E8` | bandeau, bouton principal, onglet choisi, avancement (thème sombre) | pour dire « réussi » |
-| Accent clair `#1D4F86` | même rôle sur fond blanc, où le glacier ne se lit pas | dans le bandeau, qui reste glacier |
+| Glacier `#AFC8E8` | bandeau du thème clair, bouton principal, onglet choisi, avancement (thème sombre) | pour dire « réussi » |
+| Accent clair `#1D4F86` | même rôle sur fond blanc, où le glacier ne se lit pas | dans le bandeau, glacier ou bleu nuit |
+| Bleu nuit `#24384F` | bandeau du thème sombre, souligné d'un trait glacier ; ligne choisie | en thème clair |
 | Vert | réussite **prouvée** : empreintes comparées | pour « copié », « envoyé » ou « branché » sans vérification |
 | Orange | quelque chose à faire ou à ne pas faire : rebrancher, « Ne pas formater » | pour décorer ou mettre en valeur |
 | Rouge | échec, ou fichier absent d'un support | pour un simple avertissement |
@@ -136,8 +139,11 @@ Les couleurs ont un rôle, pas une place. `EsamColors` donne la bonne valeur sel
 | Rouge | 5,2 à 8,3 | 5,3 à 6,5 | 4,5 |
 | Contour des boutons | 3,8 à 6 | 4,9 à 6,1 | 3 |
 | Noir sur glacier | 11 | 11 | 4,5 |
+| Texte du bandeau | 10,9 | 11 | 4,5 |
 
 Le 4,3 du vert ne concerne que le fond « sélectionné » du thème clair, où aucun texte vert n'est écrit.
+
+**Le bandeau ne doit pas éblouir.** La nuit, un aplat glacier était la surface la plus claire de l'écran. Il passe au bleu nuit, environ quinze fois moins lumineux ; le glacier reste sur le trait, le bouton principal et l'onglet choisi. Les icônes de la barre d'état d'Android suivent : blanches la nuit, noires le jour.
 
 Les couleurs du fond d'écran d'Android (Dynamic Color) sont écartées : l'orange et le vert doivent garder leur sens chez tout le monde.
 
@@ -158,7 +164,8 @@ Les grands nombres prennent une espace (« 10 000 fichiers »), et un nombre ne 
 
 - `ScreenFrame` : bandeau, contenu qui défile, action fixe en bas. Téléphone couché, l'action passe à droite pour laisser la hauteur au contenu.
 - Bords de 16 dp, 12 dp entre deux éléments, 8 dp entre deux boutons. Largeur du contenu limitée sur grand écran.
-- L'ordre d'un écran : ce qui demande un geste, puis la réponse, puis l'état des supports, puis le détail replié.
+- L'ordre d'un écran : la réponse, en Anton, puis ce qui l'explique, puis l'état des supports, puis le détail replié.
+- Le geste annoncé par le texte est le bouton fixe en bas, jamais un bouton que la police agrandie pousse hors de l'écran.
 - Une longue liste passe par `ListBody`, qui ne construit que ce qui se voit.
 
 ## Elevation & Depth
@@ -173,10 +180,12 @@ Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh
 
 ## Components
 
-- **Bandeau** : logo, ESAM SAUVEGARDE, version, roue dentée. Écran suivant : retour et titre. Glacier dans les deux thèmes.
+- **Bandeau** : logo, ESAM SAUVEGARDE, version, roue dentée. Écran suivant : retour et titre. Glacier et trait noir le jour, bleu nuit et trait glacier la nuit.
 - **Bouton principal** (`MainAction`) : 64 dp, glacier, texte et contour noirs. Un seul par écran. Bloqué, il dit ce qui manque (« Branchez la carte ») ; occupé, il dit ce qu'il fait.
 - **Bouton secondaire** (`SecondaryAction`) : 56 dp, contour seul. **Action discrète** (`QuietAction`) : 56 dp, texte seul, pour le rare.
-- **Réponse du bilan** (`SafetyAnswer`) : la phrase du moteur, mot pour mot. Le conseil en Anton, la raison dessous. Orange tant qu'il n'y a pas deux copies vérifiées.
+- **Réponse** (`Answer`) : la réponse en Anton, la raison dessous, une précision au besoin. Pour le bilan d'une carte, le départ, un support débranché, une carte vide. Lue par TalkBack dès qu'elle change.
+- **Bilan d'une carte** (`CardVerdict`) : les mots du moteur. Orange tant qu'il n'y a pas deux copies vérifiées. En vert seulement, l'ordre s'inverse : « La carte peut être formatée dans l'appareil », puis « Deux copies vérifiées, SSD et Drive. »
+- **Question sur le SSD** (`SupportQuestion`, `SsdAnswers`) : la question en haut, les deux réponses fixes en bas.
 - **Message** (`Notice`) : encadré avec icône, lu par TalkBack dès qu'il apparaît.
 - **Ligne d'état** (`StatusLine`) : icône et mot de la même couleur. Une phrase du moteur qui commence par « Ne pas formater » en devient toujours une (`MessageLines`).
 - **Panneau** (`Panel`) : regroupe ce qui va ensemble. Jamais un panneau dans un autre.
@@ -184,6 +193,24 @@ Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh
 - **Confirmation** (`ConfirmDialog`) : seulement avant un geste sans retour. Le bouton plein est celui qui ne fait rien perdre (« Garder », « Continuer »).
 - **Voyants** SD, SSD et Cloud : signe et nom sous la couleur. Le clignotement s'arrête si les animations sont coupées dans Android.
 - **Icônes** : lancement, logo ESAM sur glacier ; notification, patte seule, lisible à 24 dp.
+
+## Vocabulaire
+
+Un mot par chose, le même sur le texte et sur le bouton.
+
+| Mot | Sens |
+|---|---|
+| carte, SSD, Drive | les trois supports. « Drive » sans article : « vers Drive », « dans Drive » |
+| sauvegarde | la carte entière, vers le SSD et, au besoin, Drive |
+| copie | le passage de la carte au SSD |
+| envoi | le passage du SSD à Drive |
+| Reprendre | continuer ce qui est en pause ou arrêté |
+| Relancer | refaire ce qui a échoué |
+| Mettre en pause, Arrêter | la pause se reprend où elle en était ; l'arrêt met fin au travail |
+| Se connecter, Se reconnecter à Drive | première autorisation, autorisation à refaire |
+| appuyez sur « ... » | le geste, suivi du nom exact du bouton |
+
+Source originelle, Stockage temporaire, Stockage définitif et les voyants SD, SSD et Cloud viennent du cahier des charges : ils nomment le rôle d'un support, pas une action.
 
 ## Do's and Don'ts
 
@@ -194,4 +221,5 @@ Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh
 - **Don't** mettre du vert sur ce qui n'est pas vérifié, même terminé.
 - **Don't** montrer deux boutons pleins à la fois.
 - **Don't** écrire une couleur ou une taille en dur dans un écran : passer par `EsamColors` et `MaterialTheme.typography`.
+- **Don't** annoncer que l'envoi suivra tant que Drive n'a pas répondu.
 - **Don't** cacher dans une notification ou un détail replié ce qui demande un geste.

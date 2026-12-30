@@ -1,5 +1,7 @@
 # Appli Android, lots 2, 3 et 4 : essais sur le Galaxy S24 Ultra
 
+> Point d'entrée des essais : [`android-essais-telephone.md`](android-essais-telephone.md).
+
 - **Lot 2, envoyer** : dossiers complets du SSD vers Drive, avec file d'attente.
 - **Lot 3, sauvegarder** : carte entière vers le SSD.
 - **Lot 4, enchaîner** : « Sauvegarder et envoyer » en un seul lancement.
@@ -13,7 +15,7 @@ Restent aussi à finir au [lot 1](android-lot-1-essais.md) : B4, B6, B7, A2 (poi
 
 ## Avant de commencer
 
-- [ ] Installer la version `0.8.0-lot5`, signée avec la même clé, par-dessus la précédente.
+- [ ] Installer la version `0.8.0-bilan`, signée avec la même clé, par-dessus la précédente.
 - [ ] Utiliser une carte **dont les fichiers sont déjà copiés ailleurs**.
 - [ ] **Ne pas formater la carte sur la foi de l'appli tant que tous ces essais ne sont pas réussis**, même si
       elle annonce deux copies vérifiées.
@@ -156,6 +158,5 @@ Après chaque essai raté : onglet **Historique**, toucher la ligne, **Partager 
 - Un support absent plus de 30 minutes met le travail en attente : il faut alors appuyer sur **Reprendre la sauvegarde**
   ou **Reprendre l'envoi**.
 - Android limite la copie à 6 heures par jour en arrière-plan.
-- « Deux copies vérifiées » ne compte que les envois lancés par **Sauvegarder et envoyer**. Pour une carte
-  sauvegardée puis envoyée par l'onglet Envoi, relancer **Sauvegarder et envoyer** sur la même intervention :
-  rien n'est recopié ni renvoyé, et le bilan se complète.
+- Pour une carte sauvegardée puis envoyée par l'onglet **Envoi**, le bilan ne le sait pas : analyser de nouveau la
+  carte et toucher **Envoyer N fichiers vers Drive**. Rien n'est recopié ni renvoyé, et le bilan se complète.

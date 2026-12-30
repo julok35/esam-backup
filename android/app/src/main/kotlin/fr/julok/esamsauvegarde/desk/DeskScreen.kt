@@ -117,7 +117,7 @@ private fun Contents(ui: DeskUi, settings: DriveSettings, idle: Boolean, onBack:
     ) {
         ListBody {
             ui.message?.let { item { Notice(it.text, if (it.isError) Tone.FAILURE else Tone.SUCCESS) } }
-            if (!idle) item { Notice("Un travail est en cours : le Drive se consulte, mais ne se range qu'ensuite.", Tone.INFO) }
+            if (!idle) item { Notice("Un travail est en cours : Drive se consulte, mais ne se range qu'ensuite.", Tone.INFO) }
             if (ui.atHome) {
                 item(key = "recherche") { Field("Animal, lieu ou fichier", wanted, { wanted = it }, last = true) }
                 folders("Dossier de l'année", listOfNotNull(settings.folderFor(LocalDate.now().year), settings.folder).distinctBy { it.id }, free)

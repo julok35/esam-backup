@@ -13,6 +13,13 @@ Adresse : https://julok35.github.io/esam-backup/
 > [les tests manuels](docs/lot-1-tests-manuels.md). Gestes sur le terrain :
 > [fiche d'usage](docs/fiche-usage.md).
 
+## Appli Android
+
+Une appli Android native est en cours dans [`android/`](android/README.md) : sauvegarde de la carte vers le SSD
+et envoi vers Google Drive. **Elle n'est pas encore validée sur le téléphone** : voir la
+[fiche d'essais](docs/android-essais-telephone.md) et la [fiche d'usage](docs/android-fiche-usage.md). L'appli web
+ci-dessus reste en place sans évolution.
+
 ## Développement
 
 ```sh

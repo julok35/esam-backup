@@ -76,6 +76,9 @@ internal class BackupJob(
         // Analyse ancienne : la carte a pu repartir dans l'appareil et revenir avec d'autres fichiers.
         var prepared: PreparedBackup? = BackupModel.takePrepared()?.takeIf { it.isFresh(System.currentTimeMillis()) }
         val interruptions = HashMap<String, Int>()
+        // Débranchements de suite sans avoir touché un fichier : un dossier abîmé peut faire décrocher le lecteur à chaque lecture.
+        var fruitless = 0
+        var kept = 0
         while (true) {
             val lost: String = try {
                 volumeProblem()?.let { return fail(it) }
@@ -84,7 +87,7 @@ internal class BackupJob(
                 prepared = null
                 if (!cancel.isCancelled && current.fingerprint.id != operation.fingerprint) {
                     return fail("Ce n'est pas la carte de départ, ou son contenu a changé. Remettez la bonne carte et appuyez sur " +
-                        "« Reprendre », ou analysez celle-ci de nouveau.")
+                        "« Reprendre la sauvegarde », ou analysez celle-ci de nouveau.")
                 }
                 session.message("Sauvegarde dans « ${operation.target.intervention} »")
                 val runner = BackupRunner(
@@ -96,16 +99,23 @@ internal class BackupJob(
                     return close(operation, current, report, feeder)
                 }
                 report.interruptedOn?.let { interruptions.merge(it, 1, Int::plus) }
+                fruitless = if (report.interruptedOn != null || report.saved.size > kept) 0 else fruitless + 1
+                kept = maxOf(kept, report.saved.size)
                 report.message
             } catch (e: StorageException) {
                 session.log("backup_error", mapOf("side" to e.side.name, "problem" to e.problem.name, "detail" to e.message))
                 if (e.problem == StorageProblem.ACCESS_LOST || card.isReachable() && ssd.isReachable()) {
                     return fail(CopyMessages.problem(e.side, e.problem))
                 }
+                fruitless++
                 CopyMessages.problem(e.side, e.problem)
             }
+            if (fruitless >= MAX_FRUITLESS) {
+                session.log("backup_gave_up", mapOf("losses" to fruitless))
+                return session.finish(RunOutcome.INTERRUPTED, KEEPS_DROPPING)
+            }
             if (!waitForSupports(lost, card, ssd)) {
-                val text = if (cancel.isCancelled) stopText else "$lost Puis appuyez sur « Reprendre »."
+                val text = if (cancel.isCancelled) stopText else "$lost Puis appuyez sur « Reprendre la sauvegarde »."
                 return session.finish(if (cancel.isCancelled) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED, text)
             }
         }
@@ -217,8 +227,8 @@ internal class BackupJob(
     }
 
     private val stopText: String
-        get() = if (timedOut()) "Android a arrêté la sauvegarde : durée permise dépassée. Appuyez sur « Reprendre » plus tard."
-        else "Sauvegarde arrêtée. « Reprendre » copiera la suite, sans recommencer."
+        get() = if (timedOut()) "Android a arrêté la sauvegarde : durée permise dépassée. Appuyez sur « Reprendre la sauvegarde » plus tard."
+        else "Sauvegarde arrêtée. « Reprendre la sauvegarde » copiera la suite, sans recommencer."
 
     private fun fail(message: String) = session.finish(RunOutcome.FAILED, message)
 
@@ -226,6 +236,9 @@ internal class BackupJob(
         private const val NANOS_PER_MS = 1_000_000L
         private const val SCREEN_PERIOD_MS = 250L
         private const val POLL_MS = 3_000L
+        private const val MAX_FRUITLESS = 5
+        private const val KEEPS_DROPPING = "La carte ou le SSD se débranche à chaque lecture. Essayez un autre lecteur, un autre câble " +
+            "ou une autre prise, puis appuyez sur « Reprendre la sauvegarde ». Gardez la carte."
         private val MAX_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
         private val mutableLive = MutableStateFlow(CopyLive())
 

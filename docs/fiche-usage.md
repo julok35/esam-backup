@@ -1,5 +1,7 @@
 # Fiche d'usage - Sauvegarder une carte
 
+> Cette fiche concerne l'appli web. Pour l'appli Android : [`android-fiche-usage.md`](android-fiche-usage.md).
+
 Adresse : https://julok35.github.io/esam-backup/ (Google Chrome, pas Brave).
 Ouvrir l'appli une fois avec du réseau avant de partir : elle marche ensuite sans.
 

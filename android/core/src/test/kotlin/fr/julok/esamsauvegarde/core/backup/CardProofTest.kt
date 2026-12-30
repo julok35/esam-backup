@@ -132,6 +132,7 @@ class CardProofTest {
         fun entry(path: String) = IndexEntry("a".repeat(64), 10, "X.DNG", shot, path, "x", "y", isoInstant(shot))
         val index = MediaIndex(listOf(entry("01/un/X.DNG"), entry("01/deux/X.DNG")))
         val plan = planImport(index, listOf(ImportCandidate("X.DNG", 10, shot, "100/X.DNG"), ImportCandidate("X.DNG", 10, shot + 1_000, "101/X.DNG")))
-        assertEquals(listOf(PlanDecision.SKIP_QUICK, PlanDecision.HASH_THEN_DECIDE), plan.files.map { it.decision })
+        // Lequel des deux est ce contenu ? Rien ne le dit : les deux sont relus.
+        assertEquals(listOf(PlanDecision.HASH_THEN_DECIDE, PlanDecision.HASH_THEN_DECIDE), plan.files.map { it.decision })
     }
 }

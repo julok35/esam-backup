@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -141,6 +142,25 @@ class BackupHonestyTest {
     }
 
     @Test
+    fun `deux fichiers de memes nom, taille et date, seul le second sauvegarde, le premier est copie`() {
+        // Numérotation repartie de zéro et horloge de l'appareil jamais réglée : tout se ressemble, sauf le contenu.
+        card.put("DCIM/100MEDIA/DJI_0001.DNG", bytes(6_000, 1), shot)
+        card.put("DCIM/101MEDIA/DJI_0001.DNG", bytes(6_000, 2), shot)
+        card.beforeRead = { path, _ -> if ("100MEDIA" in path) throw ioError(StorageSide.SOURCE) }
+        val first = run()
+        assertEquals(BackupStatus.INCOMPLETE, first.status)
+        assertEquals(listOf("DCIM/100MEDIA/DJI_0001.DNG"), first.failed.map { it.path })
+        // Contact nettoyé, reprise : le premier fichier ne doit pas passer pour la copie du second.
+        card.beforeRead = { _, _ -> }
+        val report = run()
+        assertEquals(BackupStatus.COMPLETE, report.status)
+        assertTrue("le premier fichier manque sur le SSD", ssd.files.values.any { it.contentEquals(bytes(6_000, 1)) })
+        assertTrue(ssd.files.values.any { it.contentEquals(bytes(6_000, 2)) })
+        later()
+        assertTrue(prepare().plan.nothingNew)
+    }
+
+    @Test
     fun `carte archivee, nouveaux fichiers copies ailleurs puis arret, plus jamais archivee`() {
         media("a.MP4")
         run()
@@ -258,6 +278,37 @@ class BackupHonestyTest {
         val report = run(to = elsewhere)
         assertEquals(BackupStatus.COMPLETE, report.status)
         assertEquals(1, report.copied.size)
+    }
+
+    @Test
+    fun `ancien dossier du SSD illisible un instant, ses copies ne sont pas oubliees`() {
+        media("a.MP4", "b.MP4")
+        run()
+        later()
+        ssd.before = { step, path -> if (step == "lister" && path == folder) throw ioError(StorageSide.DESTINATION) }
+        // Une autre carte, avec un fichier de la même taille.
+        val first = card.files.toMap()
+        card.files.clear()
+        card.put("DCIM/z.MP4", bytes(5_000, 77), shot + 90_000)
+        val elsewhere = target.copy(intervention = "2026-10-19 Rex - Vif")
+        assertEquals(BackupStatus.COMPLETE, run(to = elsewhere).status)
+        // Le dossier se lit de nouveau : la première carte est toujours sauvegardée, rien n'est à recopier.
+        ssd.before = { _, _ -> }
+        later()
+        card.files.clear()
+        card.files.putAll(first)
+        assertTrue(prepare().plan.nothingNew)
+        assertEquals(3, IndexStore(ssd).peek().entries.size)
+    }
+
+    @Test
+    fun `dossier du SSD illisible, ses fichiers ne comptent pas comme sauvegardes`() {
+        media("a.MP4", "b.MP4")
+        run()
+        later()
+        ssd.before = { step, path -> if (step == "lister" && path == folder) throw ioError(StorageSide.DESTINATION) }
+        assertEquals(CardState.INCOMPLETE, PreparedBackup.inspect(card, ssd, clock).balance.state)
+        assertFalse(prepare().plan.nothingNew)
     }
 
     @Test

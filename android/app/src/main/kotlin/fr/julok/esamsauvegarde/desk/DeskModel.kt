@@ -73,7 +73,7 @@ internal object DeskModel {
 
     fun home() = mutable.update { DeskUi(busy = it.busy, moving = it.moving) }
 
-    fun open(context: Context, folder: DriveFolder) = act("Lecture du Drive...") { show(context, mutable.value.path + folder) }
+    fun open(context: Context, folder: DriveFolder) = act("Lecture de Drive...") { show(context, mutable.value.path + folder) }
 
     /** Dossier trouvé dans la liste affichée. */
     fun open(context: Context, entry: DriveEntry) =
@@ -88,13 +88,13 @@ internal object DeskModel {
                 if (ui.moving.isEmpty()) return false
                 cancelMove()
             }
-            ui.path.size > 1 -> act("Lecture du Drive...") { show(context, ui.path.dropLast(1)) }
+            ui.path.size > 1 -> act("Lecture de Drive...") { show(context, ui.path.dropLast(1)) }
             else -> home()
         }
         return true
     }
 
-    fun search(context: Context, text: String) = act("Recherche dans le Drive...") {
+    fun search(context: Context, text: String) = act("Recherche dans Drive...") {
         val found = organizer(context).search(text, settings(context).folder?.driveId)
         mutable.update { it.copy(path = emptyList(), search = text.trim(), entries = found, chosen = emptySet()) }
         null

@@ -10,6 +10,11 @@ technique pour le développement est dans [`CLAUDE.md`](../CLAUDE.md) à la raci
   d'arrêt, grille de résultats à remplir.
 - [`lot-1-tests-manuels.md`](lot-1-tests-manuels.md) : tests du MVP (lots 1 et 2) sur
   le téléphone, à faire avant tout usage réel.
+- [`android-essais-telephone.md`](android-essais-telephone.md) : appli Android, **point d'entrée des essais** sur
+  le téléphone, par priorité.
+- [`android-fiche-usage.md`](android-fiche-usage.md) : appli Android, les gestes sur le terrain, une page.
+- [`android-etat-du-cahier-des-charges.md`](android-etat-du-cahier-des-charges.md) : appli Android, exigence par
+  exigence, et risques connus.
 - [`android-lot-1-essais.md`](android-lot-1-essais.md) : appli Android native, installation, réglage
   Google et essais B (SSD) et A (Drive).
 - [`android-lots-2-3-4-essais.md`](android-lots-2-3-4-essais.md) : appli Android, sauvegarde d'une carte
@@ -18,7 +23,7 @@ technique pour le développement est dans [`CLAUDE.md`](../CLAUDE.md) à la raci
   comparaison des vitesses.
 - [`android-diffusion-google-play.md`](android-diffusion-google-play.md) : installer l'appli Android par Google Play
   ou par fichier, ce qui change en 2027.
-- [`fiche-usage.md`](fiche-usage.md) : les gestes sur le terrain, une page.
+- [`fiche-usage.md`](fiche-usage.md) : appli web, les gestes sur le terrain, une page.
 
 ## Ce qu'on y met
 

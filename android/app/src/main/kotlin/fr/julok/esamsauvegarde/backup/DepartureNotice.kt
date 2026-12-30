@@ -4,12 +4,8 @@ package fr.julok.esamsauvegarde.backup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,9 +13,8 @@ import fr.julok.esamsauvegarde.core.queue.SendReadiness
 import fr.julok.esamsauvegarde.core.queue.SendReadiness.Level
 import fr.julok.esamsauvegarde.drive.DriveEssay
 import fr.julok.esamsauvegarde.drive.DriveFeedback
-import fr.julok.esamsauvegarde.drive.DriveSettingsStore
-import fr.julok.esamsauvegarde.drive.rememberDriveConnect
-import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.Answer
+import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.Tone
 
@@ -33,48 +28,69 @@ internal sealed interface Departure {
     val needsAction: Boolean get() = this is Checked && readiness.level == Level.ACTION
 }
 
+/** Ce qu'il faut faire quand l'envoi ne suivrait pas. [text] et [button] annoncent toujours le même geste. */
+internal data class DepartureFix(val text: String, val button: String)
+
 /**
- * Connexion au Drive, avec un nouveau contrôle dès qu'elle a abouti. À placer au-dessus des écrans qui changent
- * pendant la copie : la réponse de Google serait perdue avec l'écran qui l'attend.
+ * Les deux boutons ouvrent les mêmes écrans de Google, qui demandent le compte puis le dossier : seul change ce que
+ * Julok vient y faire. [reason] : phrase du contrôle, qui finit souvent par la consigne.
  */
-@Composable
-internal fun rememberReconnect(): () -> Unit {
-    val context = LocalContext.current
-    val connect = rememberDriveConnect()
-    val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
-    var asked by rememberSaveable { mutableStateOf(false) }
-    // Effacée dès l'ouverture de Google, la date d'accord ne revient qu'une fois la connexion faite.
-    LaunchedEffect(drive.consentAtMs, drive.folder) {
-        if (asked && drive.consentAtMs != null) BackupModel.reconnected(context)
-    }
-    return {
-        asked = true
-        connect()
+internal fun departureFix(reason: String): DepartureFix {
+    val folder = "hoisissez" in reason && "onnectez-vous" !in reason
+    return when {
+        folder -> DepartureFix("$reason $GOOGLE_ASKS", "Choisir le dossier de l'année")
+        // Le compte est bon, c'est ce dossier-là qui refuse.
+        "le droit d'ajouter" in reason || reason.startsWith("Accès refusé au dossier") ->
+            DepartureFix("$reason Choisissez un autre dossier, ou demandez l'accès au responsable de Drive.", "Choisir le dossier de l'année")
+        "econnectez-vous" in reason -> DepartureFix("$reason $GOOGLE_ASKS", RECONNECT)
+        reason.startsWith("Connectez-vous") -> DepartureFix("$reason $GOOGLE_ASKS", "Se connecter à Drive")
+        else -> DepartureFix("$reason Ensuite, appuyez sur « $RECONNECT ».", RECONNECT)
     }
 }
 
+private const val RECONNECT = "Se reconnecter à Drive"
+private const val GOOGLE_ASKS = "Google demande le compte, puis le dossier."
+
+/** Peut-on partir ? [copying] : la copie avance encore, sinon il ne reste que l'envoi à débloquer. */
 @Composable
-internal fun DepartureNotice(departure: Departure, onConnect: () -> Unit) = when (departure) {
-    Departure.Checking -> Notice("La copie a commencé. Contrôle du Drive : attendez quelques secondes avant de verrouiller le téléphone.", Tone.INFO)
+internal fun DepartureNotice(departure: Departure, copying: Boolean, onConnect: () -> Unit) = when (departure) {
+    Departure.Checking -> Answer("Attendez avant de partir", Tone.INFO, "La copie a commencé. Contrôle de Drive : quelques secondes.")
     is Departure.Checked -> when (departure.readiness.level) {
-        Level.READY -> Notice(departure.readiness.text, Tone.INFO)
+        // Neutre, pas verte : rien n'est encore copié ni envoyé.
+        Level.READY -> Answer(GO, Tone.INFO, STAY_PLUGGED, departure.readiness.text.substringAfter("Prêt : ").replaceFirstChar { it.uppercase() })
         Level.WARNING -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val context = LocalContext.current
-            Notice("Vous pouvez partir. ${departure.readiness.text}", Tone.WARNING)
+            Answer(GO, Tone.WARNING, STAY_PLUGGED, departure.readiness.text)
             if (departure.mobileWouldHelp) SecondaryAction("Autoriser les données mobiles") { BackupModel.allowMobileData(context) }
         }
-        Level.ACTION -> Blocked(departure.readiness.text, onConnect)
+        Level.ACTION -> Blocked(departureFix(departure.readiness.text), copying, onConnect)
     }
 }
 
+/** Copie en cours, le bouton est fixe en bas ([DepartureAction]) : à côté du texte, une police agrandie le cacherait. */
 @Composable
-private fun Blocked(reason: String, onConnect: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Blocked(fix: DepartureFix, copying: Boolean, onConnect: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val busy by DriveEssay.busy.collectAsStateWithLifecycle()
-    var asked by rememberSaveable { mutableStateOf(false) }
-    Notice("L'envoi vers Drive ne suivra pas. $reason La copie vers le SSD n'est pas touchée.", Tone.WARNING)
-    if (asked) DriveFeedback()
-    SecondaryAction(busy ?: "Se connecter au Drive", busy == null) {
-        asked = true
-        onConnect()
-    }
+    val message by DriveEssay.message.collectAsStateWithLifecycle()
+    // Une réponse plus ancienne de Google ne dit rien de ce blocage.
+    val before = remember { message }
+    Answer(
+        if (copying) "À faire avant de partir" else NOT_SENT, Tone.WARNING,
+        if (copying) "$NOT_SENT. ${fix.text}" else fix.text,
+        if (copying) "La copie vers le SSD continue." else null,
+    )
+    if (message != before) DriveFeedback()
+    if (!copying) SecondaryAction(busy ?: fix.button, busy == null, onClick = onConnect)
 }
+
+/** Le geste annoncé par « À faire avant de partir ». Rien si le départ est possible. */
+@Composable
+internal fun DepartureAction(departure: Departure?, onConnect: () -> Unit) {
+    if (departure !is Departure.Checked || !departure.needsAction) return
+    val busy by DriveEssay.busy.collectAsStateWithLifecycle()
+    MainAction(departureFix(departure.readiness.text).button, busy = busy, onClick = onConnect)
+}
+
+private const val GO = "Vous pouvez partir"
+private const val STAY_PLUGGED = "Laissez la carte et le SSD branchés."
+private const val NOT_SENT = "L'envoi vers Drive ne suivra pas"

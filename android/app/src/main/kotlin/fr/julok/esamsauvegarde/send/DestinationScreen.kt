@@ -156,7 +156,7 @@ internal fun InterventionForm(
         "Nouvelle intervention",
         onBack = onDone,
         action = {
-            Detail(name?.let { "Dossier : $it" } ?: "Indiquez l'animal ou la commune.", EsamColors.text)
+            Detail(name?.let { "Dossier : $it" } ?: "Indiquez l'animal ou le lieu.", EsamColors.text)
             MainAction("Créer ce dossier", enabled && free && name != null, busy) {
                 onCreate(animals, place)
                 onDone()

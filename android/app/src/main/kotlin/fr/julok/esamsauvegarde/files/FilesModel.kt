@@ -10,6 +10,7 @@ import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.copy.CopyModel
+import fr.julok.esamsauvegarde.copy.UnplugWatcher
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.presence.Activity
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
@@ -70,7 +72,11 @@ internal object FilesModel {
     private class NotReady(message: String) : Exception(message)
 
     /** Ce qui a été lu d'un support, ou la raison pour laquelle rien n'a pu l'être. */
-    private data class Side<T>(val content: T? = null, val loading: Boolean = false, val problem: String? = null)
+    private data class Side<T>(
+        val content: T? = null, val loading: Boolean = false, val problem: String? = null,
+        /** Relecture demandée pendant une lecture : celle-ci décrit peut-être un autre support, et ne sera pas montrée. */
+        val again: Boolean = false,
+    )
 
     private data class Sources(val card: Side<CardView>, val ssd: Side<SsdView>, val drive: Side<DriveView>)
 
@@ -93,6 +99,9 @@ internal object FilesModel {
     /** Supports choisis lors de la dernière lecture : un autre choix périme tout. */
     @Volatile private var readFrom: List<Any?>? = null
     @Volatile private var readAtMs = 0L
+
+    /** [UnplugWatcher.changes] à la dernière lecture : une autre carte peut avoir la même adresse. */
+    @Volatile private var readChanges = 0
 
     val state: StateFlow<FilesUi> = combine(
         combine(card, ssd, drive, ::Sources),
@@ -128,24 +137,44 @@ internal object FilesModel {
             // Un autre support : ses dossiers ne sont pas ceux d'avant.
             readFrom?.let { before ->
                 position.update { it.copy(paths = it.paths.filterKeys { place -> choices[place.ordinal] == before[place.ordinal] }) }
+                // Ni ses fichiers, même le temps de la lecture : l'écran donne déjà le nom du nouveau.
+                Place.entries.filter { choices[it.ordinal] != before[it.ordinal] }.forEach(::forget)
             }
         }
         readFrom = choices
         readAtMs = System.currentTimeMillis()
+        readChanges = UnplugWatcher.changes
         readCard(app)
         readSsd(app)
         readDrive(app)
     }
 
+    private fun forget(place: Place) = when (place) {
+        Place.CARD -> card.update { it.copy(content = null) }
+        Place.SSD -> ssd.update { it.copy(content = null) }
+        Place.DRIVE -> drive.update { it.copy(content = null) }
+    }
+
     /** Un support débranché ou rebranché doit se voir sans rien toucher : à appeler régulièrement. */
     suspend fun watch(context: Context) = withContext(Dispatchers.IO) {
         val app = context.applicationContext
+        UnplugWatcher.start(app)
         if (choices(app) != readFrom) return@withContext refresh(app)
+        val changes = UnplugWatcher.changes
+        if (changes != readChanges) {
+            readChanges = changes
+            forget(Place.CARD)
+            forget(Place.SSD)
+            readCard(app)
+            readSsd(app)
+            return@withContext
+        }
         val memory = CopyMemory(app)
         val cardThere = memory.card?.let { SdCard(app, it).isReachable() } == true
-        if (cardThere != (card.value.content != null)) readCard(app)
+        // Pendant une lecture, le contenu n'est pas encore connu : en demander une autre à chaque passage n'en finirait pas.
+        if (!card.value.loading && cardThere != (card.value.content != null)) readCard(app)
         val ssdThere = memory.ssd?.let { SsdStore(app, it).isReachable() } == true
-        if (ssdThere != (ssd.value.content != null)) readSsd(app)
+        if (!ssd.value.loading && ssdThere != (ssd.value.content != null)) readSsd(app)
     }
 
     /** Dans l'ordre des [Place]. */
@@ -157,7 +186,13 @@ internal object FilesModel {
         val tree = BackupModel.presentCard(app, CopyMemory(app))
             ?: throw NotReady("Carte non branchée, ou pas encore choisie dans l'onglet Carte.")
         // La carte branchée peut être une autre, déjà autorisée.
-        readFrom = choices(app)
+        readFrom?.let { before ->
+            if (before[Place.CARD.ordinal] != tree) {
+                forget(Place.CARD)
+                position.update { it.copy(paths = it.paths - Place.CARD) }
+            }
+            readFrom = listOf(tree) + before.drop(1)
+        }
         CopyModel.refresh(app)
         CardView(app, tree)
     }
@@ -179,21 +214,24 @@ internal object FilesModel {
     }
 
     private fun <T> read(side: MutableStateFlow<Side<T>>, storage: StorageSide, action: () -> T) {
-        val before = side.value
-        if (before.loading || !side.compareAndSet(before, before.copy(loading = true))) return
+        val before = side.getAndUpdate { if (it.loading) it.copy(again = true) else it.copy(loading = true, again = false) }
+        if (before.loading) return
         scope.launch {
-            side.value = try {
-                Side(action())
-            } catch (e: NotReady) {
-                Side(problem = e.message)
-            } catch (e: StorageException) {
-                Side(problem = CopyMessages.problem(storage, e.problem))
-            } catch (e: DriveException) {
-                Side(problem = e.userMessage)
-            } catch (_: IOException) {
-                Side(problem = "Pas de réponse de Drive. Vérifiez la connexion Internet, puis appuyez sur « Actualiser ».")
-            } catch (e: RuntimeException) {
-                Side(problem = "Lecture impossible (${e.javaClass.simpleName}). Appuyez sur « Actualiser ».")
+            while (true) {
+                val result = try {
+                    Side(action())
+                } catch (e: NotReady) {
+                    Side(problem = e.message)
+                } catch (e: StorageException) {
+                    Side(problem = CopyMessages.problem(storage, e.problem))
+                } catch (e: DriveException) {
+                    Side(problem = e.userMessage)
+                } catch (_: IOException) {
+                    Side(problem = "Pas de réponse de Drive. Vérifiez la connexion Internet, puis appuyez sur « Actualiser ».")
+                } catch (e: RuntimeException) {
+                    Side(problem = "Lecture impossible (${e.javaClass.simpleName}). Appuyez sur « Actualiser ».")
+                }
+                if (!side.getAndUpdate { if (it.again) it.copy(again = false) else result }.again) return@launch
             }
         }
     }

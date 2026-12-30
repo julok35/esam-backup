@@ -46,7 +46,7 @@ class PresenceBook(private val inventory: Inventory, private val activity: Activ
     private fun trace(file: SeenFile): Trace {
         val index = inventory.ssd?.index
         val hashes = when (file.place) {
-            Place.CARD -> file.mtime?.takeIf { it > 0 }
+            Place.CARD -> file.mtime?.takeIf { it > 0 && (index == null || inventory.card?.isAmbiguous(file, index) != true) }
                 ?.let { index?.quickMatches(file.name, file.size, it) }.orEmpty().map { it.sha256 }
             Place.SSD -> listOfNotNull(
                 indexed(file)?.sha256

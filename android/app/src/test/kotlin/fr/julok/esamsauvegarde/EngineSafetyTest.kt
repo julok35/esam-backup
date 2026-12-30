@@ -3,6 +3,8 @@ package fr.julok.esamsauvegarde
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Looper
 import android.os.Environment
 import android.os.Process
 import android.os.storage.StorageManager
@@ -52,6 +54,7 @@ import fr.julok.esamsauvegarde.run.RunSession
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -259,14 +262,15 @@ class EngineSafetyTest {
         override fun log(event: String, data: Map<String, Any?>) = Unit
     }
 
-    private fun startJob(session: Session, send: Boolean = false) {
+    /** [readNow] : lit la carte pour noter son empreinte. Faux quand la carte ne se laisse pas lire. */
+    private fun startJob(session: Session, send: Boolean = false, readNow: Boolean = true) {
         val (card, ssd) = FakeDocuments.tree(CARD) to FakeDocuments.tree(SSD)
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         context.contentResolver.takePersistableUriPermission(card, read)
         context.contentResolver.takePersistableUriPermission(ssd, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         CopyMemory(context).card = card
         CopyMemory(context).ssd = ssd
-        val fingerprint = PreparedBackup.prepare(SdCard(context, card), SsdStore(context, ssd), 0).fingerprint.id
+        val fingerprint = if (readNow) PreparedBackup.prepare(SdCard(context, card), SsdStore(context, ssd), 0).fingerprint.id else "carte"
         BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), fingerprint, send)
         BackupJob(context, session, CancelSignal()) { false }.run()
     }
@@ -288,6 +292,20 @@ class EngineSafetyTest {
         assertForeignIntact("fin")
         assertNothingTruncated("fin")
         assertEquals(0, BackupMemory(context).operation?.safety?.copies)
+    }
+
+    @Test
+    fun `carte qui decroche a chaque lecture de ses dossiers, la sauvegarde finit par s'arreter`() {
+        FakeDocuments.before = { action, id -> if (action == "consulter" && id == "$CARD:DCIM/101MEDIA") FakeDocuments.unplugged += CARD }
+        val losses = AtomicInteger()
+        val session = Session {
+            check(losses.incrementAndGet() < 8) { "la sauvegarde tourne sans fin" }
+            FakeDocuments.unplugged.clear()
+        }
+        startJob(session, readNow = false)
+        assertEquals(session.text, RunOutcome.INTERRUPTED, session.outcome)
+        assertTrue(session.text, "Reprendre" in session.text && "Gardez la carte" in session.text)
+        assertEquals(null, BackupMemory(context).operation?.safety)
     }
 
     @Test
@@ -397,6 +415,78 @@ class EngineSafetyTest {
         FakeDocuments.before = { _, id -> if (id.startsWith("$CARD:")) memory.card = FakeDocuments.tree(OTHER) }
         BackupModel.presentCard(context, memory)
         assertEquals(FakeDocuments.tree(OTHER), memory.card)
+    }
+
+    /** Retire la carte et en remet une autre de même numéro de volume, entre deux contrôles : Android prévient, l'adresse ne change pas. */
+    private fun swapCard() {
+        sd.deleteRecursively()
+        File(sd, "DCIM").mkdirs()
+        File(sd, "DCIM/GOPR0001.MP4").writeBytes(bytes(700, 8))
+        val volume = Uri.fromFile(sd)
+        for (action in listOf(Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_MOUNTED)) context.sendBroadcast(Intent(action, volume))
+        if (Looper.myLooper() == Looper.getMainLooper()) ShadowLooper.idleMainLooper()
+    }
+
+    @Test
+    fun `carte remplacee entre deux controles par une autre de meme numero, le feu vert disparait`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        assertTrue(CardBook(SsdStore(context, FakeDocuments.tree(SSD))).confirmOnDrive(cardId, hashesOf(cardId).toSet(), isoInstant(2)))
+        assertTrue((replug() as PluggedCard.Known).balance.canFormat)
+        swapCard()
+        // Avant même le contrôle suivant, l'ancien bilan n'est plus affiché.
+        assertEquals(PluggedCard.Unchecked, BackupModel.state.value.plugged)
+        val other = watch() as PluggedCard.Known
+        assertFalse("$other", other.balance.canFormat)
+        assertEquals(CardState.NEVER_SAVED, other.balance.state)
+    }
+
+    @Test
+    fun `carte remplacee pendant sa lecture, ce bilan n'est pas affiche`() {
+        chooseSupports()
+        val cardId = recordAsSaved(sd)
+        assertTrue(CardBook(SsdStore(context, FakeDocuments.tree(SSD))).confirmOnDrive(cardId, hashesOf(cardId).toSet(), isoInstant(2)))
+        FakeDocuments.unplugged += CARD
+        watch()
+        FakeDocuments.unplugged.clear()
+        // Le contrôle lit le SSD après la carte : c'est là que la carte est remplacée.
+        var swapped = false
+        FakeDocuments.before = { action, id ->
+            if (!swapped && action == "ouvrir:r" && id.startsWith("$SSD:")) {
+                swapped = true
+                swapCard()
+                // Le fil principal, resté libre comme sur le téléphone, reçoit la nouvelle avant la fin de la lecture.
+                Thread.sleep(500)
+            }
+        }
+        val reading = thread { runBlocking { BackupModel.watchCard(context) } }
+        while (reading.isAlive) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+        assertTrue(swapped)
+        val seen = BackupModel.state.value.plugged
+        assertFalse("$seen", seen is PluggedCard.Known && seen.balance.canFormat)
+    }
+
+    @Test
+    fun `carte remplacee apres l'analyse par une autre de meme numero, la sauvegarde relit la carte`() {
+        fun settle() {
+            val end = System.currentTimeMillis() + 20_000
+            while (BackupModel.state.value.busy != null && System.currentTimeMillis() < end) {
+                ShadowLooper.idleMainLooper()
+                Thread.sleep(20)
+            }
+        }
+        chooseSupports()
+        watch()
+        BackupModel.analyse(context)
+        settle()
+        assertTrue(BackupModel.state.value.prepared != null)
+        swapCard()
+        BackupModel.start(context, null, "Dolly", "Mont Granier", "Drone", send = false, allowMobileData = false)
+        settle()
+        assertEquals("l'analyse de l'autre carte ne sert pas", null, BackupModel.takePrepared())
     }
 
     @Test
@@ -569,6 +659,25 @@ class EngineSafetyTest {
         File(disk, "ESAM/${bad.path.replace("carte/", "carte 2/")}").apply { parentFile?.mkdirs() }.writeBytes(contents.getValue("DCIM/101MEDIA/DJI_0002.SRT"))
         BackupMemory(context).settle(context, failed(DriveUpload.NOT_THE_CARD_COPY_TEXT))
         assertEquals(1, (replug() as PluggedCard.Known).balance.copies)
+    }
+
+    @Test
+    fun `copie abimee datee du futur par une horloge fausse, elle ne compte plus non plus`() {
+        chooseSupports()
+        recordAsSaved(sd)
+        val index = IndexStore(SsdStore(context, FakeDocuments.tree(SSD)))
+        val tomorrow = isoInstant(System.currentTimeMillis() + 86_400_000)
+        index.save(MediaIndex(index.peek().entries.map { it.copy(importedAt = tomorrow) }))
+        val bad = index.peek().entries.single { it.name == "DJI_0002.SRT" }
+        val failed = item(1, bad.sha256, ItemStatus.FAILED).let {
+            it.copy(
+                name = bad.name, problem = DriveUpload.NOT_THE_CARD_COPY_TEXT,
+                upload = it.upload.copy(startedAtMs = System.currentTimeMillis(), sha256 = null, expectedSha256 = bad.sha256),
+            )
+        }
+        BackupMemory(context).settle(context, QueueSnapshot(listOf(QueueBatch(1, "x", 7)), items = listOf(failed)))
+        val balance = (replug() as PluggedCard.Known).balance
+        assertEquals("$balance", CardState.INCOMPLETE to 1, balance.state to balance.missing)
     }
 
     @Test

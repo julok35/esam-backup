@@ -29,6 +29,8 @@ import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
+import fr.julok.esamsauvegarde.drive.DriveEssay
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
@@ -271,17 +273,65 @@ class SendScreensTest : PluggedScreens() {
         screen.onNodeWithText("Utiliser aussi les données mobiles").assertIsDisplayed()
         shot("envoi-pause-3-wifi")
         network(NetworkCapabilities.TRANSPORT_WIFI)
-        waitFor("Android relancera l'envoi dans un moment")
+        waitFor("Android reprendra l'envoi dans un moment")
         shot("envoi-pause-4-android")
 
         queue { it.updateSettings { s -> s.copy(blockedBy = "Google demande votre accord. Ouvrez l'appli, puis reconnectez-vous dans l'onglet Envoi.") } }
         waitFor("Google demande de nouveau votre accord")
-        screen.onNodeWithText("Se reconnecter au Drive").assertIsEnabled()
+        screen.onNodeWithText("Se reconnecter à Drive").assertIsEnabled()
+        screen.onAllNodesWithText("Reprendre l'envoi").assertCountEquals(0)
         shot("envoi-pause-5-accord")
-        queue { it.updateSettings { s -> s.copy(blockedBy = "Drive plein. Libérez de la place dans le Drive, puis reprenez l'envoi.") } }
+        queue { it.updateSettings { s -> s.copy(blockedBy = "Drive plein. Libérez de la place dans Drive, puis reprenez l'envoi.") } }
         waitFor("Drive plein")
         screen.onNodeWithText("Reprendre l'envoi").assertIsEnabled()
         shot("envoi-pause-6-plein")
+    }
+
+    private val login = QueueSettings(blockedBy = "Google demande votre accord. Ouvrez l'appli, puis reconnectez-vous dans l'onglet Envoi.")
+
+    @Test
+    fun `Drive reconnecte, l'envoi repart sans autre appui`() {
+        fill("DJI_20261018143205_0001_W.MP4" to null, settings = login)
+        openSend()
+        waitFor("l'envoi reprendra ensuite tout seul")
+        // Rien ne repart tant que rien n'a été demandé, même si l'accord change ailleurs.
+        val settings = DriveSettingsStore.get(context)
+        settings.update { it.copy(consentAtMs = 1) }
+        screen.waitForIdle()
+        assertNull(scheduler.getPendingJob(SendJobService.JOB_ID))
+        // Le simulateur n'a pas les écrans de Google : la demande échoue, puis l'accord est posé à la main.
+        screen.onNodeWithText("Se reconnecter à Drive").performClick()
+        screen.waitUntil(20_000) { settings.settings.value.consentAtMs == null && DriveEssay.busy.value == null }
+        screen.waitForIdle()
+        assertNull(scheduler.getPendingJob(SendJobService.JOB_ID))
+        settings.update { it.copy(consentAtMs = 2) }
+        screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
+        gone("Google demande de nouveau votre accord")
+        queue { assertNull(it.state.value.settings.blockedBy) }
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun `accord a redonner, police doublee, l'action reste visible`() {
+        fill("DJI_20261018143205_0001_W.MP4" to null, settings = login)
+        openSend()
+        waitFor("Google demande de nouveau votre accord")
+        screen.onNodeWithText("Se reconnecter à Drive").assertIsDisplayed()
+        assertSeen("Google demande de nouveau votre accord", above = "Se reconnecter à Drive")
+        shot("envoi-accord-police-2")
+    }
+
+    @Test
+    fun `copie refaite et arrivee, rien a refaire`() {
+        fill("DJI_20261018151210_0002_T.MP4" to RECOPY, "DJI_20261018151210_0002_T_2.MP4" to null)
+        change("DJI_20261018151210_0002_T.MP4") { it.copy(upload = it.upload.copy(expectedSha256 = "bon", startedAtMs = 1)) }
+        change("DJI_20261018151210_0002_T_2.MP4") { it.copy(status = ItemStatus.SENT, upload = it.upload.copy(sha256 = "bon", startedAtMs = 2)) }
+        openSend()
+        waitFor("Rien à refaire")
+        waitFor("Choisir quoi envoyer")
+        // Déjà réparé : ni alerte, ni relance, ni « Tout est arrivé ».
+        for (text in listOf("incomplet", "en échec", "Relancer", "Tout est arrivé")) screen.onAllNodes(contains(text)).assertCountEquals(0)
+        shot("envoi-rien-a-refaire")
     }
 
     @Test

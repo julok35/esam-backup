@@ -61,7 +61,7 @@ private val RunState.percent: Int?
 @Composable
 internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val percent = state.percent
-    if (state.needsAction) Notice(state.message, Tone.WARNING)
+    if (state.needsAction) ToDo(state.message)
     // Police agrandie : le temps restant passe à la ligne au lieu d'être coupé.
     FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
         Percent(percent)
@@ -78,15 +78,24 @@ internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrange
         ?: if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else null
     if (detail != null) Text(readable(detail), style = MaterialTheme.typography.titleMedium.tabular())
     if (!state.needsAction) {
-        val step = if (state.phase == Phase.WAITING) state.message.ifBlank { "En attente" }
+        // Entre deux étapes, sans rien de précis à dire : rien, plutôt qu'un « En attente » qui inquiète.
+        val step = if (state.phase == Phase.WAITING) state.message.ifBlank { null }
         else "${phaseLabel(state.phase)}, ${formatRate(state.currentSpeed)}"
-        Detail(step)
+        if (step != null) Detail(step)
     }
     val device = state.samples.lastOrNull()?.device
     val battery = device?.battery
     if (battery != null && isBatteryLow(battery, device.charging)) Notice(batteryWarning(battery), Tone.WARNING)
     val heat = device?.thermalStatus
     if (heat != null && heat >= HOT) Notice("Le téléphone chauffe (${thermalLabel(heat).lowercase()}) : mettez-le à l'ombre, sans coque.", Tone.WARNING)
+}
+
+/** « La carte n'est plus branchée. Rebranchez-la... » : ce qui se passe en grand, puis le geste. */
+@Composable
+private fun ToDo(message: String) {
+    val what = message.substringBefore(". ")
+    if (what == message || what.length > LONGEST_TITLE) Notice(message, Tone.WARNING)
+    else Answer(what, Tone.WARNING, message.substringAfter(". "))
 }
 
 /** Lu à bout de bras. Le signe, qui n'apprend rien, est réduit pour laisser la place au nombre. */
@@ -217,4 +226,6 @@ private fun Figures(vararg figures: Pair<String, String>) {
 
 /** À partir de « chauffe modérée », Android ralentit le téléphone. */
 private const val HOT = 2
+/** Deux lignes de grand titre au plus. */
+private const val LONGEST_TITLE = 45
 private const val LARGEST_PERCENT_FONT = 1.3f

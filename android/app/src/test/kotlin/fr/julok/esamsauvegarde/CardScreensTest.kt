@@ -4,6 +4,9 @@ package fr.julok.esamsauvegarde
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -12,6 +15,8 @@ import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.Departure
 import fr.julok.esamsauvegarde.backup.PluggedCard
 import fr.julok.esamsauvegarde.backup.Watched
+import fr.julok.esamsauvegarde.backup.answerOf
+import fr.julok.esamsauvegarde.backup.departureFix
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardSafety
@@ -24,9 +29,12 @@ import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
+import fr.julok.esamsauvegarde.run.RunSession
 import fr.julok.esamsauvegarde.send.QueueStore
+import fr.julok.esamsauvegarde.ui.Tone
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,7 +69,7 @@ class CardScreensTest : PluggedScreens() {
     private fun otherCardAfterTwoCopies() {
         connectDrive()
         showBackup(target, twoCopies, RunOutcome.VERIFIED, "$finished\n${twoCopies.advice}")
-        waitFor("La carte peut être formatée dans l'appareil.")
+        waitFor("La carte peut être formatée dans l'appareil")
         plugOther()
         waitFor("Carte jamais sauvegardée.")
         // Le bilan de la première carte reste, sans rien autoriser.
@@ -97,15 +105,15 @@ class CardScreensTest : PluggedScreens() {
     @Test
     fun `carte ou SSD retire, le feu vert disparait`() {
         showBackup(target, twoCopies)
-        waitFor("La carte peut être formatée dans l'appareil.")
+        waitFor("La carte peut être formatée dans l'appareil")
         FakeDocuments.unplugged += "SSD1-0001"
         waitFor("Branchez le SSD pour contrôler cette carte.")
         assertNever("peut être formatée")
         shot("raccord-3-sans-ssd")
         FakeDocuments.unplugged.clear()
-        waitFor("La carte peut être formatée dans l'appareil.")
+        waitFor("La carte peut être formatée dans l'appareil")
         FakeDocuments.unplugged += "1234-ABCD"
-        waitFor("Aucune carte branchée.")
+        waitFor("Aucune carte branchée")
         assertNever("peut être formatée")
         shot("raccord-4-sans-carte")
     }
@@ -113,7 +121,7 @@ class CardScreensTest : PluggedScreens() {
     @Test
     fun `fichier ajoute sur la carte, relue au retour dans l'appli`() {
         showBackup(target, twoCopies)
-        waitFor("La carte peut être formatée dans l'appareil.")
+        waitFor("La carte peut être formatée dans l'appareil")
         screen.onNodeWithText("Historique").performClick()
         // Retiré de l'écran, le bilan est oublié : la carte peut resservir.
         waitFor("Rien pour l'instant")
@@ -255,7 +263,7 @@ class CardScreensTest : PluggedScreens() {
         refresh()
         analyse()
         waitFor("Rien de nouveau")
-        waitFor("La carte peut être formatée dans l'appareil.")
+        waitFor("La carte peut être formatée dans l'appareil")
         assertNever("Envoyer")
         shot("raccord-9-rien-deux-copies")
         plugOther()
@@ -263,12 +271,14 @@ class CardScreensTest : PluggedScreens() {
         assertNever("peut être formatée")
     }
 
-    private fun depart(readiness: SendReadiness, check: () -> Unit) {
+    /** [readiness] nul : Drive n'a pas encore répondu. */
+    private fun depart(readiness: SendReadiness?, check: (RunSession) -> Unit) {
         connectDrive()
         val asked = mutableListOf<Int>()
+        val pending = CompletableDeferred<SendReadiness>()
         BackupModel.askDrive = { _, _, year ->
             asked += year
-            readiness
+            readiness ?: pending.await()
         }
         refresh()
         analyse()
@@ -285,8 +295,9 @@ class CardScreensTest : PluggedScreens() {
         try {
             run.overall(Overall(3_000_000_000, 78_000_000_000, "3 %", "4 fichiers sur 84 - 1,5 Go sur 39 Go"))
             waitFor("3 %")
-            check()
+            check(run)
         } finally {
+            pending.complete(SendReadiness(Level.READY, "Prêt : l'envoi ira dans « 2026 »."))
             run.finish(RunOutcome.CANCELLED, "Essai")
         }
     }
@@ -295,8 +306,10 @@ class CardScreensTest : PluggedScreens() {
     fun `depart possible, avec un avertissement`() = depart(
         SendReadiness(Level.WARNING, "Pas de Wi-Fi pour le moment : l'envoi l'attendra. Pour envoyer maintenant, autorisez les données mobiles."),
     ) {
-        waitFor("Vous pouvez partir. Pas de Wi-Fi")
-        assertNever("Se connecter au Drive")
+        waitFor("Vous pouvez partir")
+        waitFor("Pas de Wi-Fi pour le moment")
+        waitFor("Laissez la carte et le SSD branchés.")
+        assertNever("connecter à Drive")
         // Sans réseau du tout, autoriser les données mobiles ne changerait rien.
         assertNever("Autoriser les données mobiles")
     }
@@ -313,7 +326,7 @@ class CardScreensTest : PluggedScreens() {
             shot("raccord-10-depart-avertissement")
             BackupModel.askDrive = { _, allowed, _ -> SendReadiness(if (allowed) Level.READY else Level.ACTION, "Prêt : l'envoi ira dans « 2026 ».") }
             screen.onNodeWithText("Autoriser les données mobiles").performClick()
-            waitFor("Prêt : l'envoi ira dans")
+            waitFor("L'envoi ira dans « 2026 »")
             assertTrue(runBlocking(Dispatchers.IO) { QueueStore.get(context) }.state.value.settings.allowMobileData)
         }
     }
@@ -322,14 +335,20 @@ class CardScreensTest : PluggedScreens() {
 
     @Test
     fun `depart avec un envoi bloque, puis Drive reconnecte`() = depart(refused) {
+        waitFor("À faire avant de partir")
         waitFor("L'envoi vers Drive ne suivra pas.")
-        waitFor("La copie vers le SSD n'est pas touchée.")
+        waitFor("La copie vers le SSD continue.")
+        assertNever("Vous pouvez partir")
         assertNever("L'envoi suivra tout seul")
-        screen.onNodeWithText("Se connecter au Drive").assertExists()
+        // Le texte et le bouton annoncent le même geste.
+        waitFor("Choisissez-le de nouveau.")
+        screen.onNodeWithText("Choisir le dossier de l'année").assertIsEnabled()
+        assertNever("connecter à Drive")
         shot("raccord-11-depart-bloque")
         BackupModel.askDrive = { _, _, _ -> SendReadiness(Level.READY, "Prêt : l'envoi ira dans « 2026 ».") }
         BackupModel.reconnected(context)
-        waitFor("Prêt : l'envoi ira dans")
+        waitFor("L'envoi ira dans « 2026 »")
+        waitFor("Vous pouvez partir")
         assertNever("ne suivra pas")
         shot("raccord-12-depart-pret")
     }
@@ -339,6 +358,84 @@ class CardScreensTest : PluggedScreens() {
     fun `depart bloque, theme clair et grands caracteres`() = depart(refused) {
         waitFor("L'envoi vers Drive ne suivra pas.")
         shot("raccord-11-clair-grand")
+    }
+
+    private val expired = SendReadiness(Level.ACTION, "L'autorisation Google n'est plus acceptée. Reconnectez-vous.")
+
+    @Test
+    fun `depart, reponse de Drive attendue`() = depart(null) {
+        waitFor("Attendez avant de partir")
+        assertNever("suivra tout seul")
+        assertNever("Vous pouvez")
+        shot("raccord-15-depart-controle")
+    }
+
+    @Test
+    fun `depart bloque par la connexion, puis SSD debranche`() = depart(expired) { run ->
+        waitFor("Reconnectez-vous.")
+        screen.onNodeWithText("Se reconnecter à Drive").assertIsEnabled()
+        assertNever("Choisir le dossier")
+        shot("raccord-16-depart-connexion")
+        BackupModel.askDrive = { _, _, _ -> SendReadiness(Level.READY, "Prêt : l'envoi ira dans « 2026 ».") }
+        BackupModel.reconnected(context)
+        waitFor("Vous pouvez partir")
+        // Plus rien n'avance : l'autorisation de partir disparaît.
+        run.message("Le SSD n'est plus branché. Rebranchez-le : la copie reprendra toute seule.", needsAction = true)
+        waitGone("Vous pouvez partir")
+        shot("raccord-17-depart-debranche")
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun `depart bloque, police doublee`() = depart(expired) {
+        waitFor("À faire avant de partir")
+        screen.onNode(contains("Reconnectez-vous.")).assertIsDisplayed()
+        // Fixe en bas : la réparation ne demande pas de défiler.
+        screen.onNodeWithText("Se reconnecter à Drive").assertIsDisplayed()
+        shot("raccord-16-police-2")
+    }
+
+    @Test
+    fun `plusieurs cartes connues, celles a ne pas formater comptees`() {
+        recordCard(onDrive = true)
+        plugOther()
+        recordCard(volume = "5678-EF00", label = "GoPro", target = BackupTarget("2026", "2026-10-18 Dolly et Max - Mont Granier", "GoPro"))
+        plugOther("9ABC-0001", size = 8_000)
+        recordCard(volume = "9ABC-0001", label = "Téléphone de Kévin", target = BackupTarget("2026", "2026-08-02 Rex - Chamrousse", "Kévin"))
+        // Sa copie a disparu du SSD depuis.
+        assertTrue(File(FakeDocuments.volumes.getValue("SSD1-0001"), "ESAM/01 - Secours/2026/2026-08-02 Rex - Chamrousse/Kévin").deleteRecursively())
+        refresh()
+        waitForSsd()
+        waitFor("Cartes connues : 3, dont 2 à ne pas formater")
+        shot("raccord-18-cartes-repliees")
+        screen.onNode(contains("Cartes connues : 3")).performScrollTo().performClick()
+        waitFor("Téléphone de Kévin")
+        assertNever("peut être formatée")
+        screen.onAllNodes(contains("Ne pas formater")).onLast().performScrollTo()
+        shot("raccord-19-cartes-ouvertes")
+    }
+
+    @Test
+    fun `texte et bouton du depart, pour chaque refus du controle`() {
+        val folder = listOf(
+            "Le dossier « 2026 » est dans la corbeille de Drive. Choisissez-en un autre.", "« 2026 » n'est pas un dossier. Choisissez le dossier de l'année.",
+            "Votre compte n'a pas le droit d'ajouter des fichiers dans « 2026 ».", refused.text, "L'appli n'a pas accès à ce dossier. Choisissez-le à nouveau.",
+        )
+        for (reason in folder) assertEquals(reason, "Choisir le dossier de l'année", departureFix(reason).button)
+        assertEquals("Se reconnecter à Drive", departureFix(expired.text).button)
+        assertEquals("Se connecter à Drive", departureFix("Connectez-vous à Drive et choisissez le dossier de l'année.").button)
+        // Rien à faire dans l'appli tant que l'administrateur n'a pas agi : le bouton vient ensuite, et le texte le dit.
+        val blocked = departureFix("Votre organisation bloque cette appli. Demandez à l'administrateur Google de l'ESAM de l'autoriser.")
+        assertTrue(blocked.text, blocked.text.endsWith("Ensuite, appuyez sur « ${blocked.button} »."))
+    }
+
+    @Test
+    fun `feu vert, la reponse avant la preuve, sans changer un mot`() {
+        val advice = CardSafety(complete = true, saved = 3, toSend = 3, sent = 3).advice
+        assertEquals("La carte peut être formatée dans l'appareil" to "Deux copies vérifiées, SSD et Drive.", answerOf(advice, Tone.SUCCESS))
+        // Sans bilan qui l'autorise, jamais en titre.
+        assertEquals("Deux copies vérifiées, SSD et Drive", answerOf(advice, Tone.WARNING).first)
+        assertEquals("Ne pas formater" to "Carte jamais sauvegardée.", answerOf("Ne pas formater : carte jamais sauvegardée.", Tone.WARNING))
     }
 
     @Test

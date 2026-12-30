@@ -6,6 +6,7 @@ import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyService
+import fr.julok.esamsauvegarde.copy.UnplugWatcher
 import fr.julok.esamsauvegarde.copy.requireUsableVolumes
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBalance
@@ -88,7 +89,7 @@ internal data class BackupUi(
 }
 
 internal const val EMPTY_CARD = "Rien à sauvegarder : cette carte est vide. " +
-    "Si l'appareil y montre des fichiers, rebranchez-la et analysez de nouveau. Ne la formatez pas."
+    "Si l'appareil y montre des fichiers, ne la formatez pas : rebranchez-la et analysez de nouveau."
 internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
 internal const val DRIVE_CHANGED = "Des fichiers viennent de partir à la corbeille de Drive. Analysez de nouveau la carte."
@@ -123,8 +124,12 @@ internal sealed interface PluggedCard {
 }
 
 /** Ce qui était branché, et où en étaient sauvegarde et envoi, à la dernière lecture de la carte. */
-internal data class Watched(val card: Any?, val ssd: Any?, val operation: Any?, val arrived: Int, val atMs: Long) {
-    fun sameSupports(now: Watched) = card == now.card && ssd == now.ssd
+internal data class Watched(
+    val card: Any?, val ssd: Any?, val operation: Any?, val arrived: Int, val atMs: Long,
+    /** [UnplugWatcher.changes] à cet instant : une autre carte peut avoir la même adresse. */
+    val changes: Int = 0,
+) {
+    fun sameSupports(now: Watched) = card == now.card && ssd == now.ssd && changes == now.changes
 
     /** Rien à relire. Un envoi confirme parfois plusieurs fichiers par seconde : il ne fait pas relire la carte à chaque fois. */
     fun covers(now: Watched): Boolean =
@@ -159,6 +164,9 @@ internal object BackupModel {
     /** L'écran a été caché depuis l'analyse : la carte a pu resservir sans que personne ne la voie partir. */
     @Volatile private var hiddenSinceAnalysis = false
 
+    /** [UnplugWatcher.changes] au début de l'analyse affichée. */
+    @Volatile private var changesAtAnalysis = 0
+
     /** Ce que [watchCard] a lu la dernière fois. */
     private var watched: Watched? = null
 
@@ -170,6 +178,7 @@ internal object BackupModel {
     suspend fun watchCard(context: Context, fresh: Boolean = false) = withContext(Dispatchers.IO) {
         if (!watching.tryLock()) return@withContext
         try {
+            UnplugWatcher.start(context)
             if (fresh) notWatched()
             // Pendant une copie, toute la vitesse du lecteur est pour elle.
             if (hasPriorityWork()) notWatched() else look(context.applicationContext)
@@ -189,6 +198,9 @@ internal object BackupModel {
         mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
     }
 
+    /** Une carte ou un SSD vient d'être branché ou retiré : le bilan affiché ne vaut plus rien, sans attendre le prochain contrôle. */
+    fun supportsChanged() = mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
+
     private fun hasPriorityWork() = CopyService.isBusy || mutable.value.busy != null
 
     private fun notWatched() {
@@ -198,6 +210,7 @@ internal object BackupModel {
 
     private fun look(context: Context) {
         val memory = CopyMemory(context)
+        val changes = UnplugWatcher.changes
         val card = presentCard(context, memory)
         val ssd = memory.ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() }
         val queue = QueueStore.get(context).state.value
@@ -210,8 +223,8 @@ internal object BackupModel {
         val seen = Watched(
             card, memory.ssd.takeIf { ssd != null },
             // Le nombre de copies : le passage à deux se voit aussitôt, chaque fichier envoyé non.
-            listOf(era, mine.operation?.startedAt, mine.operation?.safety?.copies),
-            queue.items.count { it.status.isArrived }, now,
+            listOf(era) + mine.operation?.let { listOf(it.startedAt, it.safety?.copies) }.orEmpty(),
+            queue.items.count { it.status.isArrived }, now, changes,
         )
         if (watched?.covers(seen) == true) return
         if (watched?.sameSupports(seen) != true) mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
@@ -237,8 +250,10 @@ internal object BackupModel {
             emptyList()
         }
         watched = seen.takeIf { plugged !is PluggedCard.Unreadable }
+        // Un support a bougé pendant la lecture : ce bilan est peut-être celui de la carte d'avant.
+        val sure = if (UnplugWatcher.changes == changes) plugged else PluggedCard.Unchecked
         // Une copie a quitté Drive pendant cette lecture : elle a pu être comptée.
-        mutable.update { if (it.era == era) it.copy(plugged = plugged, cards = cards, operation = mine.operation) else it }
+        mutable.update { if (it.era == era) it.copy(plugged = sure, cards = cards, operation = mine.operation) else it }
     }
 
     /** Sauf si un appui l'utilise déjà : la sauvegarde relira la carte elle-même. */
@@ -293,6 +308,7 @@ internal object BackupModel {
         // D'abord ce que Drive a confirmé : rien de déjà arrivé ne doit être proposé à l'envoi.
         BackupMemory(context).settle(context, queue)
         hiddenSinceAnalysis = false
+        changesAtAnalysis = UnplugWatcher.changes
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
         if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act EMPTY_CARD
         analysed = cardTree to ssdTree
@@ -380,7 +396,7 @@ internal object BackupModel {
             sendWhileCopying = send && ui.sendWhileCopying,
         )
         if (source != null) BackupMemory(context).rememberSource(source)
-        ready.set(prepared.takeUnless { hiddenSinceAnalysis })
+        ready.set(prepared.takeUnless { hiddenSinceAnalysis || changesAtAnalysis != UnplugWatcher.changes })
         launch(context, prepared, allowMobileData)
     }
 

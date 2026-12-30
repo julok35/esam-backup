@@ -102,6 +102,19 @@ class PresenceBookTest {
     }
 
     @Test
+    fun `deux fichiers de la carte pour une seule copie, aucun des deux n'est dit sauvegarde`() {
+        val twinPath = "DCIM/DJI_002/DJI_1_W.MP4"
+        val twin = fromCard.copy(key = twinPath, path = twinPath)
+        val twins = CardFiles(listOf(ImportCandidate("DJI_1_W.MP4", 10, date, cardPath), ImportCandidate("DJI_1_W.MP4", 10, date, twinPath)))
+        for (file in listOf(fromCard, twin)) {
+            assertEquals(listOf(Signal.CONFORM, Signal.UNPROVEN, Signal.UNPROVEN), signals(file, Inventory(twins, ssd, drive)))
+        }
+        // Leurs deux contenus sont là : chacun a sa copie.
+        val both = ssd(entry, entry.copy(sha256 = "b".repeat(64), path = ssdPath.replace("_W", "_W_2")))
+        for (file in listOf(fromCard, twin)) assertEquals(Signal.CONFORM, signals(file, Inventory(twins, both, drive))[1])
+    }
+
+    @Test
     fun `copie vers le SSD, puis relecture, puis terminee`() {
         val start = Inventory(card, emptySsd, emptyDrive)
         fun ssdSignal(file: SeenFile, stage: CopyStage) = signals(file, start, Activity(CopyInProgress(cardPath, stage)))[1]

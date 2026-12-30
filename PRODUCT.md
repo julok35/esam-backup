@@ -49,7 +49,7 @@ D'après le cahier des charges : l'appli dit combien de copies vérifiées exist
 ## Brand Commitments
 
 - Nom : ESAM Sauvegarde. ESAM veut dire Équipe de Secours Animalier en Montagne.
-- Même charte que esam-gps, esam-flights-debrief, esam-rush et esam-picture : logo rond, bandeau bleu glacier, Anton et Montserrat, noir, blanc, glacier, jaune et rouge.
+- Même charte que esam-gps, esam-flights-debrief, esam-rush et esam-picture : logo rond, bandeau bleu glacier (bleu nuit en thème sombre), Anton et Montserrat, noir, blanc, glacier, jaune et rouge.
 - Tiret simple uniquement, dans l'interface comme dans les textes.
 
 ## Evidence on Hand
