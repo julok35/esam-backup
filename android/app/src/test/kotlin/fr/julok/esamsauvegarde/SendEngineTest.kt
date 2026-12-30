@@ -197,8 +197,10 @@ class SendEngineTest {
     fun `file impossible a ouvrir, l'appli reste ouverte et le dit`() {
         File(context.noBackupFilesDir, "envoi.db").mkdirs()
         SendModel.open(context)
-        waitUntil { SendModel.state.value.error != null }
-        val shown = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.single()
+        val notifications = shadowOf(context.getSystemService(NotificationManager::class.java))
+        // Affichée juste après le message de l'écran, depuis un autre fil.
+        waitUntil { SendModel.state.value.error != null && notifications.allNotifications.isNotEmpty() }
+        val shown = notifications.allNotifications.single()
         assertTrue("${shown.extras.getCharSequence(Notification.EXTRA_TEXT)}".contains("file d'envoi"))
     }
 
