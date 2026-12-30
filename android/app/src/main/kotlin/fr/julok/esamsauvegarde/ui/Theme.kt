@@ -74,7 +74,7 @@ data class EsamPalette(
     val warningContainer: Color,
     val failure: Color,
     val failureContainer: Color,
-    /** Voyant « pas présent » : plus franc que [failure], réservé aux textes. */
+    /** Voyant « absent » : plus franc que [failure], réservé aux textes. */
     val absent: Color,
     /** Signe dessiné dans un voyant plein. */
     val onLamp: Color,

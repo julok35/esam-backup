@@ -283,7 +283,7 @@ class FilesTest {
         waitFor("DJI_001")
         screen.onNodeWithText("DJI_001").performScrollTo().performClick()
         waitFor("a.MP4")
-        screen.onNodeWithContentDescription("Disque dur : pas présent", substring = true, useUnmergedTree = true).assertExists()
+        screen.onNodeWithContentDescription("Disque dur : absent alors qu'il devrait y être", substring = true, useUnmergedTree = true).assertExists()
         shot("$prefix-2-voyants")
         screen.onNodeWithText("a.MP4", substring = true).performClick()
         waitFor("SSD Julien : Copie présente et vérifiée.")
