@@ -30,10 +30,13 @@ import fr.julok.esamsauvegarde.files.FilesModel
 import fr.julok.esamsauvegarde.files.FilesUi
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -157,15 +160,6 @@ class FilesTest {
     }
 
     @Test
-    fun `double appui sur un dossier, ouvert une seule fois`() {
-        FilesModel.show(Place.SSD)
-        FilesModel.refresh(context)
-        val esam = ui { it.place == Place.SSD && it.folders.isNotEmpty() }.folders.single()
-        repeat(2) { FilesModel.open(esam) }
-        assertEquals(listOf("ESAM"), ui { it.path.isNotEmpty() }.path.map { it.name })
-    }
-
-    @Test
     fun `carte remplacee par une autre de meme numero, ses fichiers remplacent ceux de la premiere`() {
         FilesModel.show(Place.CARD)
         runBlocking { FilesModel.watch(context) }
@@ -180,6 +174,78 @@ class FilesTest {
         shadowOf(Looper.getMainLooper()).idle()
         runBlocking { FilesModel.watch(context) }
         assertEquals(listOf("z.MP4"), ui { it.rows.size == 1 }.rows.map { it.file.name })
+    }
+
+    @Test
+    fun `double appui sur un dossier, ouvert une seule fois`() {
+        FilesModel.show(Place.SSD)
+        FilesModel.refresh(context)
+        val esam = ui { it.place == Place.SSD && it.folders.isNotEmpty() }.folders.single()
+        repeat(2) { FilesModel.open(esam) }
+        assertEquals(listOf("ESAM"), ui { it.path.isNotEmpty() }.path.map { it.name })
+    }
+
+    /** Lance [change] pendant que l'appli lit [slow], qui reste bloqué tant que [change] n'est pas fini. */
+    private fun whileReading(slow: String, change: () -> Unit) {
+        val reading = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        FakeDocuments.before = { _, id ->
+            if (id.startsWith("$slow:") && Thread.currentThread() != Looper.getMainLooper().thread) {
+                reading.countDown()
+                go.await(20, TimeUnit.SECONDS)
+            }
+        }
+        try {
+            FilesModel.refresh(context)
+            assertTrue("la lecture n'a pas commencé", reading.await(20, TimeUnit.SECONDS))
+            change()
+        } finally {
+            FakeDocuments.before = { _, _ -> }
+            go.countDown()
+        }
+    }
+
+    @Test
+    fun `autre carte choisie pendant la lecture de la premiere, seuls ses fichiers sont montres`() {
+        val other = FakeDocuments.tree("AAAA-0001")
+        File(volume("AAAA-0001", "Autre carte"), "z.MP4").writeText("autre carte")
+        context.contentResolver.takePersistableUriPermission(other, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        FilesModel.show(Place.CARD)
+        whileReading("1234-ABCD") {
+            CopyMemory(context).card = other
+            FilesModel.refresh(context, ifOld = true)
+        }
+        assertEquals(listOf("z.MP4"), ui().rows.map { it.file.name })
+    }
+
+    @Test
+    fun `autre SSD choisi pendant la lecture du premier, les voyants sont les siens`() {
+        val other = FakeDocuments.tree("AAAA-0002")
+        volume("AAAA-0002", "SSD vide")
+        context.contentResolver.takePersistableUriPermission(other, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        FilesModel.show(Place.CARD)
+        whileReading("5678-EF01") {
+            CopyMemory(context).ssd = other
+            FilesModel.refresh(context, ifOld = true)
+        }
+        open("DCIM", "DJI_001")
+        assertEquals(Signal.ABSENT, ui { it.rows.size == 2 }.signals("a.MP4")[Place.SSD.ordinal])
+    }
+
+    @Test
+    fun `autre carte en cours de lecture, les fichiers de la premiere ne restent pas affiches`() {
+        FilesModel.show(Place.CARD)
+        FilesModel.refresh(context)
+        assertEquals(listOf("DCIM"), ui().folders.map { it.name })
+        val other = FakeDocuments.tree("AAAA-0001")
+        File(volume("AAAA-0001", "Autre carte"), "z.MP4").writeText("autre carte")
+        context.contentResolver.takePersistableUriPermission(other, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        CopyMemory(context).card = other
+        whileReading("AAAA-0001") {
+            val during = runBlocking { withTimeoutOrNull(5_000) { FilesModel.state.first { Place.CARD in it.loading && it.isEmpty } } }
+            assertTrue("l'ancienne carte reste affichée", during != null)
+        }
+        assertEquals(listOf("z.MP4"), ui { it.rows.isNotEmpty() }.rows.map { it.file.name })
     }
 
     /** L'écran met des espaces insécables : le test écrit des espaces simples. */
