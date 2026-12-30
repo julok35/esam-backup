@@ -168,7 +168,7 @@ private fun DrawScope.drawBand(
         val width = x(end) - x(start)
         drawRect(fill, Offset(x(start), top), Size(width, height))
         val onLight = fill.red > 0.85f
-        val text = measurer.measure(name, look.label.copy(color = if (onLight) Color.Black else Color.White))
+        val text = measurer.measure(name, look.label.copy(color = if (onLight) EsamBrand.black else Color.White))
         if (text.size.width + 8.dp.toPx() <= width) {
             drawText(text, topLeft = Offset(x(start) + 4.dp.toPx(), top + (height - text.size.height) / 2))
         }

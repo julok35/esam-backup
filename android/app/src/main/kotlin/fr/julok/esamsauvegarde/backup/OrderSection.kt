@@ -23,6 +23,7 @@ import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.ChoiceChip
 import fr.julok.esamsauvegarde.ui.FoldLine
 import fr.julok.esamsauvegarde.ui.Folded
+import fr.julok.esamsauvegarde.ui.Group
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.files
@@ -55,9 +56,11 @@ internal fun OrderSection(order: CopyOrder, toCopy: List<ImportCandidate>, onCha
         if (shown.hasPriority) toCopy.filter { shown.isFirst(it.name) } else null
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        RadioLine("Les plus anciens d'abord", !order.newestFirst) { onChange(order.copy(newestFirst = false)) }
-        RadioLine("Les plus récents d'abord", order.newestFirst) { onChange(order.copy(newestFirst = true)) }
-        if (types.isNotEmpty() || sensors.isNotEmpty()) Body("À faire passer en premier, si vous le voulez :")
+        Group(gap = 4.dp) {
+            RadioLine("Les plus anciens d'abord", !order.newestFirst) { onChange(order.copy(newestFirst = false)) }
+            RadioLine("Les plus récents d'abord", order.newestFirst) { onChange(order.copy(newestFirst = true)) }
+        }
+        if (types.isNotEmpty() || sensors.isNotEmpty()) Body("À copier en premier (facultatif) :")
         Chips(MediaType.entries.filter { it in types }, { it.label }, { it in order.types }) { onChange(order.toggle(it)) }
         Chips(Sensor.entries.filter { it in sensors }, { it.label }, { it in order.sensors }) { onChange(order.toggle(it)) }
         if (first != null) {

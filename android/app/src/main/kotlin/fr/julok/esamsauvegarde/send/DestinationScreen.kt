@@ -180,7 +180,7 @@ private fun NewIntervention(ui: SendUi, onDone: () -> Unit) {
 @Composable
 internal fun InterventionForm(
     date: LocalDate, onMoveDate: (Long) -> Unit, knownAnimals: String, knownPlace: String, enabled: Boolean, busy: String?,
-    onDone: () -> Unit, onCreate: (animals: String, place: String) -> Unit,
+    onDone: () -> Unit, level: Int = 1, onCreate: (animals: String, place: String) -> Unit,
 ) {
     var animals by rememberSaveable { mutableStateOf(knownAnimals) }
     var place by rememberSaveable { mutableStateOf(knownPlace) }
@@ -189,6 +189,7 @@ internal fun InterventionForm(
     ScreenFrame(
         "Nouvelle intervention",
         onBack = onDone,
+        level = level,
         action = {
             Detail(name?.let { "Dossier : $it" } ?: "Indiquez l'animal ou le lieu.", EsamColors.text)
             MainAction("Créer ce dossier", enabled && free && name != null, busy) {

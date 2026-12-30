@@ -21,16 +21,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.Group
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.Tone
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.Date
 
 private const val ONE_GB = 1_000_000_000L
 private const val VIDEOS_PER_PAGE = 10
@@ -146,8 +147,10 @@ private fun Videos(state: CopyUiState, enabled: Boolean) {
             SecondaryAction("Chercher de nouveau", enabled) { CopyModel.rescan(context) }
         }
         else -> {
-            videos.take(shown).forEach { video ->
-                RadioLine(video.name, video == state.selected, formatBytes(video.size)) { if (enabled) CopyModel.select(video) }
+            Group(gap = 4.dp) {
+                videos.take(shown).forEach { video ->
+                    RadioLine(video.name, video == state.selected, formatBytes(video.size)) { if (enabled) CopyModel.select(video) }
+                }
             }
             if (videos.size > shown) {
                 SecondaryAction("Afficher plus de vidéos (${videos.size - shown})", true) { shown += VIDEOS_PER_PAGE }

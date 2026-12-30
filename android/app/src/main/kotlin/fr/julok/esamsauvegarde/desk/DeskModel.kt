@@ -54,6 +54,8 @@ internal data class DeskUi(
 ) {
     val here: DriveFolder? get() = path.lastOrNull()
     val atHome: Boolean get() = path.isEmpty() && search == null
+    /** Profondeur dans l'appli : cet écran s'ouvre depuis un onglet, un dossier ou une recherche un cran plus loin. */
+    val level: Int get() = 1 + path.size + if (search != null) 1 else 0
     val chosenEntries: List<DriveEntry> get() = entries.filter { it.id in chosen }
 }
 

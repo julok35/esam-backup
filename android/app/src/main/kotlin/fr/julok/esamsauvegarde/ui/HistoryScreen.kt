@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,7 +90,7 @@ internal fun HistoryScreen(runs: Runs) {
         return
     }
     ScreenFrame("Historique") {
-        ListBody(gap = 8.dp) {
+        ListBody(gap = 0.dp) {
             error?.let { item { Notice(it) } }
             val list = entries
             when {
@@ -100,9 +100,10 @@ internal fun HistoryScreen(runs: Runs) {
                     item(key = "comparer") { SecondaryAction("Comparer les vitesses") { comparing = true } }
                     for ((day, ofDay) in list.groupBy { dayOf(it.summary.startedAt) }) {
                         item(key = "jour-$day") {
-                            Text(dayName(day, LocalDate.now()), Modifier.padding(top = 8.dp).semantics { heading() }, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+                            Text(dayName(day, LocalDate.now()), Modifier.padding(top = 24.dp, bottom = 4.dp).semantics { heading() }, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
                         }
-                        items(ofDay, key = { it.runId }) { entry ->
+                        itemsIndexed(ofDay, key = { _, entry -> entry.runId }) { i, entry ->
+                            if (i > 0) Rule()
                             HistoryLine(
                                 entry, running = entry.runId in active, open = entry.runId == opened,
                                 onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
@@ -127,17 +128,17 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
     // Intervention et appareil, absents des sauvegardes faites par une version plus ancienne.
     val subject = summary.title.takeIf { kind == RunKind.BACKUP && " / " in it }
     Column(
-        Modifier.rowPanel()
-            .clickable(role = Role.Button, onClickLabel = if (open) "Cacher le détail" else "Voir le détail", onClick = onToggle).padding(16.dp),
+        Modifier.line()
+            .clickable(role = Role.Button, onClickLabel = if (open) "Cacher le détail" else "Voir le détail", onClick = onToggle).padding(horizontal = LINE_INSET, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
             LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.titleMedium)
             Column(Modifier.weight(1f)) {
                 Text(subject?.substringBefore(" / ") ?: kind?.label ?: "Travail", style = MaterialTheme.typography.titleMedium)
-                if (subject != null) Detail("${kind?.label}, ${subject.substringAfter(" / ")}")
+                if (subject != null) Detail(meta(kind?.label, subject.substringAfter(" / ")))
                 Text(if (running) "En cours" else outcomeLabel(outcome, kind), color = EsamColors.of(tone), style = MaterialTheme.typography.bodyLarge)
-                Detail(listOfNotNull(timeOf(summary.startedAt), stats?.let { formatBytes(it.bytes) }).joinToString(", "))
+                Detail(meta(timeOf(summary.startedAt), stats?.let { formatBytes(it.bytes) }))
             }
             FoldSign(open)
         }
@@ -150,7 +151,9 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
             if (stats != null) Detail("Vitesse moyenne : ${formatRate(stats.averageSpeed)}, maximum : ${formatRate(stats.maxSpeed)}")
             Detail(
                 listOfNotNull(
-                    "Durée : ${formatDuration(summary.lastElapsedMs)}", summary.source?.let { "Appareil : $it" },
+                    "Durée : ${formatDuration(summary.lastElapsedMs)}",
+                    // Déjà sous le nom de l'intervention.
+                    summary.source.takeIf { subject == null }?.let { "Appareil : $it" },
                     summary.networks.takeIf { it.isNotEmpty() }?.let { "Réseau : ${it.joinToString(" et ")}" }, summary.hardware?.let { "Matériel : $it" },
                 ).joinToString("\n"),
             )

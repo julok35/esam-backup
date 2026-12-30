@@ -1,6 +1,8 @@
 /* Cadre de chaque écran : bandeau ESAM en haut, contenu qui défile, action principale fixe en bas, sous le pouce. */
 package fr.julok.esamsauvegarde.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,10 +41,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -91,6 +96,41 @@ internal fun LimitedFont(largest: Float, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(largest)), content = content)
 }
 
+/** Dernier écran montré, pour savoir dans quel sens arrive le suivant. */
+internal class Trail {
+    var key: String? = null
+    var level = 0
+}
+
+/** Null hors de la navigation : rien ne bouge. */
+internal val LocalTrail = staticCompositionLocalOf<Trail?> { null }
+
+/**
+ * L'arrivée d'un écran. Même niveau (un autre onglet) : fondu. Plus loin ou retour : il glisse du côté où il se trouve.
+ * Le bandeau et les onglets ne bougent pas, et l'écran quitté disparaît d'un coup : jamais deux verdicts superposés.
+ * Android coupe ce mouvement si les animations sont supprimées.
+ */
+@Composable
+private fun Modifier.arrival(key: String, level: Int): Modifier {
+    val trail = LocalTrail.current ?: return this
+    val from = remember(key, level) {
+        val side = if (trail.key == null || trail.key == key) null else level.compareTo(trail.level)
+        trail.key = key
+        trail.level = level
+        side
+    }
+    val shown = remember(key, level) { Animatable(if (from == null) 1f else 0f) }
+    LaunchedEffect(shown) { shown.animateTo(1f, tween(ARRIVAL_MS)) }
+    return graphicsLayer {
+        alpha = HALF_SHOWN + (1f - HALF_SHOWN) * shown.value
+        translationX = (from ?: 0) * (1f - shown.value) * SLIDE.toPx()
+    }
+}
+
+private const val ARRIVAL_MS = 200
+private const val HALF_SHOWN = 0.4f
+private val SLIDE = 48.dp
+
 /** [name] : le titre est un nom choisi par l'utilisateur, à montrer tel quel et non en capitales. */
 @Composable
 internal fun ScreenFrame(
@@ -99,9 +139,12 @@ internal fun ScreenFrame(
     name: Boolean = false,
     /** Reste en haut quand le contenu défile, à la place du titre. */
     pinned: (@Composable () -> Unit)? = null,
+    /** Profondeur dans l'appli : un onglet, ce qu'il ouvre, et ainsi de suite. */
+    level: Int = if (onBack == null) 0 else 1,
     action: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val arrival = Modifier.arrival(title, level)
     val side = maxHeight < LOW_HEIGHT && maxWidth > SIDE_WIDTH * 2
     Column {
         Band(title, onBack, name, low = side)
@@ -111,13 +154,13 @@ internal fun ScreenFrame(
                 Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         pinned?.invoke()
-                        Page(Modifier.weight(1f), content)
+                        Page(Modifier.weight(1f).then(arrival), content)
                     }
                     if (action != null) SideActions(action)
                 }
             } else {
                 pinned?.invoke()
-                Page(Modifier.weight(1f), content)
+                Page(Modifier.weight(1f).then(arrival), content)
                 if (action != null) BottomActions(action)
             }
         }
@@ -183,8 +226,9 @@ private fun BandTitle(title: String, name: Boolean) =
     )
     else Title(title, MaterialTheme.typography.headlineSmall, color = EsamColors.onBand)
 
+/** Séparée du contenu par un seul trait : le même fond que la page. */
 @Composable
-private fun BottomActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.surface) {
+private fun BottomActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.background) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         HorizontalDivider(color = EsamColors.grid)
         Column(
@@ -196,7 +240,7 @@ private fun BottomActions(action: @Composable ColumnScope.() -> Unit) = Surface(
 }
 
 @Composable
-private fun SideActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.surface) {
+private fun SideActions(action: @Composable ColumnScope.() -> Unit) = Surface(color = EsamColors.background) {
     Row {
         VerticalDivider(color = EsamColors.grid)
         Column(
@@ -236,7 +280,7 @@ internal fun ListBody(state: LazyListState = rememberLazyListState(), gap: Dp = 
         contentPadding = BODY_PADDING,
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        if (titled) item(key = "titre") { PageTitle() }
+        if (titled) item(key = "titre") { Box(Modifier.padding(bottom = 12.dp - gap)) { PageTitle() } }
         content()
     }
 }

@@ -2,11 +2,11 @@
 package fr.julok.esamsauvegarde.backup
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,11 +34,11 @@ import fr.julok.esamsauvegarde.ui.ChoiceChip
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.Field
+import fr.julok.esamsauvegarde.ui.Group
 import fr.julok.esamsauvegarde.ui.InterventionFields
 import fr.julok.esamsauvegarde.ui.KEEP_ALL_CARDS
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
-import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
@@ -106,8 +106,10 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
             SectionTitle("Intervention")
             if (ui.nearby.isNotEmpty()) {
                 if (existing == null) Body("Même intervention ? Choisissez son dossier.")
-                ui.nearby.forEach { nearby -> RadioLine(nearby.name, nearby == existing) { chosen = nearby.name } }
-                RadioLine("Nouvelle intervention", existing == null) { chosen = null }
+                Group(gap = 4.dp) {
+                    ui.nearby.forEach { nearby -> RadioLine(nearby.name, nearby == existing) { chosen = nearby.name } }
+                    RadioLine("Nouvelle intervention", existing == null) { chosen = null }
+                }
             }
             if (existing == null) {
                 InterventionFields(
@@ -123,7 +125,7 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
             if (toCopy.size > 1) OrderFold(ui.order, toCopy) { BackupModel.setOrder(context, it) }
 
             SectionTitle("Envoi")
-            Panel {
+            Group {
                 val interventionYear = existing?.year?.toIntOrNull() ?: ui.date.year
                 val year = drive.folderFor(interventionYear)
                 if (year == null) {
@@ -148,7 +150,7 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
 
 /** Ce qu'il y a à copier, puis tout ce que contient la carte. */
 @Composable
-private fun Summary(prepared: PreparedBackup) = Panel {
+private fun Summary(prepared: PreparedBackup) = Group {
     val summary = prepared.plan.summary
     val toCopy = summary.copy + summary.hashThenDecide
     Text("${files(toCopy.count)} ${if (summary.hashThenDecide.count > 0) "à copier ou à contrôler" else "à copier"}, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)

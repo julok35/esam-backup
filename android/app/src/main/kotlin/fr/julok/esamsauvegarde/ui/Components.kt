@@ -35,6 +35,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -79,7 +81,13 @@ internal fun LeadIcon(@DrawableRes icon: Int, tint: Color, style: TextStyle = Ma
     Modifier.heightIn(min = with(LocalDensity.current) { style.lineHeight.toDp() }), contentAlignment = Alignment.Center,
 ) { Ico(icon, tint = tint, size = size) }
 
-private const val LARGEST_ICON = 1.6f
+internal const val LARGEST_ICON = 1.6f
+
+/** Entre une icône et son texte, partout. */
+internal val ICON_GAP = 8.dp
+
+/** Tous les boutons d'un groupe ont la même hauteur : le fond et le contour disent lequel compte le plus. */
+internal val BUTTON_HEIGHT = 60.dp
 
 @Composable
 internal fun SectionTitle(text: String) =
@@ -119,11 +127,38 @@ internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(
     content = content,
 )
 
+/** Retrait du texte dans le fond d'une ligne choisie ou touchée. La ligne déborde d'autant : son texte reste sur la verticale de l'écran. */
+internal val LINE_INSET = 12.dp
+
+/** Déborde de [LINE_INSET] de chaque côté, dans la marge de l'écran. */
+private fun Modifier.bleed(): Modifier = layout { measurable, constraints ->
+    val inset = LINE_INSET.roundToPx()
+    val width = constraints.maxWidth + 2 * inset
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-inset, 0) }
+}
+
+/** Une ligne qui se touche ou se choisit. Sans boîte au repos : l'espace ou un [Rule] la sépare des autres. */
+@Composable
+internal fun Modifier.line(selected: Boolean = false): Modifier = this.bleed().clip(PanelShape)
+    .then(if (selected) Modifier.background(EsamColors.selected) else Modifier)
+
+/** Filet entre deux lignes d'une même liste. */
+@Composable
+internal fun Rule() = HorizontalDivider(color = EsamColors.grid)
+
+/** Ce qui va ensemble dans une page : l'espace suffit, sans cadre. */
+@Composable
+internal fun Group(gap: Dp = 12.dp, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(gap), content = content)
+
+/** Précisions courtes, sur une ligne : « 08:12 · 270 Mo ». */
+internal fun meta(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" · ")
+
 /** Consigne ou information. Seul un problème est lu dès son apparition par TalkBack, comme [Answer] : plusieurs blocs ne parlent pas à la suite. */
 @Composable
 internal fun Notice(text: String, tone: Tone = Tone.FAILURE) = Row(
     Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { if (tone == Tone.FAILURE) liveRegion = LiveRegionMode.Polite },
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
     LeadIcon(tone.icon, EsamColors.of(tone))
     Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.text, style = MaterialTheme.typography.bodyLarge)
@@ -133,13 +168,13 @@ internal fun Notice(text: String, tone: Tone = Tone.FAILURE) = Row(
 @Composable
 internal fun Answer(title: String, tone: Tone, reason: String? = null, note: String? = null, reading: Boolean = false) = Row(
     Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
     LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.headlineMedium, size = 36.dp)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Title(title, MaterialTheme.typography.headlineMedium)
         if (!reason.isNullOrEmpty()) {
-            if (reading) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (reading) Row(horizontalArrangement = Arrangement.spacedBy(ICON_GAP), verticalAlignment = Alignment.CenterVertically) {
                 Spinner()
                 Body(reason)
             } else Body(reason)
@@ -151,12 +186,13 @@ internal fun Answer(title: String, tone: Tone, reason: String? = null, note: Str
 @Composable
 internal fun Modifier.notice(tone: Tone): Modifier = this
     .background(EsamColors.containerOf(tone), PanelShape)
-    .border(if (tone == Tone.INFO) 1.dp else 2.dp, if (tone == Tone.INFO) EsamColors.grid else EsamColors.of(tone), PanelShape)
+    // Le trait est gardé pour ce qui engage les données : en plein soleil, le fond teinté seul s'efface.
+    .then(if (tone == Tone.INFO) Modifier else Modifier.border(2.dp, EsamColors.of(tone), PanelShape))
 
 /** Une ligne d'état : le signe et le mot vont toujours avec la couleur. */
 @Composable
 internal fun StatusLine(text: String, tone: Tone, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyLarge) =
-    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
         LeadIcon(tone.icon, EsamColors.of(tone), style)
         Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.of(tone), style = style)
     }
@@ -184,15 +220,15 @@ internal val Tone.icon: Int
 @Composable
 internal fun MainAction(text: String, enabled: Boolean = true, busy: String? = null, onClick: () -> Unit) =
     Button(
-        onClick, Modifier.fillMaxWidth().heightIn(min = 64.dp), enabled = enabled && busy == null, shape = ButtonShape,
+        onClick, Modifier.fillMaxWidth().heightIn(min = BUTTON_HEIGHT), enabled = enabled && busy == null, shape = ButtonShape,
         // Inactif, il dit souvent quoi faire (« Branchez la carte ») : il doit rester lisible.
-        colors = ButtonDefaults.buttonColors(EsamBrand.glacier, EsamBrand.black, EsamColors.surfaceHigh, EsamColors.text),
-        border = BorderStroke(2.dp, if (enabled && busy == null) EsamBrand.black else EsamColors.grid),
+        colors = ButtonDefaults.buttonColors(EsamColors.primary, EsamColors.onPrimary, EsamColors.surfaceHigh, EsamColors.text),
+        border = BorderStroke(2.dp, if (enabled && busy == null) EsamColors.onPrimary else EsamColors.grid),
         contentPadding = BUTTON_PADDING,
     ) {
         if (busy != null) {
             Spinner()
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(ICON_GAP))
         }
         Text(busy ?: text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     }
@@ -200,7 +236,7 @@ internal fun MainAction(text: String, enabled: Boolean = true, busy: String? = n
 @Composable
 internal fun SecondaryAction(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) =
     OutlinedButton(
-        onClick, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled, shape = ButtonShape, contentPadding = BUTTON_PADDING,
+        onClick, modifier.fillMaxWidth().heightIn(min = BUTTON_HEIGHT), enabled, shape = ButtonShape, contentPadding = BUTTON_PADDING,
         // Le gris par défaut de Material ressemble à un bouton désactivé.
         colors = ButtonDefaults.outlinedButtonColors(contentColor = EsamColors.text, disabledContentColor = EsamColors.textSecondary), border = outline(enabled),
     ) {
@@ -215,7 +251,7 @@ private val BUTTON_PADDING = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
 /** Action rare ou de repli. */
 @Composable
 internal fun QuietAction(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    TextButton(onClick, modifier.heightIn(min = 56.dp), enabled = enabled, shape = ButtonShape, contentPadding = PaddingValues(horizontal = QUIET_PADDING)) {
+    TextButton(onClick, modifier.heightIn(min = BUTTON_HEIGHT), enabled = enabled, shape = ButtonShape, contentPadding = PaddingValues(horizontal = QUIET_PADDING)) {
         // Calé à gauche, il le reste sur deux lignes, en police agrandie.
         Text(text, style = MaterialTheme.typography.titleMedium, textAlign = if (modifier == FlushStart) TextAlign.Start else TextAlign.Center)
     }
@@ -225,6 +261,9 @@ private val QUIET_PADDING = 12.dp
 /** Pour une [QuietAction] seule sur sa ligne : son texte, et non son fond invisible, s'aligne sur le reste de l'écran. */
 internal val FlushStart = Modifier.offset(x = -QUIET_PADDING)
 
+/** Même chose au bout d'une ligne : le texte finit au bord droit, sous les autres. */
+internal val FlushEnd = Modifier.offset(x = QUIET_PADDING)
+
 /** Attente dont la durée est inconnue. Le texte à côté dit toujours ce qui se passe. */
 @Composable
 internal fun Spinner() = CircularProgressIndicator(Modifier.size(22.dp), color = EsamColors.text, strokeWidth = 3.dp)
@@ -233,7 +272,7 @@ internal fun Spinner() = CircularProgressIndicator(Modifier.size(22.dp), color =
 @Composable
 internal fun Loading(text: String) = Row(
     Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
     Spinner()
     Body(text)
@@ -256,10 +295,10 @@ internal fun Modifier.rowPanel(selected: Boolean = false): Modifier = this.fillM
 /** Dossier à ouvrir, ou à créer. */
 @Composable
 internal fun FolderRow(name: String, @DrawableRes icon: Int = R.drawable.ic_folder, enabled: Boolean = true, onOpen: () -> Unit) = Row(
-    Modifier.rowPanel().clickable(enabled, onClickLabel = "Ouvrir", role = Role.Button, onClick = onOpen).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 14.dp),
-    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    Modifier.line().clickable(enabled, onClickLabel = "Ouvrir", role = Role.Button, onClick = onOpen).heightIn(min = 60.dp).padding(horizontal = LINE_INSET, vertical = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
-    Ico(icon, tint = EsamColors.accent)
+    LeadIcon(icon, EsamColors.accent, MaterialTheme.typography.titleMedium)
     Text(name, Modifier.weight(1f), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
     Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
 }
@@ -273,15 +312,22 @@ internal fun InterventionName(intervention: String, source: String) = Column(Mod
 
 @Composable
 internal fun RadioLine(label: String, selected: Boolean, detail: String? = null, onSelect: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(PanelShape).panel(selected).selectable(selected, role = Role.RadioButton, onClick = onSelect).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+    Modifier.line(selected).selectable(selected, role = Role.RadioButton, onClick = onSelect).heightIn(min = 56.dp).padding(horizontal = LINE_INSET, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    RadioButton(selected, onClick = null)
-    Column(Modifier.weight(1f)) {
+    RadioText(selected) {
         Body(label)
         if (detail != null) Detail(detail)
     }
+}
+
+/** Le rond au milieu de la première ligne, même quand le texte en prend trois. */
+@Composable
+internal fun RadioText(selected: Boolean, text: @Composable ColumnScope.() -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
+    Box(Modifier.heightIn(min = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }), contentAlignment = Alignment.Center) {
+        RadioButton(selected, onClick = null)
+    }
+    Column(Modifier.weight(1f), content = text)
 }
 
 /** Choix court. Choisi, il porte une coche en plus de la couleur. */
@@ -314,7 +360,7 @@ internal fun SwitchLine(label: String, detail: String?, checked: Boolean, enable
 internal fun CheckLine(label: String, detail: String?, checked: Boolean, onChange: () -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = { onChange() }).heightIn(min = 56.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
     Checkbox(checked, onCheckedChange = null)
     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -324,7 +370,7 @@ internal fun CheckLine(label: String, detail: String?, checked: Boolean, onChang
 /** Titre à toucher pour montrer ou cacher la suite. */
 @Composable
 internal fun FoldLine(label: String, open: Boolean, onToggle: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).heightIn(min = 56.dp)
+    Modifier.line().clickable(role = Role.Button, onClick = onToggle).heightIn(min = 56.dp).padding(horizontal = LINE_INSET, vertical = 12.dp)
         .semantics { stateDescription = if (open) "Ouvert" else "Fermé" },
     verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -353,17 +399,22 @@ internal fun ConfirmDialog(title: String, text: String, confirm: String, onConfi
     onDismissRequest = onDismiss,
     title = { Title(title, MaterialTheme.typography.headlineSmall) },
     text = { Body(text) },
+    // Même largeur et même hauteur : côte à côte, ou l'un sur l'autre quand la police agrandie couperait les mots.
     confirmButton = {
-        Button(
-            onDismiss, Modifier.heightIn(min = 56.dp), shape = ButtonShape,
-            colors = ButtonDefaults.buttonColors(EsamBrand.glacier, EsamBrand.black), border = BorderStroke(2.dp, EsamBrand.black),
-        ) { Text(dismiss, style = MaterialTheme.typography.titleMedium) }
-    },
-    dismissButton = {
-        OutlinedButton(
-            { onDismiss(); onConfirm() }, Modifier.heightIn(min = 56.dp), shape = ButtonShape,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = EsamColors.text), border = outline(true),
-        ) { Text(confirm, style = MaterialTheme.typography.titleMedium) }
+        val keep: @Composable (Modifier) -> Unit = {
+            Button(
+                onDismiss, it.heightIn(min = BUTTON_HEIGHT), shape = ButtonShape, contentPadding = BUTTON_PADDING,
+                colors = ButtonDefaults.buttonColors(EsamColors.primary, EsamColors.onPrimary), border = BorderStroke(2.dp, EsamColors.onPrimary),
+            ) { Text(dismiss, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) }
+        }
+        val go: @Composable (Modifier) -> Unit = { SecondaryAction(confirm, modifier = it) { onDismiss(); onConfirm() } }
+        if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            keep(Modifier.fillMaxWidth())
+            go(Modifier)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            go(Modifier.weight(1f))
+            keep(Modifier.weight(1f))
+        }
     },
 )
 

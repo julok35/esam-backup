@@ -19,17 +19,18 @@ import fr.julok.esamsauvegarde.drive.DriveFeedback
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.rememberDriveConnect
 import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.Group
 import fr.julok.esamsauvegarde.ui.InterventionName
 import fr.julok.esamsauvegarde.ui.LocalOpenSend
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
-import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.files
+import fr.julok.esamsauvegarde.ui.meta
 
 @Composable
 internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
@@ -70,7 +71,7 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
             CardVerdict(verdictFor(ui.plugged, prepared), supports.cardName ?: prepared.fingerprint.volumeName.ifBlank { null })
             CardChanged(ui.plugged, prepared)
             SsdWarning(prepared)
-            Panel {
+            Group {
                 if (!unreadable) Body("Rien de nouveau : tout ce qui a été lu sur la carte est déjà sur le SSD.")
                 CardContent(prepared)
             }
@@ -91,12 +92,10 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
                     // Une seule intervention : rien à choisir, mais il faut voir ce qui partira.
                     if (unsent.size > 1) Body("Ces fichiers viennent de plusieurs interventions. Laquelle envoyer d'abord ?")
                     for ((target, count) in unsent) {
-                        if (unsent.size > 1) RadioLine(target.intervention, target == chosen.key, "${target.source}, ${files(count)}") { picked = target.shortName }
-                        else Panel {
-                            InterventionName(target.intervention, "${target.source}, ${files(count)} à envoyer dans « ${folder.name} »")
-                        }
+                        if (unsent.size > 1) RadioLine(target.intervention, target == chosen.key, meta(target.source, files(count))) { picked = target.shortName }
+                        else InterventionName(target.intervention, meta(target.source, "${files(count)} à envoyer dans « ${folder.name} »"))
                     }
-                    Panel { MobileSwitch(prepared, mobile) { mobile = it } }
+                    MobileSwitch(prepared, mobile) { mobile = it }
                     YearMismatch(folder.name, chosen.key.yearNumber)
                 }
             }

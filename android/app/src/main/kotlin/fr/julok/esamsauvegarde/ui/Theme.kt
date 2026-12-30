@@ -58,6 +58,9 @@ data class EsamPalette(
     val grid: Color,
     val text: Color,
     val textSecondary: Color,
+    /** Fond du bouton principal et de l'onglet ouvert, et ce qui s'écrit dessus. */
+    val primary: Color,
+    val onPrimary: Color,
     /** Ce qui se touche ou avance, posé sur un fond du thème. */
     val accent: Color,
     val onAccent: Color,
@@ -71,7 +74,7 @@ data class EsamPalette(
     val warningContainer: Color,
     val failure: Color,
     val failureContainer: Color,
-    /** Voyant « pas présent » : plus franc que [failure], réservé aux textes. */
+    /** Voyant « absent » : plus franc que [failure], réservé aux textes. */
     val absent: Color,
     /** Signe dessiné dans un voyant plein. */
     val onLamp: Color,
@@ -88,6 +91,7 @@ private val Night = EsamPalette(
     background = Color(0xFF111111), surface = Color(0xFF1B1E23), surfaceHigh = Color(0xFF222831), field = Color(0xFF15181C),
     outline = Color(0xFF8792A1), grid = Color(0xFF3A414B),
     text = Color(0xFFF2F4F7), textSecondary = Color(0xFFB4BDCA),
+    primary = EsamBrand.glacier, onPrimary = EsamBrand.black,
     accent = EsamBrand.glacier, onAccent = EsamBrand.black, selected = Color(0xFF24384F), focus = EsamBrand.yellow,
     success = Color(0xFF6FD08C), successContainer = Color(0xFF12301D),
     warning = Color(0xFFFFB35C), warningContainer = Color(0xFF3A2A10),
@@ -103,7 +107,7 @@ private val Day = EsamPalette(
     outline = Color(0xFF59636F), grid = Color(0xFFC9D1DC),
     text = EsamBrand.black, textSecondary = Color(0xFF444C58),
     // Le bleu glacier ne se lit pas sur du blanc : même teinte, assombrie.
-    accent = Color(0xFF1D4F86), onAccent = Color.White, selected = Color(0xFFDCE8F7), focus = EsamBrand.black,
+    primary = EsamBrand.glacier, onPrimary = EsamBrand.black, accent = Color(0xFF1D4F86), onAccent = Color.White, selected = Color(0xFFDCE8F7), focus = EsamBrand.black,
     success = Color(0xFF1F7A3D), successContainer = Color(0xFFE2F3E7),
     warning = Color(0xFF8A4B00), warningContainer = Color(0xFFFFEFD9),
     failure = Color(0xFFB3261E), failureContainer = Color(0xFFFDE9E7),
@@ -192,12 +196,13 @@ private fun text(size: Int, line: Int, weight: FontWeight) = TextStyle(
 
 /** Un cran au-dessus des tailles de Material : lu à bout de bras, dehors, avec des gants. */
 private val typography = Typography(
+    // Interlignes multiples de 4 : une icône prend la hauteur exacte de sa ligne.
     // Un nombre seul, sans accent ni jambage : la hauteur de ligne peut serrer les chiffres.
     displayLarge = title(84, 76), displayMedium = title(60, 68), displaySmall = title(44, 52),
-    headlineLarge = title(30, 38), headlineMedium = title(26, 34), headlineSmall = title(21, 29),
-    titleLarge = text(20, 27, FontWeight.Bold), titleMedium = text(17, 23, FontWeight.Bold), titleSmall = text(16, 22, FontWeight.Bold),
-    bodyLarge = text(17, 25, FontWeight.Medium), bodyMedium = text(16, 22, FontWeight.Medium), bodySmall = text(14, 19, FontWeight.Medium),
-    labelLarge = text(16, 22, FontWeight.Bold), labelMedium = text(14, 18, FontWeight.SemiBold), labelSmall = text(13, 17, FontWeight.SemiBold),
+    headlineLarge = title(30, 40), headlineMedium = title(26, 36), headlineSmall = title(21, 28),
+    titleLarge = text(20, 28, FontWeight.Bold), titleMedium = text(17, 24, FontWeight.Bold), titleSmall = text(16, 24, FontWeight.Bold),
+    bodyLarge = text(17, 24, FontWeight.Medium), bodyMedium = text(16, 24, FontWeight.Medium), bodySmall = text(14, 20, FontWeight.Medium),
+    labelLarge = text(16, 24, FontWeight.Bold), labelMedium = text(14, 20, FontWeight.SemiBold), labelSmall = text(13, 16, FontWeight.SemiBold),
 )
 
 private val shapes = Shapes(
@@ -207,7 +212,7 @@ private val shapes = Shapes(
 
 /** Les composants de Material (calendrier, menus, cases, fenêtres) prennent d'eux-mêmes les couleurs de la charte. */
 private fun EsamPalette.scheme(): ColorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-    primary = accent, onPrimary = onAccent, primaryContainer = EsamBrand.glacier, onPrimaryContainer = EsamBrand.black,
+    primary = accent, onPrimary = onAccent, primaryContainer = this.primary, onPrimaryContainer = this.onPrimary,
     secondary = accent, onSecondary = onAccent, secondaryContainer = selected, onSecondaryContainer = text,
     tertiary = accent, onTertiary = onAccent, tertiaryContainer = selected, onTertiaryContainer = text,
     background = background, onBackground = text, surface = background, onSurface = text,

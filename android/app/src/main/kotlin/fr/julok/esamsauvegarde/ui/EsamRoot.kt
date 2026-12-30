@@ -7,8 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,7 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -165,11 +162,7 @@ fun EsamRoot(screens: Screens, onCancelEssay: (RunKind) -> Unit) {
 @Composable
 private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: (Place) -> Unit, onCancelEssay: (RunKind) -> Unit) {
     val kept = rememberSaveableStateHolder()
-    // Le nouvel écran apparaît en fondu, sans que l'ancien reste dessous : jamais deux verdicts à la fois.
-    val opened = remember { booleanArrayOf(false) }
-    val shown = remember(place) { Animatable(if (opened[0]) HALF_SHOWN else 1f).also { opened[0] = true } }
-    LaunchedEffect(place) { shown.animateTo(1f, tween(FADE_MS)) }
-    Box(Modifier.graphicsLayer { alpha = shown.value }) {
+    CompositionLocalProvider(LocalTrail provides remember { Trail() }) {
         kept.SaveableStateProvider(place) {
             when (place) {
                 Place.BACKUP -> screens.backup()
@@ -184,9 +177,6 @@ private fun Content(place: Place, tab: Place, screens: Screens, runs: Runs, go: 
     }
 }
 
-private const val FADE_MS = 150
-private const val HALF_SHOWN = 0.4f
-
 /** Agrandi moins que le reste : au-delà, « Historique » se couperait en deux dans un quart d'écran. */
 @Composable
 private fun TabLabel(text: String, largest: Float) = LimitedFont(largest) {
@@ -196,7 +186,7 @@ private fun TabLabel(text: String, largest: Float) = LimitedFont(largest) {
 @Composable
 private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColor = EsamColors.surface) {
     val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = EsamBrand.black, indicatorColor = EsamBrand.glacier, selectedTextColor = EsamColors.text,
+        selectedIconColor = EsamColors.onPrimary, indicatorColor = EsamColors.primary, selectedTextColor = EsamColors.text,
         unselectedIconColor = EsamColors.textSecondary, unselectedTextColor = EsamColors.textSecondary,
     )
     Place.entries.filter { it.isTab }.forEach { item ->
@@ -213,7 +203,7 @@ private fun Bar(place: Place, go: (Place) -> Unit) = NavigationBar(containerColo
 @Composable
 private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerColor = EsamColors.surface, windowInsets = WindowInsets(0)) {
     val colors = NavigationRailItemDefaults.colors(
-        selectedIconColor = EsamBrand.black, indicatorColor = EsamBrand.glacier, selectedTextColor = EsamColors.text,
+        selectedIconColor = EsamColors.onPrimary, indicatorColor = EsamColors.primary, selectedTextColor = EsamColors.text,
         unselectedIconColor = EsamColors.textSecondary, unselectedTextColor = EsamColors.textSecondary,
     )
     Place.entries.filter { it.isTab }.forEach { item ->
@@ -231,12 +221,14 @@ private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerCo
 @Composable
 private fun Essays(screens: Screens, runs: Runs, onBack: () -> Unit, onCancel: (RunKind) -> Unit) {
     var drive by rememberSaveable { mutableStateOf(runs.send?.kind == RunKind.UPLOAD) }
-    ScreenFrame(Place.ESSAYS.label, onBack, action = if (drive) null else { { screens.copyAction() } }) {
+    ScreenFrame(Place.ESSAYS.label, onBack, level = 2, action = if (drive) null else { { screens.copyAction() } }) {
         ScrollBody {
             runs.all.filter { it.kind.place == Place.ESSAYS }.forEach { run -> key(run.runId) { RunPanel(run) { onCancel(run.kind) } } }
             Body("Mesure de vitesse, avec un gros fichier. Pour une intervention : onglet Carte.")
-            RadioLine(RunKind.UPLOAD.label, drive, "Envoie un fichier du SSD vers Drive.") { drive = true }
-            RadioLine(RunKind.COPY.label, !drive, "Copie de la carte vers le SSD.") { drive = false }
+            Group(gap = 4.dp) {
+                RadioLine(RunKind.UPLOAD.label, drive, "Envoie un fichier du SSD vers Drive.") { drive = true }
+                RadioLine(RunKind.COPY.label, !drive, "Copie de la carte vers le SSD.") { drive = false }
+            }
             if (drive) screens.driveEssay() else screens.copyEssay()
         }
     }

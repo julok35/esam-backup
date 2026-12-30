@@ -1,6 +1,8 @@
 /* Comparaison des transferts terminés : quelle carte, quel matériel ou quel réseau va le plus vite. */
 package fr.julok.esamsauvegarde.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,8 +10,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.journal.ComparisonLine
 import fr.julok.esamsauvegarde.core.journal.compareRuns
@@ -33,18 +36,22 @@ internal fun CompareScreen(entries: List<JournalEntry>, onBack: () -> Unit) {
             if (groups.isEmpty()) EmptyState(R.drawable.ic_history, "Pas encore de quoi comparer", "Il faut au moins un transfert de 100 Mo fait avec cette version de l'appli.")
             groups.forEach { (title, lines) ->
                 SectionTitle(title)
-                Panel { lines.forEach { Line(it) } }
+                lines.forEachIndexed { i, line ->
+                    if (i > 0) Rule()
+                    Line(line)
+                }
             }
-            if (groups.isNotEmpty()) Detail("Vitesse moyenne pendant le transfert, pauses comprises. Les transferts de moins de 100 Mo ne comptent pas.")
+            if (groups.isNotEmpty()) Detail("Vitesse moyenne, pauses comprises, sans les transferts de moins de 100 Mo.")
         }
     }
 }
 
+/** Les vitesses au bord droit, l'une sous l'autre. Les précisions prennent toute la largeur, dessous. */
 @Composable
-private fun Line(line: ComparisonLine) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Column(Modifier.weight(1f)) {
-        Body(line.label)
-        Detail("${line.runs} ${if (line.runs > 1) "transferts" else "transfert"}, ${formatBytes(line.bytes)}, maximum ${formatRate(line.maxSpeed)}")
+private fun Line(line: ComparisonLine) = Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1f)) { Body(line.label) }
+        Text(formatRate(line.averageSpeed), style = MaterialTheme.typography.titleMedium.tabular())
     }
-    Text(formatRate(line.averageSpeed), style = MaterialTheme.typography.titleMedium.tabular())
+    Detail(meta("${line.runs} ${if (line.runs > 1) "transferts" else "transfert"}", formatBytes(line.bytes), "maximum ${formatRate(line.maxSpeed)}"))
 }
