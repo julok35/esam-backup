@@ -275,25 +275,49 @@ class DeskScreensTest : PluggedScreens() {
         assertEquals("aucune demande", null, atTrash)
         assertFalse(entries.getValue("b2").trashed)
         FakeDocuments.before = { _, _ -> }
+        // Même avant toute correction, l'appli ne croit plus ce que les fiches en disent.
+        assertEquals(1, CardBalance.all(ssd).single().copies)
         assertFalse(plugged().canFormat)
     }
 
     @Test
-    fun `SSD absent pendant la corbeille, la fiche est corrigee a son retour`() {
+    fun `SSD absent pendant la corbeille, refusee sans rien changer, possible a son retour`() {
         val (_, hashes) = savedTwice()
         FakeDocuments.unplugged += SSD
         selectSecond()
         confirmTrash()
-        waitFor("Le SSD n'est pas branché : gardez la carte.")
+        waitFor("Branchez le SSD pour mettre à la corbeille")
         shot("rangement-10-ssd-absent")
-        assertTrue(entries.getValue("b2").trashed)
-        assertTrue("les fiches du SSD absent disent encore deux copies", rawOnDrive().all { hashes[1] in it })
+        assertNothingAsked()
+        assertTrue(WithdrawnStore(context).hashes.isEmpty())
+        // Le fichier est toujours dans Drive : les deux copies sont vraies.
+        assertEquals(2, BackupMemory(context).operation?.safety?.copies)
         FakeDocuments.unplugged.clear()
-        // Avant même toute correction, l'appli ne croit plus ce que le SSD en dit.
-        assertEquals(1, CardBalance.all(ssd).single().copies)
+        assertTrue(plugged().canFormat)
+        tap("DJI_0002_W.MP4")
+        confirmTrash()
+        waitFor("1 fichier mis à la corbeille de Drive.")
+        assertCorrectedBeforeGoogle(hashes[1])
         assertFalse(plugged().canFormat)
-        assertTrue(rawOnDrive().none { hashes[1] in it })
-        assertEquals(1, BackupModel.state.value.cards.single().copies)
+    }
+
+    /** La fiche est sur un autre SSD : lui seul peut être corrigé. */
+    @Test
+    fun `corbeille avec un autre SSD que celui de la carte, refusee sans rien changer`() {
+        savedTwice()
+        val system = File(FakeDocuments.volumes.getValue(SSD), "ESAM/_systeme")
+        for (name in listOf("cartes.json", "cartes.copie.json")) assertTrue(File(system, name).delete())
+        selectSecond()
+        confirmTrash()
+        waitFor("Branchez le SSD qui a servi pour la carte de ce fichier")
+        assertNothingAsked()
+        assertTrue(WithdrawnStore(context).hashes.isEmpty())
+        assertEquals(2, BackupMemory(context).operation?.safety?.copies)
+    }
+
+    private fun assertNothingAsked() {
+        assertEquals(emptyList<Pair<String, String>>(), writes)
+        assertFalse(entries.getValue("b2").trashed)
     }
 
     @Test
@@ -517,7 +541,7 @@ class DeskScreensTest : PluggedScreens() {
             if (change.has("name")) entry.name = change.getString("name")
             change.optJSONObject("appProperties")?.let { entry.origin += it.getString("esamOrigine") }
             if (change.optBoolean("trashed")) {
-                if (SSD !in FakeDocuments.unplugged) atTrash = Known(
+                atTrash = Known(
                     rawOnDrive(), BackupMemory(context).operation?.safety,
                     PreparedBackup.inspect(SdCard(context, FakeDocuments.tree("1234-ABCD")), ssd, 0).balance, CardBalance.all(ssd),
                 )

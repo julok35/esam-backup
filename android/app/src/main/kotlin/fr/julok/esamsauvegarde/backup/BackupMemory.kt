@@ -234,10 +234,9 @@ internal class BackupMemory(context: Context) {
     /**
      * Oublie partout la copie de [sha256] dans Drive : ce téléphone, le dernier bilan, l'envoi suivi, la file, puis les
      * deux exemplaires des fiches du SSD. À appeler avant de demander la corbeille à Google : à la moindre erreur, la
-     * demande ne doit pas partir. Faux si le SSD n'est pas là : ses fiches seront corrigées à son retour, et ce
-     * téléphone ne les croit plus d'ici là.
+     * demande ne doit pas partir. [ssd] : celui de [holderOf].
      */
-    fun withdraw(context: Context, sha256: String, queue: UploadQueue): Boolean = synchronized(LOCK) {
+    fun withdraw(ssd: SsdStore, sha256: String, queue: UploadQueue) = synchronized(LOCK) {
         withdrawn.add(sha256)
         operation?.let { current ->
             val safety = current.safety
@@ -253,9 +252,20 @@ internal class BackupMemory(context: Context) {
         // En dernier de ce qui est sur le téléphone : un envoi arrivé et encore dans la file rendrait sa copie à la carte.
         val sent = queue.state.value.items.filter { it.status.isArrived && it.upload.sha256 == sha256 }
         if (sent.isNotEmpty()) queue.remove(sent.mapTo(HashSet()) { it.id })
-        val ssd = CopyMemory(context).ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() } ?: return false
         if (!CardBook(ssd).withdraw(withdrawn.hashes)) throw IOException("Fiches des cartes illisibles")
-        true
+    }
+
+    /**
+     * SSD branché, s'il porte la fiche de toute carte que ce téléphone connaît pour ce contenu. Null sinon : ailleurs,
+     * une fiche compterait encore la copie, et plus rien ne la corrigerait si l'appli était réinstallée.
+     */
+    fun holderOf(context: Context, sha256: String): SsdStore? {
+        val ssd = CopyMemory(context).ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() } ?: return null
+        val cards = deliveries.filter { sha256 in it.hashes || sha256 in it.arrived }.map { it.cardId } +
+            listOfNotNull(operation?.takeIf { sha256 in it.hashes || sha256 in it.elsewhere }?.cardId)
+        // Illisibles : c'est le retrait qui le dira.
+        val known = CardBook(ssd).load()?.mapTo(HashSet()) { it.id } ?: return ssd
+        return ssd.takeIf { known.containsAll(cards) }
     }
 
     /**

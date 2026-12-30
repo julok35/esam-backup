@@ -25,7 +25,7 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 | R5 | Mettre un fichier à la corbeille | Confirmation demandée, puis fichier dans la corbeille de Google Drive, d'où il peut être restauré | |
 | R6 | Après R5, onglet **Carte**, pour une carte à deux copies vérifiées dont vient ce fichier | Le bilan est revenu à **Ne pas formater**, carte branchée comme dans **Cartes connues** | |
 | R7 | Après R6, **Analyser la carte**, puis **Envoyer 1 fichier vers Drive** | Seul le fichier retiré est renvoyé, puis deux copies vérifiées | |
-| R7b | SSD débranché, mettre à la corbeille un autre fichier de la carte, puis rebrancher le SSD | L'appli prévient de garder la carte. Au retour du SSD, **Ne pas formater** | |
+| R7b | SSD débranché, mettre à la corbeille un autre fichier de la carte. Rebrancher le SSD, recommencer | D'abord refusé : **Branchez le SSD**, et le fichier reste dans Drive. Ensuite accepté, avec **Ne pas formater** | |
 | R7c | En mode avion, mettre un fichier à la corbeille | Échec annoncé, fichier toujours dans Drive, et **Ne pas formater** quand même : c'est voulu | |
 | R8 | Pendant une copie ou un envoi, ouvrir le rangement | Renommer, déplacer et corbeille impossibles, avec l'explication | |
 | R9 | **Ajouter un dossier existant** : choisir dans Google un dossier créé par un autre bénévole | Il apparaît dans les favoris. Le dossier de l'année n'a pas changé | |
@@ -52,7 +52,7 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 - Un fichier restauré depuis la corbeille de Google Drive reste décompté, jusqu'à son renvoi par l'appli. S'il est
   encore dans Drive, ce renvoi ne transfère rien : l'appli le vérifie et le compte de nouveau.
 - Si le même contenu a un autre exemplaire dans Drive, il est décompté aussi, par prudence. Le renvoyer suffit.
-- Mise à la corbeille sans le SSD : c'est ce téléphone qui retient la correction à faire. Ne pas réinstaller l'appli
-  avant d'avoir rebranché le SSD.
+- Pas de mise à la corbeille sans le SSD qui a servi pour la carte : l'appli doit d'abord corriger sa fiche.
+  Avec un autre SSD, elle refuse aussi, si ce téléphone se souvient encore de l'envoi de cette carte.
 - Fichier déplacé, puis son premier dossier supprimé et la file d'envoi vidée : un renvoi en ferait un second exemplaire.
 - Les vitesses d'avant la version `0.9.0-lot5` n'ont ni appareil ni matériel : elles ne sont pas comparées par ces critères.

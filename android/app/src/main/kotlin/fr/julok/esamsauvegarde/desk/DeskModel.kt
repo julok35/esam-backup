@@ -5,7 +5,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.backup.withdraw
+import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveEntry
 import fr.julok.esamsauvegarde.core.drive.DriveException
@@ -139,10 +141,8 @@ internal object DeskModel {
     /** Le bilan de la carte est corrigé fichier par fichier, avant chaque demande à Google. */
     fun trash(context: Context) = mutable.value.chosen.toList().let { ids ->
         change(context, "Mise à la corbeille...") { organizer ->
-            var ssdMissing = false
-            val report = organizer.trash(ids) { if (!withdraw(context, it)) ssdMissing = true }
-            val said = summary(report, "mis à la corbeille de Drive", "mis à la corbeille de Drive")
-            if (ssdMissing) said.copy(text = "${said.text}\n$SSD_LATER", needsAction = true) else said
+            if (CopyMemory(context).ssd?.let { SsdStore(context, it).isReachable() } != true) problem(SSD_FIRST)
+            else summary(organizer.trash(ids) { withdraw(context, it) }, "mis à la corbeille de Drive", "mis à la corbeille de Drive")
         }
     }
 
@@ -244,6 +244,6 @@ internal object DeskModel {
     }
 
     private const val BUSY = "Une copie ou un envoi est en cours. Attendez la fin, ou mettez l'envoi en pause."
-    private const val SSD_LATER = "Le SSD n'est pas branché : gardez la carte. Rebranchez ce SSD sur ce téléphone, l'appli corrigera ses fiches."
+    private const val SSD_FIRST = "Branchez le SSD pour mettre à la corbeille : l'appli doit d'abord y noter que la carte n'a plus ses deux copies."
     private const val SHOWN_PROBLEMS = 4
 }

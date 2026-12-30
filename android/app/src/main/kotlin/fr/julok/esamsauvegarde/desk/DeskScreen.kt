@@ -117,7 +117,7 @@ private fun Contents(ui: DeskUi, settings: DriveSettings, idle: Boolean, onBack:
     ) {
         ListBody {
             // Pas de vert : il ne dit qu'une copie vérifiée.
-            ui.message?.let { item { Notice(it.text, if (it.isError) Tone.FAILURE else if (it.needsAction) Tone.WARNING else Tone.INFO) } }
+            ui.message?.let { item { Notice(it.text, if (it.isError) Tone.FAILURE else Tone.INFO) } }
             if (!idle) item { Notice("Un travail est en cours : Drive se consulte, mais ne se range qu'ensuite.", Tone.INFO) }
             if (ui.atHome) {
                 item(key = "recherche") { Field("Animal, lieu ou fichier", wanted, { wanted = it }, last = true) }

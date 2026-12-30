@@ -35,21 +35,26 @@ internal class WithdrawnStore(context: Context) {
 /**
  * À appeler avant de demander la mise à la corbeille de [file]. Lève une erreur si un bilan n'a pas pu être corrigé :
  * le fichier reste alors dans Drive. Le contenu ne compte plus, même si une autre copie en reste dans Drive : le doute
- * profite à la carte, et un nouvel envoi retrouvera cette autre copie sans rien renvoyer. Faux si le SSD n'est pas là.
+ * profite à la carte, et un nouvel envoi retrouvera cette autre copie sans rien renvoyer. Refusé, sans rien changer, tant
+ * que le SSD qui porte les fiches n'est pas là : sans lui, impossible de savoir si le fichier vient d'une carte.
  */
-internal fun withdraw(context: Context, file: SentFile): Boolean {
+internal fun withdraw(context: Context, file: SentFile) {
     val sha256 = file.sha256 ?: throw refused("Drive contrôle encore ce fichier.")
     val queue = QueueStore.get(context)
     if (queue.state.value.items.any { !it.status.isArrived && it.upload.fileId == file.id }) {
         throw refused("son envoi n'est pas terminé. Attendez la fin de l'envoi.")
     }
+    val memory = BackupMemory(context)
+    val ssd = memory.holderOf(context, sha256) ?: throw refused(SSD_NEEDED)
     try {
-        return BackupMemory(context).withdraw(context, sha256, queue)
+        memory.withdraw(ssd, sha256, queue)
     } catch (_: IOException) {
         throw refused("le bilan des cartes n'a pas pu être corrigé. Il reste dans Drive. Débranchez et rebranchez le SSD, puis réessayez.")
     } finally {
         BackupModel.copiesChanged(context)
     }
 }
+
+internal const val SSD_NEEDED = "Branchez le SSD qui a servi pour la carte de ce fichier : l'appli doit d'abord y noter que la carte n'a plus ses deux copies."
 
 private fun refused(message: String) = DriveException(DriveErrorKind.ACTION_REQUIRED, "refusedByApp", message)

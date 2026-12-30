@@ -40,8 +40,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /** Résultat d'une action lancée depuis l'écran. */
-/** [needsAction] : fait, mais il reste un geste à faire. */
-data class ActionMessage(val text: String, val isError: Boolean, val needsAction: Boolean = false)
+data class ActionMessage(val text: String, val isError: Boolean)
 
 /** Actions de l'essai A. Une seule à la fois, poursuivie même si l'écran est recréé. */
 object DriveEssay {
