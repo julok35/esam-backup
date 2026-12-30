@@ -125,8 +125,8 @@ class BackupReport(
         get() = when (status) {
             BackupStatus.CARD_LOST -> "Carte débranchée. Rebranchez-la : la sauvegarde reprendra toute seule."
             BackupStatus.SSD_LOST -> "SSD débranché. Rebranchez-le : la sauvegarde reprendra toute seule."
-            BackupStatus.NO_SPACE -> "Le SSD est plein. Branchez-en un autre ou faites de la place, puis relancez. $summary"
-            BackupStatus.CANCELLED -> "Sauvegarde arrêtée. Relancez-la pour copier la suite. $summary"
+            BackupStatus.NO_SPACE -> "Le SSD est plein. Branchez-en un autre ou faites de la place, puis reprenez la sauvegarde. $summary"
+            BackupStatus.CANCELLED -> "Sauvegarde arrêtée. Reprenez-la pour copier la suite. $summary"
             BackupStatus.COMPLETE ->
                 if (copied.isEmpty()) "Rien de nouveau : les ${alreadySaved.size} fichiers de cette carte sont déjà sur le SSD."
                 else "Sauvegarde terminée. $summary"
@@ -141,7 +141,7 @@ class BackupReport(
             left.size.takeIf { it > 0 }?.let { "${count(it, "pas encore copié", "pas encore copiés")}." },
             unreadable.size.takeIf { it > 0 }?.let { "$it ${if (it > 1) "éléments illisibles" else "élément illisible"} sur la carte." },
             unproven.size.takeIf { it > 0 }?.let {
-                "${count(it, "copié à contrôler", "copiés à contrôler")} : débranchez et rebranchez le SSD, puis relancez."
+                "${count(it, "copié à contrôler", "copiés à contrôler")} : débranchez et rebranchez le SSD, puis appuyez sur « Analyser la carte »."
             },
         ).joinToString(" ")
 
@@ -532,7 +532,7 @@ class BackupRunner(
             }
             null !in found && (-1L in found || found.sumOf { it ?: 0 } != kept.entry.size)
         }.toSet()
-        if (!checked) warnings += "Le SSD n'a pas pu être relu au contrôle final : débranchez-le, rebranchez-le, puis relancez."
+        if (!checked) warnings += "Le SSD n'a pas pu être relu au contrôle final : débranchez-le, rebranchez-le, puis appuyez sur « Analyser la carte »."
         if (lost.isEmpty()) return checked
         listener.log("backup_lost", mapOf("files" to lost.size))
         copied -= lost
@@ -658,11 +658,11 @@ class BackupRunner(
         private const val SAVE_EVERY_MS = 30_000L
         private const val HASH_BUFFER = 1 shl 20
         private val PART = Regex("\\.\\d{3,}$")
-        private const val UNREADABLE = "Illisible sur la carte. Nettoyez les contacts de la carte, puis relancez."
+        private const val UNREADABLE = "Illisible sur la carte. Nettoyez les contacts de la carte, rebranchez-la, puis appuyez sur « Analyser la carte »."
         private const val NOT_WRITTEN = "Le téléphone n'a pas réussi à l'écrire sur le SSD."
         private const val FAT32_LIMIT = 0xFFFF_FFFFL
         private const val TOO_BIG = "$NOT_WRITTEN Plus de 4 Go : le SSD doit être au format exFAT."
-        private const val UNPLUGS = "Un support se débranche à chaque essai de ce fichier. Vérifiez le câble et le lecteur, puis relancez."
+        private const val UNPLUGS = "Un support se débranche à chaque essai de ce fichier. Vérifiez le câble et le lecteur, puis appuyez sur « Analyser la carte »."
         private const val EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         private val COLLISION_SUFFIX = Regex("_[0-9]+")
     }
