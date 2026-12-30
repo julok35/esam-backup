@@ -20,6 +20,18 @@ le téléphone.
 3. Une carte sauvegardée avec une ancienne version peut s'afficher « Ne pas formater » jusqu'à ce qu'elle soit
    analysée de nouveau et, au besoin, envoyée (bouton « Envoyer N fichiers vers Drive »).
 
+### Vu sur le téléphone le 30 décembre 2026
+
+- **L'appli se fermait à l'ouverture, carte choisie mais débranchée**, si un fichier du SSD avait un jour été choisi
+  dans l'essai d'envoi des Essais techniques. Ce fichier garde une autorisation en lecture seule, et la recherche de
+  la carte branchée le prenait pour une carte. Le défaut existait déjà en 0.7. Corrigé : seul un dossier peut être
+  une carte, et la recherche des supports ne peut plus fermer l'appli.
+- **Écran de panne** : si l'appli s'arrête quand même, elle affiche à la place du message d'Android « L'appli s'est
+  arrêtée », avec « Copier le rapport » et « Rouvrir l'appli ». Le rapport (version, téléphone, endroit du code)
+  reste sur le téléphone : rien n'est envoyé. Vu seulement en image rendue par les tests, jamais sur un téléphone.
+- Aucun essai sur ordinateur n'avait ouvert l'appli avec les données d'une version vraiment utilisée : quinze états
+  de départ d'une 0.7 le font désormais (`StartupFrom07Test`).
+
 ### Nouveau
 
 - Un bilan pour chaque carte, et non plus pour la dernière seulement. « Peut être formatée » seulement pour la
