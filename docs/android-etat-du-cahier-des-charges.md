@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `f59d353`, version
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `033202e`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
@@ -23,12 +23,16 @@
   formatable (`core:backup/CardBalance.kt`, `CardBook.kt`, `app:backup/CardVerdict.kt`).
 - **Aucun faux succès** : un fichier du SSD différent de la carte n'est pas envoyé comme bon ; la copie abîmée est
   refaite à côté depuis la carte (`core:drive/DriveUpload.kt`, `core:queue`).
+- **Relecture des moteurs** : fichiers jumeaux de la carte tous relus, bilan effacé dès qu'un support bouge,
+  arrêt après 5 débranchements sans progrès, index conservé pour un dossier illisible un instant, fiches de cartes
+  illisibles signalées (`core:index/ImportPlan.kt`, `core:backup`, `app:copy/UnplugWatcher.kt`, `app:backup`).
 - **Avant de partir** : « Sauvegarder et envoyer » contrôle l'accord Google, le dossier et le réseau sans retarder
   la copie (`app:send/SendCheck.kt`, `app:backup/DepartureNotice.kt`).
 - **Pannes** : jeton refusé, Wi-Fi seul, coupures, liste Drive en retard (pas de doublon), SSD absent longtemps.
 - **Confort** : alerte batterie, temps restant sur la vitesse récente, dossier de l'année de l'intervention,
   « Créer un dossier dans Drive » depuis l'onglet Envoi vide, échecs en tête de l'onglet Envoi.
-- **Présentation** : charte ESAM, thèmes clair et sombre, grandes polices (`PRODUCT.md`, `DESIGN.md`).
+- **Présentation** : charte ESAM, thèmes clair et sombre, grandes polices, réponse en grand titre, envoi qui reprend seul après
+  reconnexion (`PRODUCT.md`, `DESIGN.md`).
 - **Rien n'a été essayé sur un téléphone.**
 
 Lot 5 : les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
@@ -68,7 +72,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | « Terminée » seulement sans échec, illisible ni oubli | Fait et testé | `core:backup/BackupRunner.kt` ; « fichier illisible, sauvegarde incomplete et vol nomme » | B7, S1 |
 | Déjà sauvegardé : non recopié, après contrôle sur le SSD | Fait et testé (le contrôle porte sur la présence et la taille, pas sur le contenu) | `core:backup/BackupRunner.kt`, index ; « meme carte relancee, rien de nouveau et aucun fichier relu », « fichier efface du SSD, recopie malgre l'index » | S2, S3 |
 | Même nom, contenu différent : suffixe, aucun écrasement | Fait et testé | « meme nom et contenu different, suffixe sans ecraser » | S10 |
-| Débranchement : message clair puis reprise sans recopier | Fait et testé pour la reprise ; au-delà de 30 minutes il faut toucher « Reprendre » | `app:backup/BackupJob.kt` ; « carte debranchee puis rebranchee, reprise sans recopier et bilan complet » | fiche P1, P2 ; S4, S5 |
+| Débranchement : message clair puis reprise sans recopier | Fait et testé pour la reprise ; au-delà de 30 minutes il faut toucher « Reprendre la sauvegarde » | `app:backup/BackupJob.kt` ; « carte debranchee puis rebranchee, reprise sans recopier et bilan complet » | fiche P1, P2 ; S4, S5 |
 | Refuser la carte à la place du SSD, et l'inverse | Fait et testé | `core:copy/VolumeRules`, `app:copy/CopyModel.kt` ; `VolumeRulesTest`, « choix dangereux refuses » | S8, B5 |
 | Choisir par quoi commencer (date, vidéos ou photos, caméra) | Fait et testé | `core:backup/CopyOrder`, `OrderSection` ; `CopyOrderTest`, `OrderSectionTest`, « les fichiers choisis passent d'abord, puis tout le reste » | O1 à O4 |
 
@@ -259,11 +263,15 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Reconnaissance « déjà sauvegardé » par nom, taille et date (à 2 secondes près) | Un contenu différent avec les trois identiques serait ignoré | Décision de Julok attendue : proposer un contrôle complet par empreinte avant formatage (plus long) |
 | La preuve de relecture accepte 99 % d'octets lus sur le disque | Une petite part peut venir de la mémoire du téléphone | À observer (fiche R1) |
 | Vidéo découpée sans index dont le dernier morceau manque, les autres de même taille | Indétectable | Cas de l'ancienne appli web seulement |
-| Carte échangée en moins de 3 secondes, écran allumé | Bilan de l'ancienne carte affiché | Fiche P19 |
+| Android n'annonce pas le retrait d'une carte vite remplacée | L'ancien bilan peut rester jusqu'à 60 secondes | Fiche P19 bis |
 | Notification : deux « temps restant » calculés différemment (`progressText` et le sous-titre) | Deux chiffres qui ne concordent pas | À corriger ; sans effet sur les données |
 | Fichiers mis en file avant la version 0.8.0 | Pas de contrôle contre la carte pour eux | Finir ou vider la file avant d'installer |
 | L'attente avant relance par Android double, jusqu'à 5 h | Envoi qui tarde après des coupures | À mesurer (fiche P10) |
 | Après un arrêt brutal, pourcentage trop bas un moment | Confort | Aucune |
 | Accès au SSD retiré par Android : le message dit « SSD débranché » | Message trompeur | Choisir de nouveau le SSD |
 | La documentation de l'API Drive n'a pas pu être relue pendant la nuit | Codes d'erreur, renommage et délais reposent sur le code existant | Essais sur le vrai Drive |
-| Signalés par la première relecture, en cours d'examen : débranchement en dehors de tout fichier (boucle possible), échec du renommage « abîmé » seulement noté au journal, dossier du SSD illisible un moment (recopies), deux exemplaires des fiches abîmés (rien n'est enregistré, sans message) | Non prouvés | À revoir après le rapport de la relecture finale |
+| Fiches des cartes abîmées dans leurs deux exemplaires | Signalé à l'écran, mais elles ne sont pas reconstruites : plus aucune carte n'atteint deux copies sur ce SSD | Décision de Julok : les reconstruire ou non. Garder toutes les cartes |
+| Onglet Envoi : un échec déjà réparé reste compté (« 1 échec », 50 %) | Affichage trompeur, sans effet sur les données | À corriger |
+| Fichier du SSD modifié à taille égale | Vu seulement quand l'envoi le relit | Aucune |
+| Ligne illisible de la file d'envoi | Retirée sans message | En cours d'examen ; comparer le nombre de fichiers dans Drive |
+| Fichier abîmé en route dont Drive refuse le renommage | Le bon arrive sous un nom décalé, le faux garde le vrai nom ; seul le journal le dit | En cours d'examen |

@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -179,20 +180,23 @@ internal fun DriveLine() {
     }
 }
 
-/** Refus du dernier choix, ou question quand rien ne prouve que le support est bien le SSD. */
+/** Refus du dernier choix, ou question quand rien ne prouve que le support est bien le SSD. Réponses : [SsdAnswers]. */
 @Composable
-internal fun SupportQuestion(enabled: Boolean, onPickSsd: () -> Unit) {
+internal fun SupportQuestion() {
+    val state by CopyModel.state.collectAsStateWithLifecycle()
+    state.error?.let { Notice(it) }
+    state.ssdQuestion?.let { (question) -> Notice(question, Tone.WARNING) }
+}
+
+/** Les deux réponses à la question sur le SSD, à la place de l'action de l'écran : rien d'autre ne peut avancer. */
+@Composable
+internal fun SsdAnswers(enabled: Boolean, onPickSsd: () -> Unit) {
     val context = LocalContext.current
     val state by CopyModel.state.collectAsStateWithLifecycle()
+    val (_, tree) = state.ssdQuestion ?: return
     val free = enabled && !state.checking
-    state.error?.let { Notice(it) }
-    state.ssdQuestion?.let { (question, tree) ->
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Notice(question, Tone.WARNING)
-            MainAction("Oui, c'est le SSD", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
-            SecondaryAction("Non, choisir un autre support", free, onClick = onPickSsd)
-        }
-    }
+    MainAction("Oui, c'est le SSD", free) { CopyModel.pickSsd(context, tree, confirmed = true) }
+    SecondaryAction("Non, choisir un autre support", free, onClick = onPickSsd)
 }
 
 @Composable
@@ -200,25 +204,35 @@ private fun SupportLine(
     icon: Int, place: Place, name: String?, chosen: Boolean, plugged: Boolean?,
     present: String, missing: String, none: String,
     enabled: Boolean, onPick: () -> Unit,
-) = Row(
-    Modifier.fillMaxWidth().heightIn(min = 56.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
-    Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
-    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-        Detail(place.role)
-        Body(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
-        when {
-            !chosen -> Detail(none)
-            plugged == null -> Detail("Recherche...")
-            plugged -> Detail(present, EsamColors.text)
-            else -> StatusLine(missing, Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
     val verb = if (chosen) "Changer" else "Choisir"
-    // Lu seul, « Changer » ne dirait pas quoi.
-    QuietAction(verb, enabled, Modifier.semantics { contentDescription = "$verb : ${SupportNames.fallback(place)}" }, onPick)
+    // Police agrandie : à côté, le bouton ne laisserait au nom que la moitié d'un mot.
+    val below = LocalDensity.current.fontScale > 1.3f
+    val button: @Composable () -> Unit = {
+        // Lu seul, « Changer » ne dirait pas quoi.
+        QuietAction(verb, enabled, Modifier.semantics { contentDescription = "$verb : ${SupportNames.fallback(place)}" }, onPick)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
+        Column(Modifier.weight(1f)) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Detail(place.role)
+                Body(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
+                when {
+                    !chosen -> Detail(none)
+                    plugged == null -> Detail("Recherche...")
+                    plugged -> Detail(present, EsamColors.text)
+                    else -> StatusLine(missing, Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (below) button()
+        }
+        if (!below) button()
+    }
 }
 
 private const val PERIOD_MS = 3_000L

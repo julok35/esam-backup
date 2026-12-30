@@ -29,7 +29,7 @@ internal object SendCheck {
         tokens: AccessTokens = GoogleAuth(context),
     ): SendReadiness {
         val folder = DriveSettingsStore.get(context).settings.value.folderFor(year)
-            ?: return SendReadiness(Level.ACTION, "Connectez-vous au Drive et choisissez le dossier de l'année.")
+            ?: return SendReadiness(Level.ACTION, "Connectez-vous à Drive et choisissez le dossier de l'année.")
         val http = DriveClient.newHttpClient().newBuilder().callTimeout(LIMIT_MS / 2, TimeUnit.MILLISECONDS).build()
         val drive = withTimeoutOrNull(LIMIT_MS) {
             runInterruptible(Dispatchers.IO) {

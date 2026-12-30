@@ -45,12 +45,12 @@ import fr.julok.esamsauvegarde.ui.readable
 import fr.julok.esamsauvegarde.ui.tabular
 
 /**
- * [compact] : pourcentage réduit, pour laisser la place à ce qui demande un geste. [held] : rien n'avance, la
+ * [word] : état en deux mots quand rien n'avance. [compact] : pourcentage réduit, pour laisser la place à ce qui demande un geste. [held] : rien n'avance, la
  * raison est écrite juste en dessous.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun QueueHeader(totals: QueueTotals, sending: RunState?, held: Boolean, compact: Boolean) = Surface(color = EsamColors.surface, contentColor = EsamColors.text) {
+internal fun QueueHeader(totals: QueueTotals, sending: RunState?, held: Boolean, word: String?, compact: Boolean) = Surface(color = EsamColors.surface, contentColor = EsamColors.text) {
     // Fixe : trop agrandi, il prendrait la place des échecs.
     LimitedFont(LARGEST_HEADER_FONT) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -66,14 +66,14 @@ internal fun QueueHeader(totals: QueueTotals, sending: RunState?, held: Boolean,
                     } else {
                         Percent(percent)
                     }
-                    if (sending != null) {
+                    if (sending != null || word != null) {
                         val left = when {
-                            !moving -> "En pause"
+                            word != null || sending == null -> word.orEmpty()
                             else -> sending.timeLeft?.let { "Reste ${formatRemaining(it)}" } ?: "Calcul du temps restant"
                         }
                         Column(Modifier.padding(bottom = if (compact) 0.dp else 14.dp), horizontalAlignment = Alignment.End) {
                             Text(left, style = MaterialTheme.typography.titleMedium.tabular())
-                            if (moving) Detail(if (sending.phase == Phase.UPLOAD) formatRate(sending.currentSpeed) else step(sending.phase))
+                            if (moving && word == null) Detail(if (sending.phase == Phase.UPLOAD) formatRate(sending.currentSpeed) else step(sending.phase))
                         }
                     }
                 }
