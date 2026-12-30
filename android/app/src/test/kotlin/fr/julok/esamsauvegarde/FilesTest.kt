@@ -22,6 +22,8 @@ import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.presence.Signal
+import fr.julok.esamsauvegarde.drive.DriveSettings
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.files.FilesModel
 import fr.julok.esamsauvegarde.files.FilesUi
 import java.io.File
@@ -29,6 +31,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -61,6 +64,8 @@ class FilesTest {
 
     @Before
     fun plug() {
+        // Réglages gardés en mémoire d'une classe de tests à l'autre.
+        DriveSettingsStore.get(context).update { DriveSettings() }
         FakeDocuments.install()
         val card = volume("1234-ABCD", "Carte SD Julien")
         val ssd = volume("5678-EF01", "SSD Julien")
@@ -85,8 +90,13 @@ class FilesTest {
             this.card = FakeDocuments.tree("1234-ABCD")
             this.ssd = tree
         }
-        // L'état de l'onglet survit d'un essai à l'autre.
-        for (place in Place.entries) {
+        closeFolders()
+    }
+
+    /** L'état de l'onglet survit d'un essai à l'autre, et aux autres classes de tests : le remettre à la racine. */
+    @After
+    fun closeFolders() {
+        for (place in Place.entries.reversed()) {
             FilesModel.show(place)
             repeat(10) { FilesModel.back() }
         }

@@ -210,7 +210,7 @@ class RecopyTest {
     /** « Sauvegarder et envoyer », comme depuis l'onglet Carte. */
     private fun backup(whileCopying: Boolean): Session = onWorker {
         BackupMemory(context).operation = Operation(
-            target, isoInstant(System.currentTimeMillis()), inspect().fingerprint.id, send = true, olderSafe = false, sendWhileCopying = whileCopying,
+            target, isoInstant(System.currentTimeMillis()), inspect().fingerprint.id, send = true, sendWhileCopying = whileCopying,
         )
         Session().also { BackupJob(context, it, CancelSignal()) { false }.run() }
     }
