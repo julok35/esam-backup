@@ -53,6 +53,7 @@ import fr.julok.esamsauvegarde.send.SendModel
 import fr.julok.esamsauvegarde.send.SendStep
 import fr.julok.esamsauvegarde.send.SendUi
 import fr.julok.esamsauvegarde.send.UNREADABLE_LINE
+import fr.julok.esamsauvegarde.send.openPersistence
 import fr.julok.esamsauvegarde.ui.EsamTheme
 import java.io.File
 import java.io.IOException
@@ -540,6 +541,81 @@ class SendScreensTest : PluggedScreens() {
         screen.onNodeWithText("Choisir un autre dossier").assertIsEnabled()
         queue { assertEquals(listOf("annee"), it.state.value.folders.mapNotNull { folder -> folder.driveId }) }
         assertEquals("annee", DriveSettingsStore.get(context).settings.value.folderFor(2026)?.id)
+    }
+
+    private fun takeOut(name: String) {
+        val menu = hasContentDescription("Autres actions pour $name")
+        screen.onNode(hasScrollToIndexAction()).performScrollToNode(menu)
+        screen.onNode(menu).performClick()
+        waitFor("Retirer de la file")
+        screen.onNodeWithText("Retirer de la file").performClick()
+        waitFor("Annuler")
+    }
+
+    /** Relu depuis la base, comme à la prochaine ouverture de l'appli. */
+    private fun stored() = openPersistence(context, File(context.noBackupFilesDir, "envoi.db")).load().items
+
+    private fun names(): List<String> {
+        var names = emptyList<String>()
+        queue { queue -> names = queue.state.value.items.map { it.name } }
+        return names
+    }
+
+    @Test
+    fun `retrait annule, la ligne revient a sa place avec son avancement, et l'envoi repart`() {
+        val drive = drive(FolderDrive.Folder("annee", "2026", null))
+        fill("A.MP4" to null, "B.MP4" to null, "C.MP4" to null)
+        change("B.MP4") { it.copy(upload = it.upload.copy(sha256 = "ab".repeat(32), startedAtMs = 5)) }
+        var before: QueueItem? = null
+        queue { queue -> before = queue.state.value.items[1] }
+        openSend()
+        waitFor("En attente : 3")
+        screen.onNodeWithText("En attente : 3").performScrollTo().performClick()
+        takeOut("B.MP4")
+        shot("envoi-retrait-1-annuler")
+        assertEquals(listOf("A.MP4", "C.MP4"), names())
+        // Ce qui survivrait à une fermeture de l'appli : le retrait est acquis.
+        runBlocking(Dispatchers.IO) { assertEquals(listOf("A.MP4", "C.MP4"), stored().map { it.name }) }
+        waitFor("0 fichier sur 2")
+        assertNull(scheduler.getPendingJob(SendJobService.JOB_ID))
+        screen.onNodeWithText("Annuler").performClick()
+        waitFor("0 fichier sur 3")
+        shot("envoi-retrait-2-annule")
+        assertEquals(listOf("A.MP4", "B.MP4", "C.MP4"), names())
+        queue { assertEquals(before, it.state.value.items[1]) }
+        runBlocking(Dispatchers.IO) { assertEquals(listOf("A.MP4", "B.MP4", "C.MP4"), stored().map { it.name }) }
+        screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
+    }
+
+    @Test
+    fun `retrait annule pendant une pause, la pause reste, et un second retrait rend le premier definitif`() {
+        fill("A.MP4" to null, "B.MP4" to null, "C.MP4" to null, settings = QueueSettings(paused = true))
+        openSend()
+        waitFor("En attente : 3")
+        screen.onNodeWithText("En attente : 3").performScrollTo().performClick()
+        takeOut("A.MP4")
+        takeOut("B.MP4")
+        waitFor("0 fichier sur 1")
+        screen.waitUntil(20_000) { screen.onAllNodesWithText("Annuler").fetchSemanticsNodes().size == 1 }
+        screen.onNodeWithText("Annuler").performClick()
+        waitFor("0 fichier sur 2")
+        assertEquals(listOf("B.MP4", "C.MP4"), names())
+        assertNull(scheduler.getPendingJob(SendJobService.JOB_ID))
+        queue { assertTrue(it.state.value.settings.paused) }
+    }
+
+    @Test
+    fun `onglet quitte pendant le delai, le retrait est acquis`() {
+        fill("A.MP4" to null, "B.MP4" to null)
+        openSend()
+        waitFor("En attente : 2")
+        screen.onNodeWithText("En attente : 2").performScrollTo().performClick()
+        takeOut("A.MP4")
+        screen.onNodeWithText("Carte").performClick()
+        gone("Annuler")
+        screen.onNodeWithText("Envoi").performClick()
+        waitFor("0 fichier sur 1")
+        assertEquals(listOf("B.MP4"), names())
     }
 
     private val login = QueueSettings(blockedBy = "Google demande votre accord. Ouvrez l'appli, puis reconnectez-vous dans l'onglet Envoi.")

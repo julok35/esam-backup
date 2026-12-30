@@ -16,15 +16,18 @@ import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
+import mockwebserver3.MockResponse
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -439,6 +442,60 @@ class QueueRunnerTest {
         assertEquals(QueueStatus.FINISHED, runner().run().status)
         assertEquals(1, queue.state.value.items.size)
         assertEquals(1, drive.files.size)
+    }
+
+    @Test
+    fun `retrait annule pendant l'envoi, repris ou il en etait et sans doublon`() {
+        add(file("A.MP4", 400_000), file("B.MP4", 100))
+        val before = queue.state.value.items.map { it.name }
+        var gone: QueueItem? = null
+        fun onA(session: FakeDrive.Session, body: ByteArray): MockResponse? {
+            // Le premier morceau reçu n'est pas toujours celui de A : le petit fichier part en même temps.
+            if (session.name != "A.MP4") return null.also { drive.onData += ::onA }
+            session.received.write(body, 0, 100_000)
+            gone = queue.remove(queue.state.value.items.filter { it.name == "A.MP4" }.map { it.id }.toSet()).single()
+            Thread.sleep(50)
+            return drive.status(session)
+        }
+        drive.onData += ::onA
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        val item = checkNotNull(gone)
+        assertEquals("jamais compte pendant le delai", listOf("B.MP4"), queue.state.value.items.map { it.name })
+        assertTrue("retrait deja enregistre", persistence.saved.items.none { it.id == item.id })
+        assertTrue(queue.restore(item))
+        assertEquals("a sa place", before, queue.state.value.items.map { it.name })
+        assertEquals(item, queue.item(item.id))
+        assertEquals(queue.state.value, persistence.saved)
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(setOf("A.MP4", "B.MP4"), remote())
+        assertEquals(2, drive.files.size)
+        assertEquals("la meme session continue", 1, drive.sessions.values.count { it.name == "A.MP4" })
+        assertTrue(statuses().all { it.isArrived })
+    }
+
+    @Test
+    fun `annuler un retrait refuse si la file a ete videe, ou si le fichier y est revenu`() {
+        add(file("A.MP4", 100))
+        val gone = queue.remove(setOf(queue.state.value.items.single().id)).single()
+        add(file("A.MP4", 100))
+        assertFalse(queue.restore(gone))
+        runner().run()
+        assertFalse("deja renvoye et arrive", queue.restore(gone))
+        assertEquals(1, queue.state.value.items.size)
+        // Un envoi plus ancien du même fichier n'empêche rien.
+        add(file("A.MP4", 100))
+        val second = queue.remove(setOf(queue.state.value.items.last().id)).single()
+        assertTrue(queue.restore(second))
+        queue.remove(setOf(second.id))
+        queue.clear()
+        assertFalse(queue.restore(second))
+        assertTrue(queue.state.value.items.isEmpty())
+        // Téléphone plein : le retrait reste acquis, et rien n'est montré qui ne soit enregistré.
+        add(file("B.MP4", 100))
+        val third = queue.remove(setOf(queue.state.value.items.single().id)).single()
+        persistence.broken = true
+        assertThrows(IOException::class.java) { queue.restore(third) }
+        assertTrue(queue.state.value.items.isEmpty())
     }
 
     @Test

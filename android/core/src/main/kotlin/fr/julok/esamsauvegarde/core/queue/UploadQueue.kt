@@ -167,11 +167,39 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
         return changed
     }
 
-    /** Retire des fichiers de la file. Ne supprime rien, ni sur le SSD ni sur Drive. */
+    /**
+     * Retire des fichiers de la file. Ne supprime rien, ni sur le SSD ni sur Drive. Le retrait est enregistré tout de
+     * suite : pendant le délai pour annuler, un fichier n'est compté nulle part, et l'appli fermée ne le ramène pas.
+     * Retourne les fichiers tels qu'ils étaient, pour [restore].
+     */
     @Synchronized
-    fun remove(ids: Set<Long>) {
+    fun remove(ids: Set<Long>): List<QueueItem> {
         persistence.remove(ids)
-        mutable.value = mutable.value.let { state -> state.copy(items = state.items.filterNot { it.id in ids }) }
+        val (gone, kept) = mutable.value.items.partition { it.id in ids }
+        mutable.value = mutable.value.copy(items = kept)
+        return gone
+    }
+
+    /**
+     * Annule un retrait : le fichier reprend sa place, avec son avancement. Faux, sans rien changer, si la file a été
+     * vidée ou si le même fichier y a été remis entre-temps : il partirait deux fois.
+     */
+    @Synchronized
+    fun restore(item: QueueItem): Boolean {
+        val before = mutable.value
+        val uris = item.parts.map { it.uri }
+        val known = before.folders.any { it.id == item.folderId } && before.batches.any { it.id == item.batchId }
+        val again = before.items.any {
+            // Un envoi plus ancien du même fichier, déjà arrivé, était là avant le retrait : il ne gêne pas.
+            it.id == item.id || it.folderId == item.folderId && it.parts.map(SourcePart::uri) == uris && (!it.status.isArrived || it.id > item.id)
+        }
+        if (!known || again) return false
+        // Une attente avant nouvel essai n'a plus de sens après une demande de la main.
+        val back = item.copy(retryAtMs = 0)
+        persistence.add(null, emptyList(), listOf(back), emptyList())
+        // La file se relit dans l'ordre des numéros : même place, à l'écran comme après un redémarrage.
+        mutable.value = before.copy(items = (before.items + back).sortedBy { it.id })
+        return true
     }
 
     @Synchronized
