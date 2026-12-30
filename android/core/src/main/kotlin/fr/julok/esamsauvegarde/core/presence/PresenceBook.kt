@@ -47,6 +47,7 @@ class PresenceBook(private val inventory: Inventory, private val activity: Activ
     /**
      * Le SSD est lu et rien n'y attendait ce fichier : carte jamais sauvegardée dessus, ou sauvegarde en cours. Une fois
      * la carte sauvegardée, un fichier sans copie est un manque. Au moindre doute, faux : mieux vaut alerter à tort.
+     * Une carte réutilisée sans formatage garde donc du rouge sur ses nouveaux fichiers (décision de Julok, 30 décembre 2026).
      */
     private fun neverExpected(file: SeenFile): Boolean {
         val ssd = inventory.ssd ?: return false

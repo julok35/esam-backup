@@ -530,7 +530,7 @@ class CardScreensTest : PluggedScreens() {
         checkNotNull(RunHub.start(context, RunKind.BACKUP, "Sauvegarde de la carte")).finish(RunOutcome.VERIFIED, finished)
         screen.onNodeWithText("Historique").performClick()
         waitFor(target.intervention)
-        waitFor("Sauvegarde de la carte, Drone M30T")
+        waitFor("Sauvegarde de la carte · Drone M30T")
         shot("raccord-14-historique")
     }
 }

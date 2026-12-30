@@ -211,6 +211,8 @@ Demande de Julok du 29 décembre 2026.
 - Signe neutre « pas encore copié » (trois points, gris) avant la première copie ou le premier envoi : rien n'attendait
   encore le fichier sur ce support. Jamais vert. Au moindre doute, la croix rouge reste. Décision de Julok du
   30 décembre 2026.
+  Décision de Julok du 30 décembre 2026 (« garde le rouge ») : sur une carte déjà sauvegardée puis réutilisée sans
+  formatage, les nouveaux fichiers restent en rouge jusqu'à leur copie.
 - Ajoutés pour ne jamais affirmer sans preuve : orange fixe, présent mais jamais contrôlé ; gris, support non lu.
 
 ## 6. Règles de sécurité des données

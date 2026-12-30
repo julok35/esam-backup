@@ -30,6 +30,8 @@ le téléphone.
 - L'envoi va dans le dossier de l'année de l'intervention, s'il a déjà été choisi une fois.
 - « Créer un dossier dans Drive » depuis l'onglet Envoi quand la file est vide.
 - Nouvelle présentation aux couleurs de l'ESAM, thèmes clair et sombre (bandeau bleu nuit la nuit), grandes polices.
+- Pages allégées selon vos règles d'interface : plus de cadres autour des rubriques et des listes, boutons de même taille,
+  textes alignés sur une seule ligne verticale, nom et état d'un support réunis.
 - La réponse en grand, la raison dessous : « Vous pouvez partir », « Ne pas formater », « La carte peut être
   formatée dans l'appareil ».
 - Dossier d'arrivée disparu, plein ou refusé : « Choisir un autre dossier » garde la liste et la continue ailleurs. Ce qui

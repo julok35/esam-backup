@@ -127,7 +127,7 @@ Choisir un des trois supports en haut, puis ouvrir ses dossiers. Un appui sur un
 |---|---|
 | Vert | Présent et conforme |
 | Gris, trois points | Pas encore copié ou envoyé : aucune copie n'existe là |
-| Rouge | Pas présent, alors qu'il devrait y être. Avec « ! » : présent, mais différent de l'original |
+| Rouge | Absent alors qu'il devrait y être. Avec « ! » : présent, mais différent de l'original |
 | Orange, clignotant lent | Copie ou envoi en cours |
 | Orange et vert, en alternance | Contrôle de conformité en cours |
 | Orange fixe | Présent, mais conformité jamais contrôlée (par exemple un fichier copié à la main) |

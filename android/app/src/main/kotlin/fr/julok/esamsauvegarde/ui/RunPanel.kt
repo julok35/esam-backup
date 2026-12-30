@@ -80,7 +80,7 @@ internal fun RunProgress(state: RunState) = Column(Modifier.padding(bottom = 8.d
     if (!state.needsAction) {
         // Entre deux étapes, sans rien de précis à dire : rien, plutôt qu'un « En attente » qui inquiète.
         val step = if (state.phase == Phase.WAITING) state.message.ifBlank { null }
-        else "${phaseLabel(state.phase)}, ${formatRate(state.currentSpeed)}"
+        else meta(phaseLabel(state.phase), formatRate(state.currentSpeed))
         if (step != null) Detail(step)
     }
     val heat = state.samples.lastOrNull()?.device?.thermalStatus
@@ -145,7 +145,7 @@ private fun ColumnScope.Measures(state: RunState) {
 @Composable
 internal fun RunVerdict(state: RunState) {
     val outcome = state.outcome ?: return
-    Panel {
+    Group {
         Verdict(outcomeLabel(outcome, state.kind), outcome.toneFor(state.kind))
         outcomeGap(outcome)?.let { Body(it) }
         MessageLines(withoutFormatPermission(state.message).lines())
@@ -154,7 +154,7 @@ internal fun RunVerdict(state: RunState) {
 
 @Composable
 internal fun Verdict(text: String, tone: Tone) =
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
         LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.titleLarge)
         Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.of(tone), style = MaterialTheme.typography.titleLarge)
     }
@@ -162,7 +162,7 @@ internal fun Verdict(text: String, tone: Tone) =
 /** Essai technique en cours ou terminé, avec tout son détail. */
 @Composable
 internal fun RunPanel(state: RunState, onCancel: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Detail("${state.kind.label}, ${state.title}")
+    Detail(meta(state.kind.label, state.title))
     if (state.outcome == null) {
         RunProgress(state)
         StopAction("Arrêter", "Le transfert en cours ne sera pas terminé.", onCancel)
@@ -195,7 +195,7 @@ internal fun RunReminder(state: RunState, onOpen: () -> Unit) = Surface(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
             if (state.needsAction) Ico(R.drawable.ic_warning, tint = EsamColors.warning)
             Text(
                 if (state.needsAction) state.message else state.kind.label, Modifier.weight(1f),

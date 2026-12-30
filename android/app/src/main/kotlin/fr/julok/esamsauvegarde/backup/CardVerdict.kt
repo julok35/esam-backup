@@ -4,7 +4,6 @@ package fr.julok.esamsauvegarde.backup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +26,9 @@ import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldLine
 import fr.julok.esamsauvegarde.ui.Folded
+import fr.julok.esamsauvegarde.ui.Group
 import fr.julok.esamsauvegarde.ui.MessageLines
-import fr.julok.esamsauvegarde.ui.Panel
+import fr.julok.esamsauvegarde.ui.Rule
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.Tone
 import java.time.Instant
@@ -105,9 +105,9 @@ internal fun KnownCards(cards: List<CardBalance>) {
     val atRisk = cards.count { it.copies < 2 }
     FoldLine("Cartes connues : ${cards.size}" + if (atRisk > 0) ", dont $atRisk à ne pas formater" else "", open) { open = !open }
     Folded(open) {
-        Panel {
+        Group {
             cards.forEachIndexed { i, card ->
-                if (i > 0) HorizontalDivider(color = EsamColors.grid)
+                if (i > 0) Rule()
                 KnownCard(card)
             }
         }
@@ -118,12 +118,8 @@ internal fun KnownCards(cards: List<CardBalance>) {
 private fun KnownCard(card: CardBalance) = Column(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(4.dp)) {
     Text(card.label ?: "Carte sans nom", color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
     cardDate(card.lastImportAt)?.let { Detail("Sauvegardée le $it") }
-    val copies = when (card.copies) {
-        2 -> "Deux copies vérifiées"
-        1 -> "Une copie vérifiée"
-        else -> "Sauvegarde incomplète"
-    }
-    StatusLine(copies, if (card.copies == 2) Tone.SUCCESS else Tone.WARNING)
+    // Un seul signe par carte : sans deux copies, la phrase du moteur dit déjà ce qui manque, avec son triangle.
+    if (card.copies == 2) StatusLine("Deux copies vérifiées", Tone.SUCCESS)
     // La phrase du moteur, sans répéter la ligne du dessus.
     MessageLines(listOf(card.advice.removePrefix("Deux copies vérifiées, SSD et Drive. ")))
 }
