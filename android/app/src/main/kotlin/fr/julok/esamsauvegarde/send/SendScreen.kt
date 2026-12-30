@@ -189,8 +189,8 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
         if (queue.items.isEmpty() && coming == null) {
             ScrollBody {
                 ui.error?.let { Notice(it) }
-                // La ligne retirée, plus rien d'autre ne dirait qu'un fichier faux porte encore un vrai nom.
-                QueueRunner.damagedInDrive(emptyList(), queue.loose.filter { it.isWrong })?.let { Notice(it, Tone.WARNING) }
+                // La ligne retirée, plus rien d'autre ne dirait qu'un fichier de Drive est faux, ou pas contrôlé.
+                QueueRunner.damagedInDrive(emptyList(), queue.loose)?.let { Notice(it, Tone.WARNING) }
                 if (!connected) DriveFeedback()
                 SupportQuestion()
                 when {

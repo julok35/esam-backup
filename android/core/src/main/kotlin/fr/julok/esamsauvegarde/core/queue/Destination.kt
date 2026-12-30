@@ -41,6 +41,9 @@ internal class Destination(
     private val contents = mutableMapOf<String, Content>()
     private val driveIds = mutableMapOf<Long, String>()
 
+    /** Promesses des dossiers oubliés : les envois en cours continuent, et la liste de Drive ne les montre pas. */
+    private val kept = mutableMapOf<String, Map<Long, Promise>>()
+
     /** Donne à l'envoi son dossier et un nom libre, ou le fichier qui a déjà le même contenu. */
     @Synchronized
     fun arrange(item: QueueItem, state: UploadState): Arrangement {
@@ -135,13 +138,13 @@ internal class Destination(
     /** Oublie ce qu'on croyait savoir : le prochain envoi reposera la question à Drive. */
     @Synchronized
     fun forget(folderId: Long) {
-        contents.remove(driveIds.remove(folderId))
+        driveIds.remove(folderId)?.let(::drop)
     }
 
     /** Un dossier a disparu : ceux du dessus ont pu disparaître avec lui. */
     @Synchronized
     fun forgetAll() {
-        contents.clear()
+        contents.keys.toList().forEach(::drop)
         driveIds.clear()
     }
 
@@ -165,13 +168,17 @@ internal class Destination(
         throw DriveException(DriveErrorKind.ACTION_REQUIRED, DriveUpload.STATE_NOT_SAVED, "Impossible d'enregistrer l'avancement. Libérez de la place dans le téléphone.")
     }
 
+    private fun drop(id: String) {
+        contents.remove(id)?.let { kept[id] = it.taken }
+    }
+
     private fun contentOf(folderId: Long): Content = contents[driveIds[folderId]] ?: run {
         val folder = find(checkNotNull(queue.folder(folderId)) { "Dossier inconnu" })
         driveIds[folderId] = folder.id
         contents.getOrPut(folder.id) {
             val listed = client.listChildren(folder)
             val (here, elsewhere) = justSent(folder, listed).partition { it.parents.isEmpty() || folder.id in it.parents }
-            Content(folder, (listed + here).toMutableList(), mutableMapOf()).also { it.movedAway = elsewhere }
+            Content(folder, (listed + here).toMutableList(), kept.remove(folder.id).orEmpty().filterKeys(isLeaving).toMutableMap()).also { it.movedAway = elsewhere }
         }
     }
 

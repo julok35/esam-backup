@@ -153,7 +153,7 @@ class QueueRunner(
                 if (outcome != null) {
                     journal.log("queue_ended", counts() + ("status" to outcome.status.name))
                     return outcome.takeIf { it.status == QueueStatus.FINISHED }
-                        ?: outcome.copy(damaged = damagedInDrive(queue.state.value.items, queue.state.value.loose.filter { it.isWrong }))
+                        ?: outcome.copy(damaged = damagedInDrive(queue.state.value.items, queue.state.value.loose))
                 }
             }
             lock.withLock { changed.awaitNanos(config.pollMs * 1_000_000) }
@@ -190,14 +190,16 @@ class QueueRunner(
 
     /**
      * Dans l'ordre de la file, les fichiers jamais essayés d'abord. Un petit passe à côté des gros, sans rien
-     * leur coûter ; l'inverse ferait attendre les petits que Julok a choisi d'envoyer en premier.
+     * leur coûter ; l'inverse ferait attendre les petits que Julok a choisi d'envoyer en premier. Ceux qui ont déjà attendu
+     * passent dans l'ordre de leur rendez-vous : sinon, un fichier dont le contenu est déjà en route passerait sans fin
+     * devant celui qu'il attend.
      */
     private fun next(): QueueItem? {
         val time = now()
         val leaving = flights.values.mapNotNullTo(HashSet()) { it.content }
         val ready = queue.state.value.items.filter {
             it.status == ItemStatus.PENDING && isDue(it, time) && !flights.containsKey(it.id) && content(it) !in leaving
-        }.sortedBy { it.attempts > 0 }
+        }.sortedWith(compareBy({ it.attempts > 0 || it.retryAtMs != 0L }, { it.retryAtMs }))
         val onlyBig = flights.isNotEmpty() && flights.values.all { it.big }
         val small = if (onlyBig) ready.firstOrNull { it.size <= config.bigFileBytes } else null
         return small ?: ready.firstOrNull()
@@ -301,11 +303,8 @@ class QueueRunner(
         config = config.upload,
         baseUrl = baseUrl,
         arrange = { state -> destination.arrange(item, state) },
-        onFolderGone = { state ->
-            // Drive a pu tout y recevoir avant la corbeille, sans contrôle : le fichier reviendrait avec le dossier.
-            queue.leave(state)
-            folderSeenGone(item)
-        },
+        onFolderGone = { folderSeenGone(item) },
+        onAbandoned = { queue.leave(it) },
         onRefusal = { refusal ->
             if (!refusal.noAnswer) lastAnswer = clock()
             if (refusal.httpCode == 403 || refusal.httpCode == 429) limit.onThrottled()
@@ -437,8 +436,12 @@ class QueueRunner(
         val renamed = wrong != null && destination.setAside(item.folderId, wrong)
         journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
         val left = wrong.takeUnless { renamed }
-        change(item) { it.copy(upload = it.upload.restarted()) }
-        if (left != null && queue.modify(item.id) { it.withDamaged(left) } == null) queue.leave(upload, isWrong = true) else queue.settled(upload)
+        // En une fois : l'appli tuée au milieu oublierait que ce fichier est faux.
+        val line = queue.modify(item.id) {
+            val again = if (it.folderId == item.folderId) it.copy(upload = it.upload.restarted()) else it
+            if (left != null) again.withDamaged(left) else again
+        }
+        if (left != null && line == null) queue.leave(upload, isWrong = true) else queue.settled(upload)
     }
 
     private fun QueueItem.withDamaged(copy: DamagedCopy) = copy(upload = upload.copy(damaged = (upload.damaged + copy).distinct()))
@@ -522,15 +525,16 @@ class QueueRunner(
             val known = items.flatMap { item -> item.upload.damaged.map { it to item } }
             val alone = loose.filter { it.isWrong }.mapNotNull { it.asDamaged }.filter { copy -> known.none { it.first.id == copy.id } }
             val wrong: List<Pair<DamagedCopy, QueueItem?>> = known + alone.map { it to null }
-            return listOfNotNull(wrongText(wrong), uncheckedText(loose.filterNot { it.isWrong }.map { it.upload.name })).joinToString(" ").ifEmpty { null }
+            return listOfNotNull(wrongText(wrong), uncheckedInDrive(loose)).joinToString(" ").ifEmpty { null }
         }
 
         /** Envois abandonnés en route, que Drive a pu recevoir quand même : ni bons ni faux tant qu'il ne répond pas. */
-        private fun uncheckedText(names: List<String>): String? {
+        fun uncheckedInDrive(loose: List<LooseCopy>): String? {
+            val names = loose.filterNot { it.isWrong }.map { it.upload.name }.distinct()
             if (names.isEmpty()) return null
             val more = names.size - MAX_FLIGHTS
             return "Dans Drive, l'appli n'a pas pu contrôler " + names.take(MAX_FLIGHTS).joinToString(", ") { "« $it »" } +
-                (if (more > 0) " et $more autre(s) fichier(s)" else "") + ", d'un envoi abandonné : ne vous y fiez pas. Elle réessaiera au prochain envoi."
+                (if (more > 0) " et $more autre(s) fichier(s)" else "") + ", d'un envoi abandonné : ne vous y fiez pas. Elle réessaiera quand un envoi se terminera."
         }
 
         private fun wrongText(wrong: List<Pair<DamagedCopy, QueueItem?>>): String? {

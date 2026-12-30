@@ -76,14 +76,16 @@ class DriveUpload(
      */
     private val arrange: (UploadState) -> Arrangement = { Arrangement.Send(it) },
     /** Le dossier de cet envoi commencé a quitté Drive : à oublier avant que [arrange] soit rappelé, sinon il le rendrait. */
-    private val onFolderGone: (UploadState) -> Unit = {},
+    private val onFolderGone: () -> Unit = {},
+    /** Envoi commencé que ce fichier ne suivra plus. Drive l'a peut-être reçu quand même. */
+    onAbandoned: (UploadState) -> Unit = {},
     /** Prévenu quand Google refuse pour l'instant, par exemple pour demander de ralentir. */
     onRefusal: (DriveException) -> Unit = {},
     http: () -> OkHttpClient,
 ) {
     private val context = UploadContext(
         source, store, tokens, DriveClient(tokens, baseUrl, control, minOf(config.checksumPollMs, DriveClient.CONFIRM_MS), http), http, baseUrl, control, progress,
-        journal, say, config, onRefusal,
+        journal, say, config, onRefusal, onAbandoned,
     )
 
     fun run(initial: UploadState): UploadResult {
@@ -139,12 +141,8 @@ class DriveUpload(
                 if (state.sessionUri != null) {
                     if (context.client.folderState(state.parentId).losesCopies) {
                         journal.log("folder_gone", mapOf("confirmed_bytes" to state.confirmedBytes))
-                        try {
-                            onFolderGone(state)
-                        } catch (e: IOException) {
-                            throw StateNotSavedException(e)
-                        }
-                        state = context.save(state.redirected())
+                        onFolderGone()
+                        state = context.abandon(state, state.redirected())
                     }
                 }
                 val arranged = arrange(state)
@@ -192,12 +190,7 @@ class DriveUpload(
         if (state.sha256 == sha256 && state.size == size) return context.save(state.copy(lastModified = modified))
 
         if (state.sessionUri != null) journal.log("source_changed_restart")
-        return context.save(
-            state.copy(
-                size = size, lastModified = modified, sha256 = sha256,
-                attemptId = UploadState.newAttemptId(), sessionUri = null, confirmedBytes = 0,
-            ),
-        )
+        return context.abandon(state, state.restarted().copy(size = size, lastModified = modified, sha256 = sha256))
     }
 
     private fun hash(size: Long): String {
@@ -295,7 +288,7 @@ class DriveUpload(
         }
         if (item.trashed) {
             // Il disparaîtra avec la corbeille : jamais compté, et renvoyé dans un dossier vivant.
-            context.save(state.redirected())
+            context.abandon(state, state.redirected())
             throw gone()
         }
         if (item.size == null || item.sha256 == null || state.sha256 == null) return null
@@ -306,7 +299,7 @@ class DriveUpload(
     /** Après un changement en cours de route, oblige la prochaine tentative à tout relire. */
     private fun forgetHash() {
         try {
-            context.store.load()?.let { context.store.save(it.copy(sha256 = null, sessionUri = null, confirmedBytes = 0)) }
+            context.store.load()?.let { context.abandon(it, it.restarted()) }
         } catch (e: IOException) {
             journal.log("state_not_saved", mapOf("type" to e.javaClass.simpleName))
         }

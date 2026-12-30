@@ -56,9 +56,11 @@ internal class LooseCheck(
     private val queue: UploadQueue, private val client: DriveClient, private val destination: Destination, private val journal: Journal,
     private val waitMs: Long, private val pollMs: Long, private val clock: () -> Long,
 ) {
-    private enum class Answer { SETTLED, ABSENT, UNKNOWN }
+    /** [PARTIAL] : il manque des octets, peut-être encore en route. [ABSENT] : Drive ne connaît pas ce fichier, ou pas encore. */
+    private enum class Answer { SETTLED, PARTIAL, ABSENT, UNKNOWN }
 
-    private var since: Long? = null
+    /** Premier contrôle de chaque exemplaire : un retardataire n'hérite pas du délai déjà usé par un autre. */
+    private val since = HashMap<String, Long>()
     private var nextAt = 0L
 
     /** Vrai s'il n'y a plus rien à attendre : tout est tranché, ou Drive a eu assez de temps pour répondre. */
@@ -66,10 +68,9 @@ internal class LooseCheck(
     fun isOver(): Boolean {
         val waiting = queue.state.value.loose.filterNot { it.isWrong }
         if (waiting.isEmpty()) return true
-        val start = since ?: clock().also { since = it }
         if (clock() < nextAt) return false
-        val last = clock() - start >= waitMs
         for (copy in waiting) {
+            val waited = clock() - since.getOrPut(copy.upload.attemptId, clock)
             val answer = try {
                 check(copy)
             } catch (_: UploadCancelledException) {
@@ -78,11 +79,16 @@ internal class LooseCheck(
                 journal.log("loose_error", mapOf("reason" to e.reason, "code" to e.httpCode))
                 Answer.UNKNOWN
             }
-            // Drive ne connaît ni l'envoi ni son fichier, même après l'attente : il n'a rien créé.
-            if (answer == Answer.SETTLED || answer == Answer.ABSENT && last) queue.settled(copy.upload)
+            val forgotten = when (answer) {
+                Answer.SETTLED -> true
+                Answer.PARTIAL -> waited >= minOf(waitMs, LAST_BYTES_MS)
+                Answer.ABSENT -> waited >= waitMs
+                Answer.UNKNOWN -> false
+            }
+            if (forgotten) queue.settled(copy.upload)
         }
         nextAt = clock() + pollMs
-        return last || queue.state.value.loose.all { it.isWrong }
+        return queue.state.value.loose.all { it.isWrong || clock() - since.getOrPut(it.upload.attemptId, clock) >= waitMs }
     }
 
     private fun check(copy: LooseCopy): Answer {
@@ -111,6 +117,8 @@ internal class LooseCheck(
         }
         // Même à la corbeille : l'appli conseille d'en sortir un dossier d'arrivée, et ce fichier reviendrait avec lui.
         val wanted = upload.expectedSha256 ?: upload.sha256
+        // Rien à quoi le comparer : ni bon ni faux, donc jamais renommé.
+        if (wanted == null || upload.size == null) return Answer.UNKNOWN
         val differs = item.size != null && item.size != upload.size || item.sha256 != null && item.sha256 != wanted
         if (!differs) return if (item.sha256 == null) Answer.UNKNOWN else Answer.SETTLED
         val renamed = destination.setAside(DamagedCopy(id, upload.name))
@@ -119,12 +127,12 @@ internal class LooseCheck(
         return if (renamed) Answer.SETTLED else Answer.UNKNOWN
     }
 
-    /** Null si Drive n'a pas tout reçu : il ne créera jamais ce fichier. */
+    /** Null si Drive ne créera jamais ce fichier. */
     private fun find(upload: UploadState): Pair<Answer, String?>? {
         upload.fileId?.let { return Answer.UNKNOWN to it }
         return when (val state = client.sessionState(upload.sessionUri ?: return null, upload.size ?: return null)) {
             is SessionState.Finished -> Answer.UNKNOWN to state.fileId
-            SessionState.Partial -> null
+            SessionState.Partial -> if (upload.size == 0L) null else Answer.PARTIAL to null
             SessionState.Full -> Answer.UNKNOWN to null
             SessionState.Lost -> try {
                 Answer.ABSENT to client.findUploaded(upload.attemptId, upload.parentId)?.id
@@ -134,5 +142,10 @@ internal class LooseCheck(
                 null
             }
         }
+    }
+
+    private companion object {
+        /** Une connexion coupée livre ses derniers octets en quelques secondes : inutile de retenir la fin d'envoi plus longtemps. */
+        const val LAST_BYTES_MS = 60_000L
     }
 }
