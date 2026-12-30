@@ -60,7 +60,7 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
         // L'envoi l'a retiré de l'index du SSD (BackupMemory.distrustChanged) : la sauvegarde le recopie donc, à côté.
         problem.startsWith(NOT_THE_CARD_COPY) -> group(
             "Le contenu sur le SSD n'est plus identique à celui de la carte. Rien n'est envoyé.",
-            "Gardez la carte : relancer l'envoi ne sert à rien. Refaites la sauvegarde de cette carte dans l'onglet Carte.",
+            "Gardez la carte. Refaites sa sauvegarde dans l'onglet Carte : relancer l'envoi ne sert à rien.",
             canRetry = false,
         ).copy(needsBackup = true)
         problem == UNREADABLE_LINE -> group(

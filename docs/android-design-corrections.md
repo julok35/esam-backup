@@ -99,6 +99,14 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 | Drive pas connecté | « Ouvrir l'onglet Envoi » en bouton plein | lecture du code, sans image |
 | Comparer les vitesses | État vide commun | `historique-3-comparaison` ; état vide sans image |
 
+## Troisième critique indépendante (34/40, audit 17/20)
+
+| Constat | Correction | Preuve |
+|---|---|---|
+| U-1 SSD plein : « Changer de SSD » ramenait à l'accueil, sans rien ouvrir | Le bouton ouvre le choix. SSD choisi : accueil, pour une nouvelle analyse. Choix annulé : rien ne bouge | test « SSD plein, le bouton ouvre le choix du SSD » |
+| U-3 Police doublée : « Refaites la sauvegarde » sous le bord | Le geste d'abord, la raison ensuite. La fin de la phrase se lit encore en défilant | `envoi-echecs-police-2` |
+| U-5 « Sans animal ni lieu : « à renommer » » peu clair | « Ni animal ni lieu : dossier « à renommer ». » | **carte-2-analysee** |
+
 ## Le diagnostic de départ, point par point
 
 | Point | Fait ? | Preuve |

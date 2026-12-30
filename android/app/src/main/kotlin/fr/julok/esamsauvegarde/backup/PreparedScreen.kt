@@ -50,16 +50,16 @@ import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.number
 
 @Composable
-internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) =
+internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean, onChangeSsd: () -> Unit) =
     // Les saisies survivent à un changement d'onglet, mais jamais à une autre analyse : ce serait peut-être une autre carte.
     key(System.identityHashCode(prepared)) {
-        if (prepared.plan.nothingNew) NothingNewScreen(ui, prepared, free) else InterventionScreen(ui, prepared, free)
+        if (prepared.plan.nothingNew) NothingNewScreen(ui, prepared, free) else InterventionScreen(ui, prepared, free, onChangeSsd)
     }
 
 internal fun cardTitle(prepared: PreparedBackup) = prepared.known?.label?.let { "Carte reconnue : $it" } ?: "Carte analysée"
 
 @Composable
-private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
+private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean, onChangeSsd: () -> Unit) {
     val context = LocalContext.current
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,13 +78,12 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
         name = prepared.known?.label != null,
         action = {
             if (!prepared.hasRoom) StatusLine("Pas assez de place sur le SSD", Tone.FAILURE, style = MaterialTheme.typography.bodyMedium)
-            else if (folder == null) StatusLine("Sans animal ni lieu : « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+            else if (folder == null) StatusLine("Ni animal ni lieu : dossier « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
             else Text(
                 unbreakable("Dossier : $folder"), color = EsamColors.text,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            // Un autre SSD demande une autre analyse : le choix se fait à l'accueil de l'onglet.
-            if (!prepared.hasRoom) MainAction("Changer de SSD", free) { BackupModel.leave() }
+            if (!prepared.hasRoom) MainAction("Changer de SSD", free, onClick = onChangeSsd)
             else MainAction(if (send) "Sauvegarder et envoyer" else "Sauvegarder", free, ui.busy) {
                 BackupModel.start(context, existing, animals, place, source, send, mobile)
             }
