@@ -39,6 +39,9 @@ import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.core.storage.VerificationChannel
 import java.io.FileOutputStream
 
+/** Une carte au loquet verrouillé est montée en lecture seule : elle est bien là. */
+private val MOUNTED = setOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)
+
 private fun gone(side: StorageSide) = StorageException(side, StorageProblem.DISCONNECTED, "support absent")
 
 private fun openToRead(resolver: ContentResolver, uri: Uri, side: StorageSide): ParcelFileDescriptor =
@@ -68,7 +71,7 @@ private class Root(context: Context, private val tree: Uri, private val side: St
     }
 
     private fun isMounted() = volumes.storageVolumes.any {
-        it.uuid.equals(tree.volumeId(), ignoreCase = true) && it.state == Environment.MEDIA_MOUNTED
+        it.uuid.equals(tree.volumeId(), ignoreCase = true) && it.state in MOUNTED
     }
 }
 
@@ -101,6 +104,7 @@ internal class SdCard(context: Context, private val tree: Uri) : CardSource {
 internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
     private val resolver = context.contentResolver
     private val memory = BackupMemory(context)
+    private val lostOnDrive = WithdrawnStore(context)
     private val root = Root(context, tree, SIDE)
     private val folders = Ssd(resolver, tree)
 
@@ -200,14 +204,25 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
     }
 
     override fun cleanLeftovers() {
+        var failure: StorageException? = null
         for (leftover in memory.leftovers.filter { it.volume.equals(tree.volumeId(), ignoreCase = true) }) {
-            val present = find(leftover.path + leftover.name)
-            // Nom exact, et seulement un nom provisoire de l'appli : au moindre doute, le fichier reste.
-            if (present != null && !present.isFolder && present.name == leftover.name && leftover.name.endsWith(TEMPORARY_SUFFIX)) {
-                storageCall(SIDE, "suppression de la copie incomplète") { DocumentsContract.deleteDocument(resolver, uri(present.id)) }
+            try {
+                clean(leftover)
+            } catch (e: StorageException) {
+                // Un reste abîmé par l'arrachement ne protège pas les suivants : il reste noté pour la prochaine fois.
+                failure = failure ?: e
             }
-            if (find(leftover.path + leftover.name) == null) memory.remove(leftover)
         }
+        failure?.let { throw it }
+    }
+
+    private fun clean(leftover: Leftover) {
+        val present = find(leftover.path + leftover.name)
+        // Nom exact, et seulement un nom provisoire de l'appli : au moindre doute, le fichier reste.
+        if (present != null && !present.isFolder && present.name == leftover.name && leftover.name.endsWith(TEMPORARY_SUFFIX)) {
+            storageCall(SIDE, "suppression de la copie incomplète") { DocumentsContract.deleteDocument(resolver, uri(present.id)) }
+        }
+        if (find(leftover.path + leftover.name) == null) memory.remove(leftover)
     }
 
     /** Connue par l'index, seul fichier dont la présence est sûre. */
@@ -219,6 +234,8 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
     }
 
     override fun isReachable() = root.isReachable()
+
+    override val withdrawn: Set<String> get() = lostOnDrive.hashes
 
     /**
      * Fichiers réellement présents pour chaque entrée : un seul, ou ses morceaux. Null s'il en manque un.

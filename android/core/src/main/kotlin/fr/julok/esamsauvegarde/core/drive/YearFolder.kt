@@ -9,3 +9,11 @@ fun yearFolderReminder(folderName: String, currentYear: Int): String? {
     if (year >= currentYear) return null
     return "Les envois vont encore dans le dossier « $year ». Choisissez le dossier « $currentYear » quand il existe."
 }
+
+/** Phrase à afficher si l'envoi partirait dans le dossier d'une autre année que celle de l'intervention, sinon null. */
+fun yearFolderMismatch(folderName: String, interventionYear: Int): String? {
+    val year = folderName.trim().takeIf(YEAR::matches)?.toInt() ?: return null
+    if (year == interventionYear) return null
+    return "L'intervention est de $interventionYear, mais l'envoi irait dans le dossier « $year ». " +
+        "Choisissez le dossier « $interventionYear » si elle doit y être rangée."
+}

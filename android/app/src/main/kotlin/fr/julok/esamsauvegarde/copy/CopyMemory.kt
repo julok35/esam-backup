@@ -26,7 +26,10 @@ internal class CopyMemory(context: Context) {
 
     var card: Uri?
         get() = store.getString("carte", null)?.toUri()
-        set(value) = store.edit(commit = true) { putString("carte", value?.toString()) }
+        set(value) = synchronized(CARD_LOCK) { store.edit(commit = true) { putString("carte", value?.toString()) } }
+
+    /** Sans effet si une autre carte a été choisie depuis que [seen] a été lu : le choix de l'utilisateur passe avant. */
+    fun replaceCard(seen: Uri?, found: Uri) = synchronized(CARD_LOCK) { if (card == seen) card = found }
 
     var ssd: Uri?
         get() = store.getString("ssd", null)?.toUri()
@@ -67,4 +70,9 @@ internal class CopyMemory(context: Context) {
 
     fun setUnplugged(unplugged: Boolean) =
         store.edit(commit = true) { putBoolean("copie-debranchee", unplugged) }
+
+    private companion object {
+        /** Commun à toutes les instances : l'écran et le contrôle régulier ont chacun la leur. */
+        val CARD_LOCK = Any()
+    }
 }

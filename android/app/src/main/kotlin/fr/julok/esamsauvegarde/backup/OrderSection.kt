@@ -5,17 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.MediaType
@@ -25,7 +20,10 @@ import fr.julok.esamsauvegarde.core.backup.sensorOf
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.ChoiceChip
 import fr.julok.esamsauvegarde.ui.FoldLine
+import fr.julok.esamsauvegarde.ui.Folded
+import fr.julok.esamsauvegarde.ui.Group
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.files
@@ -37,7 +35,7 @@ internal fun OrderFold(order: CopyOrder, toCopy: List<ImportCandidate>, onChange
     val shown = remember(toCopy, order) { order.limitedTo(toCopy.map { it.name }) }
     SectionTitle("Par quoi commencer ?")
     FoldLine(shown.label, open) { open = !open }
-    if (open) OrderSection(order, toCopy, onChange)
+    Folded(open) { OrderSection(order, toCopy, onChange) }
 }
 
 /** « Vidéos, Thermique (T), puis le reste. Les plus récents d'abord ». */
@@ -58,9 +56,11 @@ internal fun OrderSection(order: CopyOrder, toCopy: List<ImportCandidate>, onCha
         if (shown.hasPriority) toCopy.filter { shown.isFirst(it.name) } else null
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        RadioLine("Les plus anciens d'abord", !order.newestFirst) { onChange(order.copy(newestFirst = false)) }
-        RadioLine("Les plus récents d'abord", order.newestFirst) { onChange(order.copy(newestFirst = true)) }
-        if (types.isNotEmpty() || sensors.isNotEmpty()) Body("À faire passer en premier, si vous le voulez :")
+        Group(gap = 4.dp) {
+            RadioLine("Les plus anciens d'abord", !order.newestFirst) { onChange(order.copy(newestFirst = false)) }
+            RadioLine("Les plus récents d'abord", order.newestFirst) { onChange(order.copy(newestFirst = true)) }
+        }
+        if (types.isNotEmpty() || sensors.isNotEmpty()) Body("À copier en premier (facultatif) :")
         Chips(MediaType.entries.filter { it in types }, { it.label }, { it in order.types }) { onChange(order.toggle(it)) }
         Chips(Sensor.entries.filter { it in sensors }, { it.label }, { it in order.sensors }) { onChange(order.toggle(it)) }
         if (first != null) {
@@ -78,10 +78,7 @@ private fun <T> Chips(choices: List<T>, label: (T) -> String, selected: (T) -> B
     if (choices.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (choice in choices) {
-            FilterChip(
-                selected(choice), { onToggle(choice) }, { Text(label(choice), style = MaterialTheme.typography.titleMedium) },
-                Modifier.heightIn(min = 56.dp),
-            )
+            ChoiceChip(label(choice), selected(choice)) { onToggle(choice) }
         }
     }
 }

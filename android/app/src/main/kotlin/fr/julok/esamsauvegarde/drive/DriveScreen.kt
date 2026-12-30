@@ -1,32 +1,20 @@
 package fr.julok.esamsauvegarde.drive
 
-import fr.julok.esamsauvegarde.copy.CopyMemory
-import android.provider.DocumentsContract
-import android.content.Intent
-import android.content.Context
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.DocumentsContract
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,22 +22,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.core.drive.UploadState
+import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.CheckLine
+import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.MainAction
+import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.RadioLine
+import fr.julok.esamsauvegarde.ui.SecondaryAction
+import fr.julok.esamsauvegarde.ui.SectionTitle
+import fr.julok.esamsauvegarde.ui.StatusLine
+import fr.julok.esamsauvegarde.ui.Tone
 import kotlinx.coroutines.delay
 
 /** Essai A : connexion, dossier de test, puis envoi d'un gros fichier du SSD vers Drive. */
@@ -69,7 +61,7 @@ fun DriveScreen() {
         val scroll = rememberScrollState()
         val scrolling = if (constraints.hasBoundedHeight) Modifier.verticalScroll(scroll) else Modifier
         Column(
-            scrolling.fillMaxWidth().padding(16.dp),
+            scrolling.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Feedback(action, message)
@@ -99,14 +91,10 @@ private fun rememberPending(running: Boolean, upload: UploadState?): Boolean {
 }
 
 @Composable
-private fun Feedback(action: String?, message: ActionMessage?) {
-    val text = action ?: message?.text ?: return
-    val color = if (action == null && message?.isError == true) MaterialTheme.colorScheme.error
-    else MaterialTheme.colorScheme.onBackground
-    Text(
-        text, color = color, style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
+private fun Feedback(action: String?, message: ActionMessage?) = when {
+    action != null -> Notice(action, Tone.INFO)
+    message != null -> Notice(message.text, if (message.isError) Tone.FAILURE else Tone.INFO)
+    else -> Unit
 }
 
 @Composable
@@ -121,8 +109,8 @@ private fun ConnectionStep(settings: DriveSettings, enabled: Boolean) {
             Body("Dossier : ${folder.name}")
             Body("Choisir à nouveau remet à zéro le délai de 7 jours du point 3.")
         }
-        if (folder == null) MainButton("Se connecter et choisir le dossier", enabled, open)
-        else SecondButton("Changer de compte ou de dossier", enabled, open)
+        if (folder == null) MainAction("Se connecter et choisir le dossier", enabled, onClick = open)
+        else SecondaryAction("Changer de compte ou de dossier", enabled, onClick = open)
     }
 }
 
@@ -135,9 +123,14 @@ private fun FolderStep(settings: DriveSettings, enabled: Boolean) {
         else Body("Dossier de test : ${folder.name}")
         val run = { DriveEssay.testFolder(context) }
         val ready = enabled && settings.folder != null
-        if (folder == null) MainButton("Créer le dossier de test", ready, run)
-        else SecondButton("Recommencer avec un nouveau dossier", ready, run)
-        Body("L'appli ne supprime rien sur Drive : effacez ces dossiers à la main après les essais.")
+        // Un seul bouton plein à la fois : l'étape suivante.
+        if (folder == null && settings.folder != null) MainAction("Créer le dossier de test", ready, onClick = run)
+        else if (folder == null) {
+            SecondaryAction("Créer le dossier de test", false, onClick = run)
+            Detail("Faites d'abord le point 1.")
+        }
+        else SecondaryAction("Recommencer avec un nouveau dossier", ready, onClick = run)
+        Body("L'appli ne supprime rien dans Drive : effacez ces dossiers à la main après les essais.")
     }
 }
 
@@ -177,30 +170,34 @@ private fun UploadStep(
             running || pending -> {
                 if (!running) Body("L'envoi attend : réseau autorisé absent, ou autre essai en cours.")
                 Body("Fichier : ${upload?.name.orEmpty()}")
-                SecondButton("Arrêter l'envoi (reprise possible)", true) { DriveEssay.cancel(context) }
+                SecondaryAction("Arrêter l'envoi (reprise possible)", true) { DriveEssay.cancel(context) }
             }
             upload != null -> {
                 Body("Envoi interrompu : ${upload.name}")
                 Body(progressText(upload))
                 NetworkChoice(mobile, upload.size?.minus(upload.confirmedBytes)) { mobile = it }
-                MainButton("Reprendre l'envoi", enabled) { launch { DriveEssay.resumeUpload(context, mobile) } }
-                SecondButton("Oublier cet envoi", enabled) { DriveEssay.cancel(context, forget = true) }
-                Body("Oublier ne supprime rien, ni sur le SSD ni sur Drive.")
+                MainAction("Reprendre l'envoi", enabled) { launch { DriveEssay.resumeUpload(context, mobile) } }
+                SecondaryAction("Oublier cet envoi", enabled) { DriveEssay.cancel(context, forget = true) }
+                Body("Oublier ne supprime rien, ni sur le SSD ni dans Drive.")
             }
             else -> {
                 val file = settings.file
                 val choose = { picker.launch(arrayOf("*/*")) }
                 if (file == null) {
                     Body("Choisissez sur le SSD une vidéo de plus de 5 Go. Elle est seulement lue.")
-                    MainButton("Choisir un fichier du SSD", enabled, choose)
+                    if (settings.testFolder != null) MainAction("Choisir un fichier du SSD", enabled, onClick = choose)
+                    else SecondaryAction("Choisir un fichier du SSD", enabled, onClick = choose)
                 } else {
                     Body("Fichier : ${file.name} (${Formatter.formatFileSize(context, file.size)})")
                     if (file.size < FIVE_GB) Warning("Ce fichier fait moins de 5 Go : l'essai ne sera pas complet.")
-                    SecondButton("Choisir un autre fichier", enabled, choose)
+                    SecondaryAction("Choisir un autre fichier", enabled, onClick = choose)
                     NetworkChoice(mobile, file.size) { mobile = it }
                     SlowChoice(slow) { slow = it }
-                    MainButton("Envoyer vers le dossier de test", enabled && settings.testFolder != null) {
-                        launch { DriveEssay.startUpload(context, mobile, slow) }
+                    val send = { launch { DriveEssay.startUpload(context, mobile, slow) } }
+                    if (settings.testFolder != null) MainAction("Envoyer vers le dossier de test", enabled, onClick = send)
+                    else {
+                        SecondaryAction("Envoyer vers le dossier de test", false, onClick = send)
+                        Detail("Faites d'abord le point 2.")
                     }
                 }
             }
@@ -223,8 +220,8 @@ private fun progressText(upload: UploadState): String {
 @Composable
 private fun NetworkChoice(mobile: Boolean, bytes: Long?, onChange: (Boolean) -> Unit) {
     val context = LocalContext.current
-    Choice("Wi-Fi seulement", !mobile) { onChange(false) }
-    Choice("Wi-Fi et données mobiles", mobile) { onChange(true) }
+    RadioLine("Wi-Fi seulement", !mobile) { onChange(false) }
+    RadioLine("Wi-Fi et données mobiles", mobile) { onChange(true) }
     if (mobile) {
         val volume = bytes?.let { "jusqu'à ${Formatter.formatFileSize(context, it)}" } ?: "beaucoup"
         Warning("Cet envoi peut consommer $volume de données mobiles, un peu plus en cas de coupure.")
@@ -232,90 +229,45 @@ private fun NetworkChoice(mobile: Boolean, bytes: Long?, onChange: (Boolean) -> 
 }
 
 @Composable
-private fun Choice(label: String, selected: Boolean, onSelect: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
-@Composable
-private fun SlowChoice(slow: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .toggleable(value = slow, role = Role.Checkbox, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = slow, onCheckedChange = null)
-        Text(
-            "Ralentir pour durer au moins 2 heures (utile seulement pour le point 4)",
-            Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge,
-        )
-    }
-}
+private fun SlowChoice(slow: Boolean, onChange: (Boolean) -> Unit) =
+    CheckLine("Ralentir pour durer au moins 2 heures (utile seulement pour le point 4)", null, slow) { onChange(!slow) }
 
 @Composable
 private fun Checks(settings: DriveSettings, enabled: Boolean) {
     val context = LocalContext.current
     Step("Les quatre points à vérifier") {
-        CheckLine("1. Le dossier de l'année accepte dossiers et fichiers", settings.foldersAccepted)
-        CheckLine("2. Tout marche dans le Drive partagé", settings.inSharedDrive)
-        CheckLine("3. L'autorisation tient plus de 7 jours", settings.lastsSevenDays)
-        SecondButton("Vérifier l'autorisation", enabled && settings.email != null) {
+        Point("1. Le dossier de l'année accepte dossiers et fichiers", settings.foldersAccepted)
+        Point("2. Tout marche dans le Drive partagé", settings.inSharedDrive)
+        Point("3. L'autorisation tient plus de 7 jours", settings.lastsSevenDays)
+        SecondaryAction("Vérifier l'autorisation", enabled && settings.email != null) {
             DriveEssay.checkAuthorization(context)
         }
-        CheckLine("4. Le jeton se renouvelle seul, écran éteint, pendant un envoi", settings.renewsAlone)
+        Point("4. L'autorisation se renouvelle seule, écran éteint, pendant un envoi", settings.renewsAlone)
     }
 }
 
 @Composable
-private fun CheckLine(label: String, check: Check) {
-    val (word, color) = when (check.status) {
-        CheckStatus.TODO -> "À FAIRE" to MaterialTheme.colorScheme.onSurface
-        CheckStatus.OK -> "OK" to Color(0xFF4CD964)
-        CheckStatus.FAILED -> "ÉCHEC" to MaterialTheme.colorScheme.error
+private fun Point(label: String, check: Check) {
+    val (word, tone) = when (check.status) {
+        CheckStatus.TODO -> "À faire" to Tone.INFO
+        CheckStatus.OK -> "Vérifié" to Tone.SUCCESS
+        CheckStatus.FAILED -> "Échec" to Tone.FAILURE
     }
-    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        Text(word, color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-        if (check.detail.isNotEmpty()) Text(check.detail, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun Step(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            content()
-        }
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Body(label)
+        StatusLine(word, tone, style = MaterialTheme.typography.titleMedium)
+        if (check.detail.isNotEmpty()) Detail(check.detail)
     }
 }
 
 @Composable
-private fun Body(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge)
+private fun Step(title: String, content: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SectionTitle(title)
+    content()
+}
 
 @Composable
-private fun Warning(text: String) = Text(
-    "Attention : $text", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold,
-    style = MaterialTheme.typography.bodyLarge,
-)
-
-@Composable
-private fun MainButton(text: String, enabled: Boolean, onClick: () -> Unit) =
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
-    }
-
-@Composable
-private fun SecondButton(text: String, enabled: Boolean, onClick: () -> Unit) =
-    OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
-    }
+private fun Warning(text: String) = StatusLine(text, Tone.WARNING)
 
 /** Ouvre le sélecteur directement sur le SSD choisi dans l'essai B, pour ne pas prendre la carte par erreur. */
 private class OpenFromSsd : ActivityResultContracts.OpenDocument() {

@@ -1,14 +1,17 @@
 # ESAM Sauvegarde, appli Android
 
-Lots 1 à 4 du [cahier des charges](../CAHIER-DES-CHARGES.md) : essais de faisabilité, envoi vers Drive,
-sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
-[lot 1](../docs/android-lot-1-essais.md), [lots 2 à 4](../docs/android-lots-2-3-4-essais.md).
+Lots 1 à 5 du [cahier des charges](../CAHIER-DES-CHARGES.md) : essais de faisabilité, envoi vers Drive,
+sauvegarde d'une carte, enchaînement des deux, rangement dans Drive. Essais, point d'entrée :
+[fiche d'essais](../docs/android-essais-telephone.md) (puis [lot 1](../docs/android-lot-1-essais.md),
+[lots 2 à 4](../docs/android-lots-2-3-4-essais.md) et [lot 5](../docs/android-lot-5-essais.md)). [Fiche d'usage](../docs/android-fiche-usage.md),
+[notes de version](CHANGELOG.md). Rien de la version `0.9.2-lot5` n'est validé sur un téléphone.
 
 | Dossier | Contenu |
 |---|---|
 | `core/` | Logique sans Android, testée en JVM : `storage` (contrats), `copy` (copie et relecture), `drive` (client et envoi avec reprise), `metrics` (vitesse), `journal`, `naming`, `index` et `card` (règles de l'appli web, mêmes cas de test), `queue` (file d'envoi), `backup` (carte entière, ordre de copie, bilan), `presence` (voyants SD, SSD et Cloud de chaque fichier) |
 | `app/backup` | Sauvegarde : carte et SSD vus à travers Android, déroulement (`BackupJob`), mise en file des fichiers vérifiés (`QueueFeeder`), écran, choix de l'ordre (`OrderSection`) |
 | `app/send` | Envoi : file en base (Room), transfert lancé par l'utilisateur, lien avec la copie en cours (`QueueFeed`), écrans |
+| `app/desk` | Rangement dans Drive : favoris, recherche, renommer, déplacer, corbeille. Seulement les fichiers envoyés par l'appli |
 | `app/files` | Onglet Fichiers : noms des trois supports, contenu, voyants. Lecture seule |
 | `app/copy` | Essai B, service `dataSync` de toutes les copies, et lignes des trois supports dans les écrans : accès à la carte (lecture seule) et au SSD (ajout seulement) |
 | `app/drive` | Essai A : autorisation Google, transfert lancé par l'utilisateur |
@@ -18,6 +21,10 @@ sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
 Les règles de sécurité sont portées par les types de `core/storage/Storage.kt` : la carte n'a aucune
 méthode d'écriture, le SSD ne sait que créer du neuf, seul un fichier tout juste créé peut être abandonné.
 
+Repères : le bilan d'une carte est calculé par `core/backup/CardBalance.kt` (fiches dans `CardBook.kt`) ; la carte
+branchée en ce moment est suivie par `BackupModel` (`PluggedCard`), et seule elle peut être dite formatable. Le
+contrôle avant de partir est `app/send/SendCheck.kt`.
+
 ## Compiler
 
 Java 21 et le SDK Android (`platforms;android-37.1`, `build-tools;37.0.0`), avec `ANDROID_HOME` défini.
@@ -26,7 +33,7 @@ Java 21 et le SDK Android (`platforms;android-37.1`, `build-tools;37.0.0`), avec
 ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-Voir les écrans sans téléphone : `ScreensTest` et `FilesTest` parcourent l'appli avec des supports simulés et gardent une image de
+Voir les écrans sans téléphone : les classes `...ScreensTest` et `FilesTest` parcourent l'appli avec des supports simulés et gardent une image de
 chaque écran, si un dossier est donné.
 
 ```
@@ -36,6 +43,9 @@ ESAM_CAPTURES=/chemin/du/dossier ./gradlew :app:testDebugUnitTest --tests '*Scre
 Version signée : `ESAM_KEYSTORE_PROPERTIES=<fichier hors du dépôt> ./gradlew :app:assembleRelease`. Ce fichier
 donne `storeFile`, `storePassword`, `keyAlias` et `keyPassword`. **Jamais de clé ni de mot de passe dans le
 dépôt, qui est public.**
+
+Les tests d'écran partent d'une appli remise à neuf par la règle `FreshApp`
+(`app/src/test/kotlin/fr/julok/esamsauvegarde/FreshApp.kt`) : elle nomme les champs qu'elle vide.
 
 ## Choix des écrans
 
@@ -49,6 +59,20 @@ dépôt, qui est public.**
   accompagnent toujours la couleur.
 - Icônes : Material Icons de Google (licence Apache 2.0), copiées une à une dans `res/drawable` plutôt que
   d'ajouter une dépendance.
+
+## Choix du lot 5
+
+- Mise à la corbeille : la copie est retirée du bilan de la carte **avant** la demande à Google (`backup/Withdrawn.kt`).
+  Si l'appli s'arrête entre les deux, le bilan annonce une copie de moins, jamais une de trop. Refusée sans le SSD de la
+  carte ou sans la file d'envoi : une fiche ou un envoi arrivé rendrait plus tard la copie perdue.
+- Dossier ou fichier d'arrivée perdu : `FolderState.losesCopies` et `DriveException.isNotFound` décident seuls ce qui retire une
+  copie ; tout passe par `noticeGone`. « Vider la file » garde les arrivées dans la table `past` (`PastArrival`), avec leurs
+  identifiants Drive : privée, jamais dans un journal. Elle ne sert qu'à décompter, jamais à compter.
+- Un fichier déplacé porte une note avec son premier dossier : renvoyé, il est reconnu au lieu d'arriver en double.
+- Un rangement et un travail (copie, envoi) ne se croisent jamais : `RunHub.whileIdle`.
+- Un favori se choisit dans l'écran de Google, le seul moyen de donner accès à un dossier créé par un autre sans
+  demander l'accès complet au Drive.
+- Matériel comparé d'après le nom que le lecteur et le SSD donnent d'eux-mêmes en USB, sans numéro de série.
 
 ## Choix des lots 2 à 4
 
@@ -70,6 +94,9 @@ dépôt, qui est public.**
 
 - Le vert exige une empreinte identique (`core/presence/PresenceBook.kt`). « Même nom, même taille » reste orange
   fixe, et un support qui ne répond pas donne un voyant gris, jamais rouge.
+- Rouge ou neutre : neutre si la carte n'a aucune copie dans l'index de ce SSD, ou si sa sauvegarde est en cours. Dans
+  Drive, neutre si ni la file, ni les fiches des cartes, ni un homonyme dans Drive ne parlent d'un envoi. Index ou
+  fiches illisibles : la croix rouge reste.
 - Drive est lu en une seule recherche : avec `drive.file`, elle ne rend que les fichiers de l'appli. Le SSD est lu
   dossier par dossier, avec son index ; la carte, en entier.
 - Le nom des supports est celui du volume donné par Android, gardé sur le téléphone pour l'afficher débranché.

@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import fr.julok.esamsauvegarde.backup.BackupJob
+import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.run.RunHub
@@ -84,7 +85,9 @@ class CopyService : Service() {
             }
             return
         }
-        val session = RunHub.start(this, if (isBackup) RunKind.BACKUP else RunKind.COPY, title)
+        // L'historique nomme l'intervention et l'appareil. La notification, lisible téléphone verrouillé, garde [title].
+        val subject = if (isBackup) BackupMemory(this).operation?.target?.let { "${it.intervention} / ${it.source}" } else null
+        val session = RunHub.start(this, if (isBackup) RunKind.BACKUP else RunKind.COPY, subject ?: title)
         if (session == null) {
             CopyModel.error(CopyMessages.BUSY)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -113,7 +116,7 @@ class CopyService : Service() {
                 }
             } catch (error: Throwable) {
                 session.log("copy_crash", mapOf("type" to error.javaClass.simpleName))
-                session.finish(RunOutcome.FAILED, "Arrêt à cause d'une erreur de l'appli. Gardez la carte intacte et relancez.")
+                session.finish(RunOutcome.FAILED, "Arrêt à cause d'une erreur de l'appli. Gardez la carte intacte et recommencez.")
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
                 main.post { end(app) }

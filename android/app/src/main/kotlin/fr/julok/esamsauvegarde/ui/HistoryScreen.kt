@@ -6,31 +6,36 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.core.metrics.Phase
+import fr.julok.esamsauvegarde.core.metrics.Sample
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
+import fr.julok.esamsauvegarde.core.metrics.formatDuration
 import fr.julok.esamsauvegarde.core.metrics.formatRate
 import fr.julok.esamsauvegarde.run.JournalEntry
 import fr.julok.esamsauvegarde.run.JournalStore
@@ -41,9 +46,12 @@ import fr.julok.esamsauvegarde.run.label
 import fr.julok.esamsauvegarde.run.mainPhase
 import fr.julok.esamsauvegarde.run.outcomeGap
 import fr.julok.esamsauvegarde.run.outcomeLabel
+import fr.julok.esamsauvegarde.run.withoutFormatPermission
 import java.io.IOException
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +64,7 @@ internal fun HistoryScreen(runs: Runs) {
     var entries by remember { mutableStateOf<List<JournalEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    var comparing by rememberSaveable { mutableStateOf(false) }
     val active = runs.active.map { it.runId }
 
     // Relu à l'ouverture de l'écran, au début et à la fin d'un travail.
@@ -75,18 +84,32 @@ internal fun HistoryScreen(runs: Runs) {
         }
     }
 
+    if (comparing) {
+        BackHandler { comparing = false }
+        CompareScreen(entries.orEmpty(), onBack = { comparing = false })
+        return
+    }
     ScreenFrame("Historique") {
-        ListBody {
+        ListBody(gap = 0.dp) {
             error?.let { item { Notice(it) } }
             val list = entries
             when {
-                list == null -> item { Detail("Lecture de l'historique...") }
-                list.isEmpty() -> item { Body("Rien pour l'instant. Chaque sauvegarde et chaque envoi apparaîtra ici, avec son résultat.") }
-                else -> items(list, key = { it.runId }) { entry ->
-                    HistoryLine(
-                        entry, running = entry.runId in active, open = entry.runId == opened,
-                        onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
-                    )
+                list == null -> item { Loading("Lecture de l'historique...") }
+                list.isEmpty() -> item { EmptyState(R.drawable.ic_history, "Rien pour l'instant", "Chaque sauvegarde et chaque envoi apparaîtra ici, avec son résultat.") }
+                else -> {
+                    item(key = "comparer") { SecondaryAction("Comparer les vitesses") { comparing = true } }
+                    for ((day, ofDay) in list.groupBy { dayOf(it.summary.startedAt) }) {
+                        item(key = "jour-$day") {
+                            Text(dayName(day, LocalDate.now()), Modifier.padding(top = 24.dp, bottom = 4.dp).semantics { heading() }, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+                        }
+                        itemsIndexed(ofDay, key = { _, entry -> entry.runId }) { i, entry ->
+                            if (i > 0) Rule()
+                            HistoryLine(
+                                entry, running = entry.runId in active, open = entry.runId == opened,
+                                onToggle = { opened = if (opened == entry.runId) null else entry.runId }, onShare = { share(entry.runId) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -100,36 +123,69 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
     val kind = RunKind.entries.find { it.name == summary.kind }
     // Pas de fin écrite : l'appli a été fermée pendant le travail. Jamais présenté comme terminé.
     val outcome = RunOutcome.entries.find { it.name == summary.outcome } ?: RunOutcome.INTERRUPTED
-    val tone = if (running) Tone.INFO else outcome.tone
+    val tone = if (running) Tone.INFO else outcome.toneFor(kind)
     val stats = kind?.let { summary.phases.find { stats -> stats.phase == it.mainPhase } }
+    // Intervention et appareil, absents des sauvegardes faites par une version plus ancienne.
+    val subject = summary.title.takeIf { kind == RunKind.BACKUP && " / " in it }
     Column(
-        Modifier.fillMaxWidth().clip(PanelShape).background(EsamColors.surface)
-            .clickable(role = Role.Button, onClickLabel = if (open) "Cacher le détail" else "Voir le détail", onClick = onToggle).padding(16.dp),
+        Modifier.line()
+            .clickable(role = Role.Button, onClickLabel = if (open) "Cacher le détail" else "Voir le détail", onClick = onToggle).padding(horizontal = LINE_INSET, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Ico(tone.icon, tint = tone.color)
+        Row(horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
+            LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.titleMedium)
             Column(Modifier.weight(1f)) {
-                Text(kind?.label ?: "Travail", style = MaterialTheme.typography.titleMedium)
-                Text(if (running) "En cours" else outcomeLabel(outcome), color = tone.color, style = MaterialTheme.typography.bodyLarge)
-                Detail(listOfNotNull(displayDate(summary.startedAt), stats?.let { formatBytes(it.bytes) }).joinToString(", "))
+                Text(subject?.substringBefore(" / ") ?: kind?.label ?: "Travail", style = MaterialTheme.typography.titleMedium)
+                if (subject != null) Detail(meta(kind?.label, subject.substringAfter(" / ")))
+                Text(if (running) "En cours" else outcomeLabel(outcome, kind), color = EsamColors.of(tone), style = MaterialTheme.typography.bodyLarge)
+                Detail(meta(timeOf(summary.startedAt), stats?.let { formatBytes(it.bytes) }))
             }
+            FoldSign(open)
         }
-        if (open) {
-            if (summary.title.isNotBlank()) Detail(summary.title)
+        Folded(open) {
+            if (subject == null && summary.title.isNotBlank() && summary.title != kind?.label) Detail(summary.title)
             if (!running) {
                 outcomeGap(outcome)?.let { Body(it) }
-                summary.message.lines().filter { it.isNotBlank() }.forEach { Body(it) }
+                MessageLines(withoutFormatPermission(summary.message).lines())
             }
-            if (stats != null) Detail("Vitesse moyenne : ${formatRate(stats.averageSpeed)}, maximum : ${formatRate(stats.maxSpeed)}")
+            Detail(
+                listOfNotNull(
+                    stats?.let { "Vitesse moyenne : ${formatRate(it.averageSpeed)}" }, stats?.let { "Vitesse maximale : ${formatRate(it.maxSpeed)}" },
+                    "Durée : ${formatDuration(summary.lastElapsedMs)}",
+                    // Déjà sous le nom de l'intervention.
+                    summary.source.takeIf { subject == null }?.let { "Appareil : $it" },
+                    summary.networks.takeIf { it.isNotEmpty() }?.let { "Réseau : ${it.joinToString(" et ")}" }, summary.hardware?.let { "Matériel : $it" },
+                ).joinToString("\n"),
+            )
+            // Celle d'un travail en cours est dans son écran, à jour.
+            if (!running) SavedChart(entry.runId, showNetwork = kind?.mainPhase == Phase.UPLOAD)
             SecondaryAction("Partager le journal", onClick = onShare)
         }
     }
 }
 
-private fun displayDate(iso: String?): String = runCatching {
-    OffsetDateTime.parse(iso).format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm"))
-}.getOrDefault("Date inconnue")
+@Composable
+private fun SavedChart(runId: String, showNetwork: Boolean) {
+    val context = LocalContext.current
+    val samples by produceState<List<Sample>>(emptyList(), runId) {
+        value = withContext(Dispatchers.IO) { JournalStore(context.applicationContext).samples(runId) }
+    }
+    if (samples.isNotEmpty()) SpeedChart(samples, showNetwork = showNetwork)
+}
+
+private fun dayOf(iso: String?): LocalDate? = runCatching { OffsetDateTime.parse(iso).toLocalDate() }.getOrNull()
+
+private fun timeOf(iso: String?): String? = runCatching { OffsetDateTime.parse(iso).format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrNull()
+
+/** « Aujourd'hui », « Hier », puis la date en entier : on cherche d'abord un jour. */
+internal fun dayName(day: LocalDate?, today: LocalDate): String = when (day) {
+    null -> "Date inconnue"
+    today -> "Aujourd'hui"
+    today.minusDays(1) -> "Hier"
+    else -> day.format(DAY).replaceFirstChar { it.uppercase() }
+}
+
+private val DAY = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRENCH)
 
 /** Envoie le journal complet et son tableau à l'appli choisie, en lecture seule. */
 private suspend fun share(context: Context, store: JournalStore, runId: String) {

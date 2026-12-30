@@ -73,6 +73,7 @@ internal class UploadContext(
     val say: (String) -> Unit,
     val config: UploadConfig,
     val onRefusal: (DriveException) -> Unit = {},
+    val onAbandoned: (UploadState) -> Unit = {},
 ) {
     fun save(state: UploadState): UploadState {
         try {
@@ -81,6 +82,21 @@ internal class UploadContext(
             throw StateNotSavedException(e)
         }
         return state
+    }
+
+    /**
+     * Seul moyen de lâcher un envoi commencé pour [next]. Drive a pu tout en recevoir, avec des octets faux et le vrai
+     * nom : quelqu'un doit le savoir avant que ce fichier l'oublie.
+     */
+    fun abandon(old: UploadState, next: UploadState): UploadState {
+        if (old.sessionUri != null || old.fileId != null) {
+            try {
+                onAbandoned(old)
+            } catch (e: IOException) {
+                throw StateNotSavedException(e)
+            }
+        }
+        return save(next)
     }
 
     /** Lecture du SSD : toute erreur devient une [StorageException], jamais une panne de réseau. */
@@ -96,17 +112,22 @@ internal class UploadContext(
 /** Délais croissants avec aléa, remis à zéro dès que des octets avancent. */
 internal class Backoff(private val context: UploadContext) {
     private var attempts = 0
-    private var lastProgress = System.nanoTime()
+
+    /**
+     * Premier refus depuis le dernier progrès. Le temps passé à envoyer ne compte pas : une requête d'une
+     * demi-heure coupée à la fin a droit aux mêmes essais qu'une autre.
+     */
+    private var firstFailure = 0L
 
     fun reset() {
         attempts = 0
-        lastProgress = System.nanoTime()
     }
 
     fun pause(cause: IOException) {
         val config = context.config
         if (cause is DriveException) context.onRefusal(cause)
-        if (elapsedMs() >= config.maxStallMs) throw StalledException(cause)
+        if (attempts == 0) firstFailure = System.nanoTime()
+        else if (elapsedMs() >= config.maxStallMs) throw StalledException(cause)
         val ceiling = (config.backoffBaseMs shl attempts.coerceAtMost(20)).coerceAtMost(config.backoffMaxMs)
         attempts++
         val delay = (ceiling * Random.nextDouble(0.5, 1.0)).toLong()
@@ -114,7 +135,7 @@ internal class Backoff(private val context: UploadContext) {
         context.control.pause(maxOf(delay, asked))
     }
 
-    private fun elapsedMs() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastProgress)
+    private fun elapsedMs() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - firstFailure)
 
     private companion object {
         const val MAX_RETRY_AFTER_MS = 10 * 60_000L
@@ -224,7 +245,19 @@ internal class ResumableUploader(private val context: UploadContext) {
     /** Session expirée ou inconnue : peut-être parce que l'envoi était en fait terminé. */
     private fun replaceSession() {
         context.journal.log("session_lost", mapOf("confirmed_bytes" to state.confirmedBytes))
-        findFinished()?.let { return finish(it) }
+        val finished = try {
+            findFinished()
+        } catch (e: DriveException) {
+            // Le dossier lui-même n'existe plus.
+            if (e.httpCode != 404) throw e
+            null
+        }
+        finished?.let { return finish(it) }
+        if (context.client.folderState(state.parentId).losesCopies) {
+            // Rouvrir ici enverrait tout dans la corbeille : l'arrivée doit être choisie de nouveau.
+            context.abandon(state, state.redirected())
+            throw DriveUpload.gone()
+        }
         if (++lostSessions > config.maxLostSessions) {
             throw DriveException(
                 DriveErrorKind.ACTION_REQUIRED, "sessionLost",
@@ -234,7 +267,8 @@ internal class ResumableUploader(private val context: UploadContext) {
         bestConfirmed = 0
         stuckAtEnd = 0
         context.say("Drive ne connaît plus cet envoi. Ce fichier est repris au début.")
-        save(state.copy(sessionUri = null, confirmedBytes = 0))
+        // Introuvable à l'instant ne veut pas dire jamais créé : l'ancien envoi garde sa propre marque.
+        context.abandon(state, state.redirected()).also { state = it }
     }
 
     private fun findFinished(): String? {
@@ -276,7 +310,7 @@ internal class ResumableUploader(private val context: UploadContext) {
 
     /** Google : un 4xx sans autre explication pendant l'envoi demande d'ouvrir une nouvelle session. */
     private fun retryInNewSession(error: DriveException) {
-        val worthTrying = error.isUnknown && error.httpCode != 403 && state.sessionUri != null
+        val worthTrying = error.isUnknown && error.httpCode != null && error.httpCode != 403 && state.sessionUri != null
         if (!worthTrying || lostSessions >= config.maxLostSessions) throw error
         try {
             replaceSession()
@@ -447,7 +481,7 @@ internal class ResumableUploader(private val context: UploadContext) {
     }
 
     private companion object {
-        val RANGE = Regex("bytes=0-(\\d{1,18})")
+        val RANGE = Regex("(?:bytes=)?0-(\\d{1,18})")
         const val MAX_REFUSED_TOKENS = 3
         const val MAX_STUCK_AT_END = 30
         const val MIN_SLOW_CHUNK = 16L * 1024

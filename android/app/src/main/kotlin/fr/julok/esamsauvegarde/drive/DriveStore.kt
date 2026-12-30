@@ -10,6 +10,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -82,6 +83,8 @@ data class DriveFolder(val id: String, val name: String, val driveId: String?)
 
 data class ChosenFile(val uri: String, val name: String, val mimeType: String, val size: Long)
 
+private const val MAX_RECENTS = 5
+
 internal const val RENEWAL_FAILED = "échec:"
 
 data class DriveSettings(
@@ -89,6 +92,8 @@ data class DriveSettings(
     val email: String? = null,
     val consentAtMs: Long? = null,
     val folder: DriveFolder? = null,
+    /** Dossiers désignés avant [folder] avec le même compte, du plus récent au plus ancien. */
+    val olderFolders: List<DriveFolder> = emptyList(),
     val testFolder: DriveFolder? = null,
     val file: ChosenFile? = null,
     val foldersAccepted: Check = Check(),
@@ -100,7 +105,35 @@ data class DriveSettings(
      * Google a demandé une action : cet envoi ne pourra plus jamais valider le point 4.
      */
     val renewedScreenOffRunId: String? = null,
+    /** Dossiers gardés par Julok, dont ceux créés par un autre bénévole et désignés une fois. */
+    val favorites: List<DriveFolder> = emptyList(),
+    /** Derniers dossiers ouverts, le plus récent d'abord. */
+    val recents: List<DriveFolder> = emptyList(),
 ) {
+    /**
+     * Dossier où ranger une intervention de cette année : celui de son année s'il a déjà été désigné, même
+     * si un autre l'a remplacé depuis. À défaut le dossier actuel : un envoi mal rangé vaut mieux que pas d'envoi.
+     */
+    fun folderFor(year: Int): DriveFolder? =
+        (listOfNotNull(folder) + olderFolders).firstOrNull { it.name.trim() == year.toString() } ?: folder
+
+    /** Remplace le dossier de l'année sans oublier les précédents. */
+    fun choosing(next: DriveFolder): DriveSettings = copy(
+        folder = next,
+        olderFolders = (listOfNotNull(folder) + olderFolders).distinctBy { it.id }.filter { it.id != next.id },
+    )
+
+    fun withRecent(folder: DriveFolder) =
+        if (folder.id == this.folder?.id) this else copy(recents = (listOf(folder) + recents.filter { it.id != folder.id }).take(MAX_RECENTS))
+
+    /** Remplace aussi l'ancien nom d'un dossier déjà en favori. */
+    fun withFavorite(folder: DriveFolder) = copy(favorites = favorites.filter { it.id != folder.id } + folder)
+
+    fun withoutFavorite(id: String) = copy(favorites = favorites.filter { it.id != id })
+
+    /** Oublie un ancien dossier qui ne reçoit plus rien : il reviendrait sinon pour les interventions de son année. */
+    fun forgetting(id: String): DriveSettings = copy(olderFolders = olderFolders.filter { it.id != id })
+
     override fun toString() = "DriveSettings(connecté=${email != null})"
 }
 
@@ -120,6 +153,7 @@ class DriveSettingsStore private constructor(context: Context) {
         put("email", settings.email)
         put("consentAtMs", settings.consentAtMs)
         put("folder", settings.folder?.let(::encodeFolder))
+        put("olderFolders", JSONArray(settings.olderFolders.map(::encodeFolder)))
         put("testFolder", settings.testFolder?.let(::encodeFolder))
         put(
             "file",
@@ -132,6 +166,8 @@ class DriveSettingsStore private constructor(context: Context) {
         put("lastsSevenDays", encodeCheck(settings.lastsSevenDays))
         put("renewsAlone", encodeCheck(settings.renewsAlone))
         put("renewedScreenOffRunId", settings.renewedScreenOffRunId)
+        put("favorites", JSONArray(settings.favorites.map(::encodeFolder)))
+        put("recents", JSONArray(settings.recents.map(::encodeFolder)))
     }.toString()
 
     private fun decode(text: String): DriveSettings? = try {
@@ -140,6 +176,10 @@ class DriveSettingsStore private constructor(context: Context) {
             email = json.textOrNull("email"),
             consentAtMs = if (json.has("consentAtMs")) json.getLong("consentAtMs") else null,
             folder = json.optJSONObject("folder")?.let(::decodeFolder),
+            // Absent des réglages d'une version plus ancienne.
+            olderFolders = json.optJSONArray("olderFolders")?.let { list ->
+                List(list.length()) { decodeFolder(list.getJSONObject(it)) }
+            }.orEmpty(),
             testFolder = json.optJSONObject("testFolder")?.let(::decodeFolder),
             file = json.optJSONObject("file")?.let {
                 ChosenFile(it.getString("uri"), it.getString("name"), it.getString("mimeType"), it.getLong("size"))
@@ -149,6 +189,8 @@ class DriveSettingsStore private constructor(context: Context) {
             lastsSevenDays = decodeCheck(json.optJSONObject("lastsSevenDays")),
             renewsAlone = decodeCheck(json.optJSONObject("renewsAlone")),
             renewedScreenOffRunId = json.textOrNull("renewedScreenOffRunId"),
+            favorites = decodeFolders(json.optJSONArray("favorites")),
+            recents = decodeFolders(json.optJSONArray("recents")),
         )
     } catch (_: JSONException) {
         null
@@ -159,6 +201,8 @@ class DriveSettingsStore private constructor(context: Context) {
 
     private fun decodeFolder(json: JSONObject) =
         DriveFolder(json.getString("id"), json.getString("name"), json.textOrNull("driveId"))
+
+    private fun decodeFolders(json: JSONArray?) = List(json?.length() ?: 0) { decodeFolder(checkNotNull(json).getJSONObject(it)) }
 
     private fun encodeCheck(check: Check) = JSONObject().put("status", check.status.name).put("detail", check.detail)
 

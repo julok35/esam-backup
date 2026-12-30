@@ -7,8 +7,8 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.system.Os
 import fr.julok.esamsauvegarde.core.copy.PickedFolder
-import fr.julok.esamsauvegarde.core.copy.TEMPORARY_SUFFIX
 import fr.julok.esamsauvegarde.core.copy.VolumeRules
+import fr.julok.esamsauvegarde.core.copy.temporaryName
 import fr.julok.esamsauvegarde.core.storage.AppendOnlyFolder
 import fr.julok.esamsauvegarde.core.storage.IncompleteFile
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -102,7 +102,7 @@ internal class SsdFolder(
         }
         // Le reste d'une copie coupée net garde son nom : il n'est ni repris ni écrasé.
         val temporaryName = generateSequence(1) { it + 1 }
-            .map { if (it == 1) finalName + TEMPORARY_SUFFIX else "$finalName.$it$TEMPORARY_SUFFIX" }
+            .map { temporaryName(finalName, it) }
             .first { VolumeRules.foldName(it) !in present }
         onCreating(temporaryName)
         val uri = createDocument(resolver, tree, folderId, "application/octet-stream", temporaryName)

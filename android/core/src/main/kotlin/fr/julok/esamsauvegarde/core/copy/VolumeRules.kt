@@ -1,10 +1,15 @@
 package fr.julok.esamsauvegarde.core.copy
 
+import fr.julok.esamsauvegarde.core.naming.fitName
 import java.text.Normalizer
 import java.util.Locale
 
 /** Ajouté au nom d'une copie tant qu'elle n'est pas terminée et vérifiée. */
 const val TEMPORARY_SUFFIX = ".esam-partiel"
+
+/** Nom provisoire de [finalName] au [attempt]-ième essai, à partir de 1. Jamais trop long pour Android. */
+fun temporaryName(finalName: String, attempt: Int): String =
+    fitName(finalName, if (attempt == 1) TEMPORARY_SUFFIX else ".$attempt$TEMPORARY_SUFFIX")
 
 /** Dossier choisi par l'utilisateur, tel que décrit par Android. */
 data class PickedFolder(
@@ -58,7 +63,7 @@ object VolumeRules {
      */
     fun ssdConfirmation(ssd: PickedFolder): String? {
         if (ssd.isEsamFolder) {
-            return "L'appli va écrire dans le dossier ESAM du support « ${ssd.volume} ». Est-ce bien le SSD, et non une " +
+            return "L'appli va écrire dans le dossier ESAM d'un support ${named(ssd.volume)}. Est-ce bien le SSD, et non une " +
                 "carte mémoire ?"
         }
         if (ssd.has("ESAM") && ssd.cameraFolder() == null) return null
@@ -67,8 +72,13 @@ object VolumeRules {
             else -> "Il contient : " + ssd.subfolders.take(SHOWN_FOLDERS).joinToString(", ") +
                 (if (ssd.subfolders.size > SHOWN_FOLDERS) "..." else ".")
         }
-        return "L'appli va écrire sur le support « ${ssd.volume} ». $content Est-ce bien le SSD, et non une carte mémoire ?"
+        return "L'appli va écrire sur un support ${named(ssd.volume)}. $content Est-ce bien le SSD, et non une carte mémoire ?"
     }
+
+    /** « 9999-0000 » est un numéro donné par Android à un support sans nom. */
+    private fun named(volume: String) = if (VOLUME_NUMBER.matches(volume)) "sans nom ($volume)" else "nommé « $volume »"
+
+    private val VOLUME_NUMBER = Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
 
     private fun PickedFolder.cameraFolder() = subfolders.firstOrNull { CAMERA_FOLDER.matches(it) }
 

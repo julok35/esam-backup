@@ -27,6 +27,7 @@ object JournalEvents {
     const val RESUME = "resume"
     const val SAMPLE = "sample"
     const val END = "end"
+    const val CARD = "card"
 }
 
 data class JournalLine(val time: String, val elapsedMs: Long, val event: String, val data: JsonObject)
@@ -42,6 +43,12 @@ data class JournalSummary(
     val message: String,
     val lastElapsedMs: Long,
     val phases: List<PhaseStats>,
+    /** Réseaux utilisés pendant l'envoi, dans l'ordre. Vide pour une copie. */
+    val networks: Set<String> = emptySet(),
+    /** Matériel USB branché au départ, tel qu'il se nomme lui-même. */
+    val hardware: String? = null,
+    /** Appareil d'où vient la carte, saisi par Julok. */
+    val source: String? = null,
 )
 
 /** Contenu d'une mesure dans le journal. L'inverse est [sampleOf]. */
@@ -54,6 +61,7 @@ fun sampleData(sample: Sample, thermalHeadroom: Float? = null): Map<String, Any?
     "network" to sample.device.network,
     "screenOn" to sample.device.screenOn,
     "charging" to sample.device.charging,
+    "battery" to sample.device.battery,
 )
 
 /** Contenu du bilan d'une phase dans l'événement de fin. */
@@ -92,6 +100,9 @@ object JournalReader {
         var message = ""
         var lastMs = 0L
         var previousSampleMs = 0L
+        var hardware: String? = null
+        var source: String? = null
+        val networks = LinkedHashSet<String>()
         val phases = LinkedHashMap<Phase, PhaseStats>()
 
         forEachLine(file) { line ->
@@ -101,14 +112,17 @@ object JournalReader {
                 JournalEvents.START, JournalEvents.RESUME -> {
                     kind = line.data.text("kind") ?: kind
                     title = line.data.text("title") ?: title
+                    hardware = line.data.text("usb") ?: hardware
                     // Un essai repris n'est plus terminé, quelle qu'ait été sa fin précédente.
                     outcome = null
                     message = ""
                     previousSampleMs = line.elapsedMs
                 }
+                JournalEvents.CARD -> source = line.data.text("source") ?: source
                 JournalEvents.SAMPLE -> sampleOf(line)?.let { sample ->
                     addSample(phases, sample, (line.elapsedMs - previousSampleMs).coerceAtLeast(0))
                     previousSampleMs = line.elapsedMs
+                    if (sample.phase == Phase.UPLOAD && sample.bytesPerSecond > 0) sample.device.network?.let(networks::add)
                     onSample(sample)
                 }
                 JournalEvents.END -> {
@@ -119,7 +133,7 @@ object JournalReader {
                 }
             }
         }
-        return JournalSummary(startedAt, kind, title, outcome, message, lastMs, phases.values.toList())
+        return JournalSummary(startedAt, kind, title, outcome, message, lastMs, phases.values.toList(), networks, hardware, source)
     }
 
     fun sampleOf(line: JournalLine): Sample? {
@@ -135,6 +149,7 @@ object JournalReader {
                 network = data.text("network"),
                 screenOn = data.primitive("screenOn")?.booleanOrNull,
                 charging = data.primitive("charging")?.booleanOrNull,
+                battery = data.primitive("battery")?.intOrNull,
             ),
         )
     }
@@ -150,7 +165,7 @@ object JournalReader {
     fun exportCsv(file: File, output: Writer) {
         // Marque d'encodage : sans elle, Excel abîme les accents.
         output.append('\uFEFF')
-        output.append("Date et heure;Temps (s);Phase;Volume (Mo);Vitesse (Mo/s);État thermique;Réseau;Écran;Alimentation\r\n")
+        output.append("Date et heure;Temps (s);Phase;Volume (Mo);Vitesse (Mo/s);État thermique;Réseau;Écran;Alimentation;Batterie (%)\r\n")
         forEachLine(file) { line ->
             val sample = sampleOf(line) ?: return@forEachLine
             val cells = listOf(
@@ -163,6 +178,7 @@ object JournalReader {
                 sample.device.network ?: "Aucun",
                 when (sample.device.screenOn) { true -> "Allumé"; false -> "Éteint"; null -> "Inconnu" },
                 when (sample.device.charging) { true -> "En charge"; false -> "Sur batterie"; null -> "Inconnu" },
+                sample.device.battery?.toString() ?: "Inconnu",
             )
             cells.joinTo(output, ";", postfix = "\r\n") { it.replace(';', ',') }
         }

@@ -48,14 +48,14 @@ class GoogleAuth(context: Context) : AccessTokens {
     }
 
     /** Jeton obtenu sans écran, toujours pour le compte choisi à la connexion. */
-    override fun current(): String {
+    override fun current(): String = silently {
         val email = settings.settings.value.email ?: throw needsUser("notConnected")
         val result = await(client.authorize(baseRequest().setAccount(Account(email, GOOGLE_ACCOUNT)).build()))
         if (result.hasResolution()) throw needsUser("consentNeeded")
-        return result.accessToken ?: throw needsUser("noToken")
+        result.accessToken ?: throw needsUser("noToken")
     }
 
-    override fun invalidate(rejected: String) {
+    override fun invalidate(rejected: String) = silently<Unit> {
         await(client.clearToken(ClearTokenRequest.builder().setToken(rejected).build()))
     }
 
@@ -78,6 +78,12 @@ class GoogleAuth(context: Context) : AccessTokens {
         throw temporary("timeout", e)
     }
 
+    private fun <T> silently(action: () -> T): T = try {
+        action()
+    } catch (e: DriveException) {
+        throw duringSend(e)
+    }
+
     companion object {
         private const val DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
         private const val GOOGLE_ACCOUNT = "com.google"
@@ -89,22 +95,36 @@ class GoogleAuth(context: Context) : AccessTokens {
 
         private fun needsUser(reason: String) = DriveException(
             DriveErrorKind.AUTHORIZATION_REQUIRED, reason,
-            "Google demande votre accord. Ouvrez l'appli et reconnectez-vous à l'étape 1.",
+            "Google demande votre accord. Ouvrez l'appli, puis reconnectez-vous dans l'onglet Envoi.",
         )
 
         private fun temporary(reason: String, cause: Throwable) = DriveException(
             DriveErrorKind.TEMPORARY, reason,
-            "Google n'a pas pu répondre (code : $reason). Si le réglage Google Cloud n'est pas encore fait, ou date " +
-                "de moins de quelques heures, c'est la cause la plus probable. Sinon, vérifiez le réseau.",
-            cause = cause,
+            "Google n'a pas répondu. Vérifiez le réseau, puis réessayez. Si cela continue, prévenez le " +
+                "responsable de l'appli (code : $reason).",
+            cause = cause, noAnswer = true,
         )
 
         private fun notConfigured(reason: String, cause: Throwable) = DriveException(
             DriveErrorKind.ACTION_REQUIRED, reason,
-            "Google ne reconnaît pas cette appli (code : $reason). Le réglage Google Cloud n'est pas fait, ou pas " +
-                "encore pris en compte. Vérifiez le client Android : package fr.julok.esamsauvegarde et empreinte SHA-1.",
+            "Google ne reconnaît pas cette appli. Prévenez son responsable (code : $reason). Pour lui : réglage " +
+                "Google Cloud pas fait, ou pas encore pris en compte. Vérifier le client Android : package fr.julok.esamsauvegarde et empreinte SHA-1.",
             cause = cause,
         )
+
+        /**
+         * Même erreur, mais pour un jeton demandé sans écran, en plein envoi. Elle ne vient d'aucun fichier : un
+         * vrai refus arrête toute la file, une panne des services Google se réessaie.
+         */
+        internal fun duringSend(error: DriveException): DriveException {
+            if (error.kind != DriveErrorKind.ACTION_REQUIRED) return error
+            val refusal = error.reason == "accessDenied" || error.reason.endsWith("-28444") ||
+                error.reason == "google${CommonStatusCodes.DEVELOPER_ERROR}"
+            return DriveException(
+                if (refusal) DriveErrorKind.AUTHORIZATION_REQUIRED else DriveErrorKind.TEMPORARY,
+                error.reason, error.userMessage, cause = error, noAnswer = !refusal,
+            )
+        }
 
         /** Traduit une erreur des services Google. Le texte d'origine n'est jamais montré ni noté. */
         fun explain(error: Throwable): DriveException {

@@ -3,12 +3,14 @@ package fr.julok.esamsauvegarde.core.backup
 import fr.julok.esamsauvegarde.core.card.CardFile
 import fr.julok.esamsauvegarde.core.card.CardFingerprint
 import fr.julok.esamsauvegarde.core.card.CardRecord
+import fr.julok.esamsauvegarde.core.card.CardStatus
 import fr.julok.esamsauvegarde.core.card.cardFingerprint
 import fr.julok.esamsauvegarde.core.card.matchCard
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.ImportPlan
+import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
-import fr.julok.esamsauvegarde.core.index.planImport
+import fr.julok.esamsauvegarde.core.index.planCard
 import fr.julok.esamsauvegarde.core.naming.RESCUE_FOLDER
 import fr.julok.esamsauvegarde.core.naming.fallbackInterventionName
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
@@ -40,6 +42,8 @@ class CardScan(
     val files: List<ScannedFile>,
     /** Dossiers et fichiers que le téléphone n'arrive pas à lire. */
     val unreadable: List<String>,
+    /** Parcours arrêté avant la fin : cette liste ne dit pas tout, rien ne peut être annoncé terminé. */
+    val isPartial: Boolean = false,
 ) {
     val bytes: Long get() = files.sumOf { it.candidate.size }
 
@@ -76,7 +80,7 @@ class CardScan(
             }
             // Android rend une liste vide, sans erreur, pour une carte retirée en cours de parcours.
             card.children(card.rootId)
-            return CardScan(files.sortedWith(compareBy({ it.candidate.mtime }, { it.candidate.relativePath })), unreadable)
+            return CardScan(files.sortedWith(compareBy({ it.candidate.mtime }, { it.candidate.relativePath })), unreadable, isPartial = folders.isNotEmpty())
         }
     }
 }
@@ -87,25 +91,66 @@ class PreparedBackup(
     val index: MediaIndex,
     val plan: ImportPlan,
     val fingerprint: CardFingerprint,
-    /** Fiche de la carte si elle a déjà été sauvegardée. */
-    val known: CardRecord?,
+    /** Fiche telle qu'elle est écrite sur le SSD. */
+    internal val record: CardRecord?,
     val warning: String?,
     /** Place libre sur le SSD, si le téléphone la connaît. */
     val freeBytes: Long?,
+    /** Moment où la carte a été lue. */
+    val readAtMs: Long = 0,
+    /** Copies connues dont le dossier du SSD ne se lit pas pour l'instant : pas comptées, mais pas oubliées. */
+    internal val unread: List<IndexEntry> = emptyList(),
+    /** Copies que l'index écrit sur le SSD connaît, mais dont le fichier a disparu. */
+    internal val gone: List<IndexEntry> = emptyList(),
 ) {
     val hasRoom: Boolean get() = freeBytes == null || freeBytes > plan.summary.copy.bytes
 
+    /** Faux après [FRESH_MS] : la carte a pu repartir dans l'appareil et revenir avec d'autres fichiers. */
+    fun isFresh(nowMs: Long): Boolean = nowMs - readAtMs in 0..FRESH_MS
+
+    /** Même carte, avec le SSD tel qu'il est maintenant : il a pu changer depuis l'analyse. N'écrit rien. */
+    fun against(ssd: BackupStore): PreparedBackup = build(scan, fingerprint, IndexStore(ssd).peek(), ssd, warning, readAtMs)
+
+    /** Bilan de cette carte, telle qu'elle vient d'être lue. */
+    val balance: CardBalance by lazy { CardBalance.of(this) }
+
+    /**
+     * Fiche de la carte si elle a déjà été sauvegardée. « Archivée » date du dernier envoi : ce statut n'est gardé
+     * que si tout ce qui est sur la carte aujourd'hui a bien ses deux copies.
+     */
+    val known: CardRecord? by lazy {
+        record?.let { if (it.status != CardStatus.SAVED && balance.state != CardState.TWO_COPIES) it.copy(status = CardStatus.SAVED) else it }
+    }
+
     companion object {
+        private const val FRESH_MS = 120_000L
+        private const val CARDS_UNREADABLE = "Les fiches des cartes ne se lisent plus sur ce SSD : l'appli ne peut plus confirmer " +
+            "les deux copies. Vos fichiers déjà copiés sont toujours là. Gardez toutes les cartes."
+
+        /** Pour reconnaître la carte branchée et donner son bilan : n'écrit rien, même si l'index est abîmé. */
+        fun inspect(card: CardSource, ssd: BackupStore, nowMs: Long, stop: () -> Boolean = { false }): PreparedBackup {
+            val scan = CardScan.of(card, stop)
+            return build(scan, fingerprint(card, scan), IndexStore(ssd).peek(), ssd, null, nowMs)
+        }
+
         fun prepare(card: CardSource, ssd: BackupStore, nowMs: Long, stop: () -> Boolean = { false }): PreparedBackup {
             val scan = CardScan.of(card, stop)
-            val store = IndexStore(ssd)
-            val loaded = store.load(nowMs)
-            val index = store.dropMissing(loaded.index, scan.files.mapTo(HashSet()) { it.candidate.size })
-            val fingerprint = cardFingerprint(card.label, scan.files.map { CardFile(it.candidate.name, it.candidate.size, it.candidate.mtime) })
-            return PreparedBackup(
-                scan, index, planImport(index, scan.files.map { it.candidate }), fingerprint,
-                matchCard(CardBook(ssd).load().orEmpty(), fingerprint)?.card, loaded.warning, ssd.freeBytes(),
-            )
+            val loaded = IndexStore(ssd).load(nowMs)
+            val warning = listOfNotNull(loaded.warning, CARDS_UNREADABLE.takeIf { CardBook(ssd).isUnreadable() }).joinToString(" ").ifEmpty { null }
+            return build(scan, fingerprint(card, scan), loaded.index, ssd, warning, nowMs)
+        }
+
+        private fun fingerprint(card: CardSource, scan: CardScan) =
+            cardFingerprint(card.label, scan.files.map { CardFile(it.candidate.name, it.candidate.size, it.candidate.mtime) })
+
+        private fun build(
+            scan: CardScan, fingerprint: CardFingerprint, stored: MediaIndex, ssd: BackupStore, warning: String?, readAtMs: Long,
+        ): PreparedBackup {
+            val checked = IndexStore(ssd).check(stored, scan.files.mapTo(HashSet()) { it.candidate.size })
+            val index = checked.index
+            val card = matchCard(CardBook(ssd).load().orEmpty(), fingerprint)?.card
+            val plan = planCard(index, scan.files.map { it.candidate }, card?.id ?: fingerprint.id, card?.proven.orEmpty())
+            return PreparedBackup(scan, index, plan, fingerprint, card, warning, ssd.freeBytes(), readAtMs, checked.unread, checked.gone)
         }
     }
 }

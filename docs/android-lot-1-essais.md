@@ -1,5 +1,7 @@
 # Appli Android, lot 1 : essais sur le Galaxy S24 Ultra
 
+> Point d'entrée des essais : [`android-essais-telephone.md`](android-essais-telephone.md).
+
 Deux essais indépendants, pour savoir si l'appli native est possible :
 
 - **Essai B, SSD** : copier une grosse vidéo de la carte vers le SSD, et prouver que la copie est bonne.

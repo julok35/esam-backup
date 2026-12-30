@@ -44,6 +44,14 @@ class ShadowFileCalls {
         fun prctl(option: Int, arg2: Long, arg3: Long, arg4: Long, arg5: Long): Int = 0
 
         @JvmStatic @Implementation
-        fun fstatvfs(fd: FileDescriptor) = StructStatVfs(4096, 4096, 1L shl 24, 1L shl 23, 1L shl 23, 0, 0, 0, 0, 0, 255)
+        fun fstatvfs(fd: FileDescriptor) = StructStatVfs(4096, 4096, 1L shl 24, SimulatedRoom.blocks, SimulatedRoom.blocks, 0, 0, 0, 0, 0, 255)
     }
+}
+
+/** Place libre du SSD simulé, en blocs de 4096 octets. [FreshApp] la remet à sa valeur de départ. */
+object SimulatedRoom {
+    const val PLENTY = 1L shl 23
+
+    @Volatile
+    var blocks = PLENTY
 }

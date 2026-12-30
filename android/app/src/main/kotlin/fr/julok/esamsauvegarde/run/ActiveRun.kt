@@ -26,6 +26,7 @@ internal class ActiveRun private constructor(
     private val wakeLock: PowerManager.WakeLock?,
     private val update: (String, (RunState) -> RunState) -> Unit,
     private val release: () -> Unit,
+    private val watchBattery: (Int?, Boolean?) -> Unit,
 ) : RunSession {
     private val finished = AtomicBoolean(false)
     private val tickLock = Any()
@@ -98,7 +99,10 @@ internal class ActiveRun private constructor(
     }
 
     private fun measure() {
-        val sample = tracker.tick(probe.state()) ?: return
+        val device = probe.state()
+        // Une alerte impossible à montrer ne doit pas coûter la mesure.
+        runCatching { watchBattery(device.battery, device.charging) }
+        val sample = tracker.tick(device) ?: return
         history.add(sample)
         val progress = tracker.progress()
         if (progress.phase != lastPhase) {
@@ -151,9 +155,11 @@ internal class ActiveRun private constructor(
             val wakeLock = context.getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "esam:essai")
                 ?.apply { setReferenceCounted(false) }
+            val probe = DeviceProbe(context)
             val run = ActiveRun(
                 runId, tracker, history, JournalWriter(store.file(runId), tracker::elapsedMs),
-                DeviceProbe(context), wakeLock, update, release,
+                probe, wakeLock, update, release,
+                watchBattery = { percent, charging -> BatteryAlert.check(context, percent, charging) },
             )
             publish(RunState(runId, kind, title, samples = history.toList(), phases = resumed?.phases.orEmpty()))
             run.journal.log(
@@ -166,6 +172,7 @@ internal class ActiveRun private constructor(
                     "phone" to "${Build.MANUFACTURER} ${Build.MODEL}",
                     "android" to Build.VERSION.RELEASE,
                     "sdk" to Build.VERSION.SDK_INT,
+                    "usb" to probe.hardware(),
                 ),
             )
             run.begin()

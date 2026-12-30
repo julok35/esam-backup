@@ -15,6 +15,8 @@ import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import org.robolectric.Robolectric
 
 /**
@@ -24,12 +26,31 @@ import org.robolectric.Robolectric
 class FakeDocuments : DocumentsProvider() {
     companion object {
         const val AUTHORITY = "com.android.externalstorage.documents"
-        val volumes = HashMap<String, File>()
-        val unplugged = HashSet<String>()
 
-        fun install() {
+        /** Changés par le test pendant que l'appli lit depuis d'autres fils. */
+        val volumes = ConcurrentHashMap<String, File>()
+        val unplugged: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** Mouchard : toute demande autre qu'une consultation, « action identifiant », dans l'ordre. */
+        val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+        /** Appelé avant chaque demande, y compris les consultations : peut débrancher ou lever une panne. */
+        @Volatile var before: (action: String, id: String) -> Unit = { _, _ -> }
+
+        private fun seen(action: String, id: String) {
+            before(action, id)
+            if (action != "consulter") log += "$action $id"
+        }
+
+        fun forget() {
+            log.clear()
+            before = { _, _ -> }
             volumes.clear()
             unplugged.clear()
+        }
+
+        fun install() {
+            forget()
             val info = ProviderInfo().apply {
                 authority = AUTHORITY
                 exported = true
@@ -73,17 +94,20 @@ class FakeDocuments : DocumentsProvider() {
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor =
         MatrixCursor(projection).apply {
+            seen("consulter", parentDocumentId)
             if (parentDocumentId.substringBefore(':') in unplugged) return@apply
             file(parentDocumentId).listFiles().orEmpty().sorted().forEach { add(child(parentDocumentId, it.name), it) }
         }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+        seen("créer", child(parentDocumentId, displayName))
         val file = File(file(parentDocumentId), displayName)
         check(if (mimeType == Document.MIME_TYPE_DIR) file.mkdir() else file.createNewFile())
         return child(parentDocumentId, displayName)
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
+        seen("renommer", documentId)
         val renamed = File(file(documentId).parentFile, displayName)
         check(!renamed.exists() && file(documentId).renameTo(renamed))
         val parent = documentId.substringBeforeLast('/', documentId.substringBefore(':') + ":")
@@ -91,11 +115,14 @@ class FakeDocuments : DocumentsProvider() {
     }
 
     override fun deleteDocument(documentId: String) {
+        seen("effacer", documentId)
         check(file(documentId).delete())
     }
 
-    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
+    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
+        seen("ouvrir:$mode", documentId)
+        return ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
+    }
 }
 
 /**

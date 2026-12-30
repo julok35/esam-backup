@@ -1,5 +1,7 @@
 # Appli Android, lots 2, 3 et 4 : essais sur le Galaxy S24 Ultra
 
+> Point d'entrée des essais : [`android-essais-telephone.md`](android-essais-telephone.md).
+
 - **Lot 2, envoyer** : dossiers complets du SSD vers Drive, avec file d'attente.
 - **Lot 3, sauvegarder** : carte entière vers le SSD.
 - **Lot 4, enchaîner** : « Sauvegarder et envoyer » en un seul lancement.
@@ -13,7 +15,7 @@ Restent aussi à finir au [lot 1](android-lot-1-essais.md) : B4, B6, B7, A2 (poi
 
 ## Avant de commencer
 
-- [ ] Installer la version `0.7.0-fichiers`, signée avec la même clé, par-dessus la précédente.
+- [ ] Installer la version `0.9.2-lot5`, signée avec la même clé, par-dessus la précédente.
 - [ ] Utiliser une carte **dont les fichiers sont déjà copiés ailleurs**.
 - [ ] **Ne pas formater la carte sur la foi de l'appli tant que tous ces essais ne sont pas réussis**, même si
       elle annonce deux copies vérifiées.
@@ -42,11 +44,11 @@ Quatre onglets en bas : **Carte** (sauvegarde), **Envoi** (Drive), **Fichiers** 
 1. Choisir la carte, puis le SSD, comme au lot 1.
 2. **Analyser la carte** : nombre de fichiers, volume, fichiers déjà sauvegardés.
 3. Choisir une intervention proposée, ou en saisir une nouvelle, et le nom de l'appareil.
-4. Couper **Envoyer aussi vers le Drive**, appuyer sur **Sauvegarder**, et éteindre l'écran.
+4. Couper **Envoyer aussi vers Drive**, appuyer sur **Sauvegarder**, et éteindre l'écran.
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
-| S1 | Carte entière avec une vidéo de plus de 1 Go, écran éteint | « Réussi et vérifié », tous les fichiers dans `ESAM/01 - Secours/<année>/<intervention>/<appareil>/`, vidéos en un seul fichier | |
+| S1 | Carte entière avec une vidéo de plus de 1 Go, écran éteint | « Copiée sur le SSD et vérifiée », tous les fichiers dans `ESAM/01 - Secours/<année>/<intervention>/<appareil>/`, vidéos en un seul fichier | |
 | S2 | Même carte relancée | « Rien de nouveau », en quelques secondes, et carte reconnue par son nom | |
 | S3 | Ajouter une vidéo sur la carte, relancer | Seule la nouvelle vidéo est copiée | |
 | S4 | Débrancher la carte pendant la copie, attendre le son, rebrancher | Reprise **toute seule**, rien de recopié, bilan complet, aucun fichier vide | |
@@ -88,7 +90,7 @@ intervention créée à la main dans Google Drive n'apparaît pas dans la liste.
 | E5 | Débrancher le SSD en plein fichier, puis le rebrancher | Son et message, puis reprise seule | |
 | E6 | Redémarrer le téléphone pendant l'envoi, le déverrouiller | File intacte. L'envoi repart seul, ou avec **Reprendre l'envoi** | |
 | E7 | Même dossier relancé dans la même intervention | « Déjà dans Drive », aucun doublon | |
-| E8 | **Pause**, puis **Reprendre l'envoi** | Reprise au bon endroit | |
+| E8 | **Mettre en pause**, puis **Reprendre l'envoi** | Reprise au bon endroit | |
 | E9 | Pourcentage total pendant E1 et E4 | Toujours croissant et cohérent | |
 | E10 | Comparer avec l'appli Google Drive, même lieu, même réseau | Au moins aussi rapide | |
 
@@ -113,7 +115,7 @@ Même parcours, en activant **Envoyer chaque fichier dès qu'il est copié** :
 | P3 | Débrancher la carte pendant la copie | L'envoi continue avec ce qui est déjà copié, puis la copie reprend toute seule | |
 | P4 (SSD sans données uniques) | Débrancher le SSD pendant les deux | Copie et envoi attendent, puis reprennent tous les deux | |
 | P5 | **Arrêter la sauvegarde**, puis **Reprendre la sauvegarde** | Les fichiers déjà copiés partent quand même. Aucun doublon dans Drive | |
-| P6 | Onglet **Envoi**, **Pause** pendant la copie, puis **Reprendre l'envoi** | La copie n'est pas touchée, l'envoi repart | |
+| P6 | Onglet **Envoi**, **Mettre en pause** pendant la copie, puis **Reprendre l'envoi** | La copie n'est pas touchée, l'envoi repart | |
 | P7 | **Vider la file** pendant la copie | La copie va au bout, plus rien ne part, et « Ne pas formater » reste affiché | |
 | P8 | Téléphone chaud, fin d'une longue carte | Pas d'arrêt par Android. Noter la température affichée | |
 
@@ -124,18 +126,19 @@ Choisir un des trois supports en haut, puis ouvrir ses dossiers. Un appui sur un
 | Voyant | Sens |
 |---|---|
 | Vert | Présent et conforme |
-| Rouge | Pas présent. Avec « ! » : présent, mais différent de l'original |
+| Gris, trois points | Pas encore copié ou envoyé : aucune copie n'existe là |
+| Rouge | Absent alors qu'il devrait y être. Avec « ! » : présent, mais différent de l'original |
 | Orange, clignotant lent | Copie ou envoi en cours |
 | Orange et vert, en alternance | Contrôle de conformité en cours |
 | Orange fixe | Présent, mais conformité jamais contrôlée (par exemple un fichier copié à la main) |
-| Gris | Support débranché, ou Drive non lu : l'appli ne sait pas |
+| Gris, « ? » | Support débranché, ou Drive non lu : l'appli ne sait pas |
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
-| F1 | Ouvrir l'onglet, carte et SSD branchés | « Source originelle », « Stockage temporaire » et « Stockage définitif » suivis du nom de chaque support | |
+| F1 | Ouvrir l'onglet, carte et SSD branchés | « Carte », « Disque dur » et « Cloud » suivis du nom de chaque support | |
 | F2 | Parcourir la carte, le SSD, puis Drive | Mêmes dossiers et fichiers que dans l'appli Fichiers du téléphone et dans Drive (envois de l'appli seulement) | |
 | F3 | Fichier sauvegardé et envoyé, vu depuis chacun des trois | Trois voyants verts | |
-| F4 | Pendant une sauvegarde, regarder la carte | Voyant SSD du fichier en cours : orange clignotant, puis orange et vert, puis vert | |
+| F4 | Pendant une sauvegarde, regarder la carte | Voyant Disque du fichier en cours : orange clignotant, puis orange et vert, puis vert | |
 | F5 | Pendant un envoi, regarder la carte ou le SSD | Même chose pour le voyant Cloud | |
 | F6 | Débrancher la carte, puis le SSD | Voyants gris en quelques secondes, jamais rouges. Retour à la normale au rebranchement | |
 | F7 | Mode avion, puis **Actualiser** | Voyant Cloud gris, avec un message clair | |
@@ -146,7 +149,7 @@ Après chaque essai raté : onglet **Historique**, toucher la ligne, **Partager 
 ## Limites connues
 
 - Onglet Fichiers : sur Drive, l'appli ne voit que ses propres envois. Un rush envoyé avec l'appli Google Drive a donc
-  un voyant Cloud rouge. De même, un fichier copié à la main sur le SSD n'est pas reconnu depuis la carte.
+  un voyant Cloud « pas encore copié » ou rouge. De même, un fichier copié à la main sur le SSD n'est pas reconnu depuis la carte.
 - Envoyer pendant la copie peut la ralentir, car la carte et le SSD partagent le hub : l'option est donc coupée
   au départ, puis l'appli garde le dernier choix. À trancher avec l'essai P2.
 - L'ordre choisi vaut pour l'onglet **Carte** et l'envoi qui suit, pas pour un envoi lancé depuis l'onglet
@@ -156,6 +159,5 @@ Après chaque essai raté : onglet **Historique**, toucher la ligne, **Partager 
 - Un support absent plus de 30 minutes met le travail en attente : il faut alors appuyer sur **Reprendre la sauvegarde**
   ou **Reprendre l'envoi**.
 - Android limite la copie à 6 heures par jour en arrière-plan.
-- « Deux copies vérifiées » ne compte que les envois lancés par **Sauvegarder et envoyer**. Pour une carte
-  sauvegardée puis envoyée par l'onglet Envoi, relancer **Sauvegarder et envoyer** sur la même intervention :
-  rien n'est recopié ni renvoyé, et le bilan se complète.
+- Pour une carte sauvegardée puis envoyée par l'onglet **Envoi**, le bilan ne le sait pas : analyser de nouveau la
+  carte et toucher **Envoyer N fichiers vers Drive**. Rien n'est recopié ni renvoyé, et le bilan se complète.

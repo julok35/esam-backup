@@ -31,7 +31,12 @@ internal class QueueFeeder(
     private val ssd: SsdStore,
     private val journal: Journal,
 ) {
-    private val queue: UploadQueue by lazy { QueueStore.get(context) }
+    /** Null tant que la file ne s'ouvre pas : la copie vers le SSD se passe d'elle. */
+    private var queue: UploadQueue? = null
+    private val state get() = queue?.state?.value
+
+    /** La file ne s'est ouverte ni au départ, ni à la fin de la copie. */
+    val isClosed: Boolean get() = queue == null
     private val folder = operation.target.path.joinToString("/") + "/"
 
     /** Emplacements déjà mis en file. Un fichier que Julok en a retiré n'y revient pas. */
@@ -42,9 +47,9 @@ internal class QueueFeeder(
         private set
 
     /** « Vider la file » pendant la copie annule l'envoi de cette sauvegarde. */
-    val cleared: Boolean get() = batch.let { it != null && it !in queue.state.value.batches }
-    val hasWork: Boolean get() = batch != null && queue.state.value.hasWork
-    val allSent: Boolean get() = batch != null && !queue.state.value.hasWork
+    val cleared: Boolean get() = state?.let { batch != null && batch !in it.batches } == true
+    val hasWork: Boolean get() = batch != null && state?.hasWork == true
+    val allSent: Boolean get() = batch != null && state?.hasWork == false
 
     /** Pendant la copie seulement si Julok l'a demandé. */
     private val early = operation.send && operation.sendWhileCopying
@@ -52,10 +57,14 @@ internal class QueueFeeder(
     fun isHere(entry: IndexEntry) = entry.path.startsWith(folder)
 
     fun open() {
-        if (operation.batchAtMs != null) {
-            batch = queue.state.value.batches.firstOrNull { it.createdAtMs == operation.batchAtMs }
-        }
-        if (early) QueueFeed.set(Coming(0, 0))
+        connect()
+        if (early && !isClosed) QueueFeed.set(Coming(0, 0))
+    }
+
+    private fun connect() {
+        queue = QueueStore.getOrNull(context)
+        if (isClosed) journal.log("queue_closed")
+        if (operation.batchAtMs != null) batch = state?.batches?.firstOrNull { it.createdAtMs == operation.batchAtMs }
     }
 
     /** À appeler en dernier, une fois le bilan enregistré : l'envoi peut alors se terminer et le compléter. */
@@ -64,12 +73,12 @@ internal class QueueFeeder(
     }
 
     fun onProgress(progress: BackupProgress) {
-        if (early) QueueFeed.set(if (cleared) null else Coming(progress.filesLeft, progress.bytesLeft))
+        if (early && !isClosed) QueueFeed.set(if (cleared) null else Coming(progress.filesLeft, progress.bytesLeft))
     }
 
     /** Ces fichiers viennent d'être vérifiés sur le SSD. Un échec ici n'arrête pas la copie : [finish] réessaie. */
     fun onSaved(entries: List<IndexEntry>) {
-        if (!early || cleared) return
+        if (!early || isClosed || cleared) return
         val fresh = entries.filter { isHere(it) && it.path !in queued }.distinctBy { it.path }
         if (fresh.isEmpty()) return
         try {
@@ -83,24 +92,30 @@ internal class QueueFeeder(
 
     /**
      * Fin de la sauvegarde : ajoute ce qui manque encore à la file et lance l'envoi au besoin. Retourne tout
-     * ce que cette sauvegarde doit envoyer, ou null si Julok a vidé la file entre-temps.
+     * ce que cette sauvegarde doit envoyer, ou null si Julok a vidé la file entre-temps, ou si elle ne
+     * s'ouvre toujours pas ([isClosed]).
      */
     fun finish(entries: List<IndexEntry>): SendPlan? {
-        if (cleared) return null
+        // La place a pu revenir pendant la copie.
+        if (isClosed) connect()
+        val queue = queue
+        if (queue == null || cleared) return null
         val all = operation.order.sort(entries.distinctBy { it.path }, { it.name }, { it.mtime })
         val plan = plan(all)
         val (fresh, files) = all.zip(plan.files).filter { (entry, _) -> entry.path !in queued }.unzip()
         if (fresh.isNotEmpty()) add(fresh, plan.copy(files = files))
         // Android n'accepte un nouvel envoi que si l'appli est visible : celui posé au départ attend déjà.
         val waiting = hasWork && !queue.state.value.settings.paused
-        if (waiting && !SendJobService.isPending(context) && !SendJobService.running.value && !SendJobService.schedule(context, queue)) {
-            RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, et relancez l'envoi.")
+        if (waiting && !SendJobService.isPending(context) && !SendJobService.running.value && !scheduleSend(context, queue)) {
+            RunNotifications.actionNeeded(context, RunKind.QUEUE, "Ouvrez l'appli, onglet Envoi, puis appuyez sur « Reprendre l'envoi ».")
         }
         return plan
     }
 
     private fun add(entries: List<IndexEntry>, plan: SendPlan) {
-        val year = DriveSettingsStore.get(context).settings.value.folder ?: throw IOException("Drive non connecté")
+        // Une carte du 31 décembre sauvegardée en janvier va dans le dossier de son année.
+        val queue = queue ?: throw IOException("File fermée")
+        val year = DriveSettingsStore.get(context).settings.value.folderFor(operation.target.yearNumber) ?: throw IOException("Drive non connecté")
         val createdAtMs = batch?.createdAtMs ?: System.currentTimeMillis().also {
             // Noté avant : après une coupure, la reprise complétera ce lot au lieu d'en ouvrir un autre.
             BackupMemory(context).operation = operation.copy(batchAtMs = it)

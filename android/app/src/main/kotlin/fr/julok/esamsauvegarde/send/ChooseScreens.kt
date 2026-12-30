@@ -1,15 +1,15 @@
-/* Choix de ce qui part vers le Drive : parcours du SSD, puis vérification du total. */
+/* Choix de ce qui part vers Drive : parcours du SSD, puis vérification du total. */
 package fr.julok.esamsauvegarde.send
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -33,19 +33,25 @@ import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
 import fr.julok.esamsauvegarde.files.SupportNames
 import fr.julok.esamsauvegarde.files.supportNames
-import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.CheckLine
 import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.EmptyState
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldLine
+import fr.julok.esamsauvegarde.ui.ICON_GAP
 import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.LINE_INSET
 import fr.julok.esamsauvegarde.ui.ListBody
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.RadioLine
+import fr.julok.esamsauvegarde.ui.Rule
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
+import fr.julok.esamsauvegarde.ui.line
+import fr.julok.esamsauvegarde.ui.meta
+import fr.julok.esamsauvegarde.ui.number
 
 @Composable
 internal fun BrowseScreen(ui: SendUi) {
@@ -55,30 +61,36 @@ internal fun BrowseScreen(ui: SendUi) {
     ScreenFrame(
         ui.path.lastOrNull()?.name ?: ssd,
         onBack = { SendModel.back(context) },
+        name = true,
         action = {
-            MainAction(
+            // Rien à cocher ici : le bouton fait ce que dit le message.
+            if (ui.entries.isEmpty() && ui.chosen.isEmpty() && free && ui.error == null) MainAction("Revenir en arrière") { SendModel.back(context) }
+            else MainAction(
                 when (ui.chosen.size) {
                     0 -> "Cochez ce qu'il faut envoyer"
                     1 -> "Continuer avec 1 élément"
-                    else -> "Continuer avec ${ui.chosen.size} éléments"
+                    else -> "Continuer avec ${number(ui.chosen.size)} éléments"
                 },
                 free && ui.chosen.isNotEmpty(), ui.busy,
             ) { SendModel.review(context) }
         },
     ) {
-        ListBody {
-            ui.error?.let { item { Notice(it) } }
-            item { Detail("Cochez un dossier pour l'envoyer en entier, ou touchez son nom pour l'ouvrir.") }
-            if (ui.entries.isEmpty() && free) item { Body("Ce dossier est vide.") }
+        ListBody(gap = 0.dp) {
+            ui.error?.let { item { Box(Modifier.padding(bottom = 12.dp)) { Notice(it) } } }
+            if (ui.path.isNotEmpty()) item(key = "chemin") { Box(Modifier.padding(bottom = 8.dp)) { Detail("Dans ${(listOf(ssd) + ui.path.dropLast(1).map { it.name }).joinToString(" / ")}") } }
+            // Pas de consigne : la case, la flèche et le bouton du bas la disent.
+            if (ui.entries.isEmpty() && free && ui.error == null) item { EmptyState(R.drawable.ic_folder, "Ce dossier est vide", "Revenez en arrière pour en choisir un autre.") }
             if (ui.entries.size > 1) {
                 item(key = "tout") {
                     val all = ui.chosen.size == ui.entries.size
                     CheckLine("Tout sélectionner", null, all, { SendModel.chooseAll(!all) })
                 }
             }
-            items(ui.entries, key = { it.id }) { EntryLine(it, it.id in ui.chosen, free) }
-            if (ui.path.isNotEmpty()) {
-                item(key = "chemin") { Detail("Emplacement : $ssd / ${ui.path.joinToString(" / ") { it.name }}") }
+            itemsIndexed(ui.entries, key = { _, it -> it.id }) { i, entry ->
+                // Le fond d'une ligne choisie sépare déjà.
+                val quiet = entry.id !in ui.chosen && ui.entries.getOrNull(i - 1)?.id !in ui.chosen
+                if (quiet && (i > 0 || ui.entries.size > 1)) Rule()
+                EntryLine(entry, entry.id in ui.chosen, free)
             }
         }
     }
@@ -88,20 +100,20 @@ internal fun BrowseScreen(ui: SendUi) {
 @Composable
 private fun EntryLine(entry: LocalEntry, chosen: Boolean, free: Boolean) {
     val context = LocalContext.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.line(chosen), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(48.dp, 56.dp).toggleable(chosen, role = Role.Checkbox) { SendModel.toggle(entry) }
+            Modifier.size(width = 24.dp + LINE_INSET * 2, height = 60.dp).toggleable(chosen, role = Role.Checkbox) { SendModel.toggle(entry) }
                 .semantics { contentDescription = "Choisir ${entry.name}" },
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = Alignment.Center,
         ) { Checkbox(chosen, onCheckedChange = null) }
         Row(
             Modifier.weight(1f).clickable(enabled = free) { if (entry.isFolder) SendModel.openFolder(context, entry) else SendModel.toggle(entry) }
-                .heightIn(min = 56.dp).padding(vertical = 8.dp),
+                .heightIn(min = 60.dp).padding(end = LINE_INSET, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
         ) {
             Ico(if (entry.isFolder) R.drawable.ic_folder else R.drawable.ic_file, tint = if (entry.isFolder) EsamColors.accent else EsamColors.textSecondary)
-            Text(entry.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(entry.name, Modifier.weight(1f), style = if (entry.isFolder) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
             if (entry.isFolder) Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary) else Detail(formatBytes(entry.size))
         }
     }
@@ -123,8 +135,8 @@ internal fun ReviewScreen(ui: SendUi) {
     ) {
         ListBody {
             ui.error?.let { item { Notice(it) } }
-            item { Body(plan.title) }
-            item { Text("${files(final.files.size)}, ${formatBytes(final.bytes)}", style = MaterialTheme.typography.headlineMedium) }
+            item { Text(plan.title, color = EsamColors.text, style = MaterialTheme.typography.titleLarge) }
+            item { Text(meta(files(final.files.size), formatBytes(final.bytes)), style = MaterialTheme.typography.headlineMedium) }
             if (plan.incomplete.isNotEmpty()) {
                 item {
                     Notice(
@@ -149,7 +161,7 @@ internal fun ReviewScreen(ui: SendUi) {
                 }
             }
             item(key = "liste") {
-                FoldLine(if (plan.files.size > 1) "Voir les ${plan.files.size} fichiers" else "Voir le fichier", showFiles) { showFiles = !showFiles }
+                FoldLine(if (plan.files.size > 1) "Voir les ${files(plan.files.size)}" else "Voir le fichier", showFiles) { showFiles = !showFiles }
             }
             if (showFiles) {
                 item(key = "tout") {

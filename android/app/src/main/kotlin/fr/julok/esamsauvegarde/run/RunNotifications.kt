@@ -6,10 +6,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.graphics.toArgb
 import fr.julok.esamsauvegarde.MainActivity
 import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.core.journal.Redactor
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
+import fr.julok.esamsauvegarde.ui.EsamBrand
 
 /** Notifications des essais. Appeler [ensureChannels] avant toute autre méthode. */
 object RunNotifications {
@@ -20,6 +23,12 @@ object RunNotifications {
 
     /** À part : la fin de l'envoi n'efface pas celle d'une copie qui avançait en même temps. */
     private const val SEND_FINISHED_ID = 5
+
+    /** À part aussi : la fin d'un travail ne doit pas la cacher. */
+    const val BATTERY_ID = 6
+
+    /** À part : Android retire celle de l'envoi quand il s'arrête. */
+    const val PAUSED_ID = 7
 
     private const val ONGOING_CHANNEL = "essai_en_cours"
     private const val FINISHED_CHANNEL = "essai_termine"
@@ -40,7 +49,7 @@ object RunNotifications {
     }
 
     /** Notification silencieuse et permanente d'un essai en cours. [state] null : préparation. */
-    fun ongoing(context: Context, title: String, state: RunState?): Notification {
+    fun ongoing(context: Context, title: String, state: RunState?, action: Notification.Action? = null): Notification {
         val builder = builder(context, ONGOING_CHANNEL)
             .setContentTitle(title)
             .setOngoing(true)
@@ -48,12 +57,14 @@ object RunNotifications {
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        action?.let(builder::addAction)
         if (state == null) return builder.setContentText("Préparation").setProgress(0, 0, true).build()
 
         val percent = state.overall?.let { percentDone(it.bytesDone, it.bytesTotal) }
             ?: percentDone(state.bytesDone, state.bytesTotal)
         return builder
             .setContentText(progressText(state))
+            // Le temps restant est déjà en tête du texte : une seule durée par notification.
             .setSubText(phaseLabel(state.phase))
             .setProgress(100, percent ?: 0, percent == null)
             .build()
@@ -63,8 +74,9 @@ object RunNotifications {
     fun finished(context: Context, state: RunState) {
         val outcome = state.outcome
         val text = listOfNotNull(state.message.takeIf(String::isNotBlank), outcome?.let(::outcomeGap)).distinct().joinToString("\n")
+            .let(::withoutFormatPermission).let(Redactor::text)
         val notification = builder(context, FINISHED_CHANNEL)
-            .setContentTitle(if (outcome == null) "Action nécessaire" else outcomeLabel(outcome))
+            .setContentTitle(if (outcome == null) "Action nécessaire" else finishedTitle(outcome, state.kind, state.message))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setSubText(state.kind.label)
@@ -74,8 +86,39 @@ object RunNotifications {
         manager(context).notify(state.kind.lane.finishedId, notification)
     }
 
+    /** Batterie faible sans alimentation : avec un son, car le travail va s'arrêter. */
+    fun batteryLow(context: Context, text: String) = manager(context).notify(
+        BATTERY_ID,
+        builder(context, FINISHED_CHANNEL)
+            .setContentTitle("Batterie faible")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build(),
+    )
+
+    fun clearBattery(context: Context) = manager(context).cancel(BATTERY_ID)
+
+    /** Envoi en pause, sans son : Julok vient de le demander. [resume] null si un appui ici ne peut pas le faire repartir. */
+    fun paused(context: Context, text: String, resume: Notification.Action?, title: String = "Envoi en pause") {
+        // Un ordre reçu appli fermée passe ici avant tout écran.
+        ensureChannels(context)
+        val shown = Redactor.text(text)
+        val builder = builder(context, ONGOING_CHANNEL)
+            .setContentTitle(title)
+            .setContentText(shown)
+            .setStyle(Notification.BigTextStyle().bigText(shown))
+            .setShowWhen(false)
+        resume?.let(builder::addAction)
+        manager(context).notify(PAUSED_ID, builder.build())
+    }
+
+    fun clearPaused(context: Context) = manager(context).cancel(PAUSED_ID)
+
     /** Prévient avec un son qu'il faut faire quelque chose, sans que le travail soit terminé. */
-    fun actionNeeded(context: Context, kind: RunKind, text: String) {
+    fun actionNeeded(context: Context, kind: RunKind, message: String) {
+        // Lisible écran verrouillé : mêmes règles que le journal.
+        val text = Redactor.text(message)
         val notification = builder(context, FINISHED_CHANNEL)
             .setContentTitle("Action nécessaire")
             .setContentText(text)
@@ -101,6 +144,7 @@ object RunNotifications {
         )
         return Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(EsamBrand.glacier.toArgb())
             .setContentIntent(open)
     }
 

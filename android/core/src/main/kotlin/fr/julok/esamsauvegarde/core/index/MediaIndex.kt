@@ -45,6 +45,11 @@ data class IndexEntry(
      * [sha256] et [size] décrivent toujours le fichier complet. Voir [storedPaths].
      */
     val parts: Int? = null,
+    /**
+     * Chemin du fichier sur sa carte. Avec [cardId], il dit de quel fichier précis vient cette copie : un nom, une
+     * taille et une date se retrouvent sur plusieurs cartes et dans plusieurs dossiers. Null : version plus ancienne.
+     */
+    val cardPath: String? = null,
 )
 
 /** Nom du morceau [n], à partir de 1 : « DJI_0001.MP4.001 ». */
@@ -71,6 +76,9 @@ data class MediaIndex(val entries: List<IndexEntry> = emptyList()) {
 
     internal fun byNameAndSize(name: String, size: Long): List<IndexEntry> = entriesByNameAndSize[name to size].orEmpty()
 }
+
+/** Faux si cette copie vient d'un autre fichier de la carte. Une entrée d'une version plus ancienne ne le dit pas. */
+internal fun IndexEntry.canComeFrom(path: String?, mtime: Long?) = cardPath == null || cardPath == path && this.mtime == mtime
 
 /** En nombres à virgule : une date absurde ne doit pas déborder et passer pour identique. */
 internal fun sameMtime(first: Long, second: Long, toleranceMs: Long) = abs(first.toDouble() - second.toDouble()) <= toleranceMs
@@ -135,3 +143,12 @@ fun addEntry(index: MediaIndex, entry: IndexEntry): MediaIndex {
  */
 fun mergeIndexes(a: MediaIndex, b: MediaIndex): MediaIndex =
     MediaIndex((a.entries + b.entries).distinctBy { it.sha256 to nameKey(it.path) })
+
+/**
+ * Index sans les emplacements auxquels il donne plusieurs contenus : un seul peut être vrai, et rien ne dit
+ * lequel. Le fichier concerné sera relu au lieu d'être cru.
+ */
+fun withoutConflicts(index: MediaIndex): MediaIndex {
+    val conflicts = index.entries.groupBy { nameKey(it.path) }.filterValues { same -> same.distinctBy { it.sha256 }.size > 1 }.keys
+    return if (conflicts.isEmpty()) index else MediaIndex(index.entries.filterNot { nameKey(it.path) in conflicts })
+}

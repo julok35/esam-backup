@@ -11,6 +11,8 @@ data class DeviceState(
     val network: String? = null,
     val screenOn: Boolean? = null,
     val charging: Boolean? = null,
+    /** Niveau de la batterie, en pourcentage. */
+    val battery: Int? = null,
 )
 
 /** Une mesure, une par seconde au plus. */

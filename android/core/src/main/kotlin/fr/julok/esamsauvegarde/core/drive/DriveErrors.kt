@@ -33,9 +33,21 @@ class DriveException(
     val httpCode: Int? = null,
     val retryAfterMs: Long? = null,
     cause: Throwable? = null,
+    /** Google n'a rien répondu, par exemple faute de réseau pour obtenir un jeton : ce n'est pas un refus. */
+    val noAnswer: Boolean = false,
 ) : IOException("Drive : $reason", cause) {
     /** Vrai si l'erreur n'a pas été reconnue : la cause affichée est alors générale. */
-    val isUnknown: Boolean get() = reason == UNKNOWN || reason == "badRequest"
+    val isUnknown: Boolean get() = !DriveErrors.isKnown(reason)
+
+    /** Google répond que l'élément n'existe pas, ou plus pour ce compte. Ni une panne, ni un droit ou un jeton refusé. */
+    val isNotFound: Boolean get() = httpCode == 404
+
+    /**
+     * Google refuse cet élément-là, et réessayer n'y changera rien. Ni une panne, ni une limite de débit, ni un refus qui vaut
+     * pour toute l'appli, ni un refus sans motif de Google, qu'un réseau d'hôtel peut inventer.
+     */
+    val refusesItem: Boolean
+        get() = kind == DriveErrorKind.ACTION_REQUIRED && httpCode in 400..499 && !isNotFound && reason != UNKNOWN && !DriveErrors.isForWholeApp(reason)
 
     companion object {
         const val UNKNOWN = "unknown"
@@ -53,15 +65,15 @@ internal object DriveErrors {
     private const val SCOPE_MISSING = "L'autorisation donnée à l'appli est insuffisante. Reconnectez-vous."
 
     private val actionMessages = mapOf(
-        "storageQuotaExceeded" to "Drive plein. Libérez de la place dans le Drive, puis reprenez l'envoi.",
-        "quotaExceeded" to "Drive plein. Libérez de la place dans le Drive, puis reprenez l'envoi.",
+        "storageQuotaExceeded" to "Drive plein. Libérez de la place dans Drive, puis reprenez l'envoi.",
+        "quotaExceeded" to "Drive plein. Libérez de la place dans Drive, puis reprenez l'envoi.",
         "teamDriveFileLimitExceeded" to
             "Drive partagé plein : il contient trop de fichiers, corbeille comprise. Faites-y de la place.",
         "numChildrenInNonRootLimitExceeded" to
             "Ce dossier contient trop de fichiers. Choisissez un autre dossier.",
         "activeItemCreationLimitExceeded" to "Ce compte a créé trop de fichiers dans Drive.",
         "teamDriveHierarchyTooDeep" to "Ce dossier est trop profond dans le Drive partagé. Choisissez-en un autre.",
-        "myDriveHierarchyDepthLimitExceeded" to "Ce dossier est trop profond dans le Drive. Choisissez-en un autre.",
+        "myDriveHierarchyDepthLimitExceeded" to "Ce dossier est trop profond dans Drive. Choisissez-en un autre.",
         "insufficientFilePermissions" to
             "Accès refusé au dossier : votre compte n'a pas le droit d'y ajouter des fichiers.",
         "insufficientParentPermissions" to
@@ -80,6 +92,16 @@ internal object DriveErrors {
             "Google Drive API n'est pas activée dans le projet Google Cloud. Activez-la, puis réessayez.",
         "dailyLimitExceeded" to "Limite quotidienne de Google atteinte. Réessayez demain.",
     )
+
+    /** Refus du compte, de l'autorisation ou du projet Google : ils ne disent rien d'un fichier en particulier. */
+    private val wholeApp = setOf(
+        "domainPolicy", "admin_policy_enforced", "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+        "accessNotConfigured", "SERVICE_DISABLED", "dailyLimitExceeded", "storageQuotaExceeded", "quotaExceeded",
+    )
+
+    fun isForWholeApp(reason: String) = reason in wholeApp
+
+    fun isKnown(reason: String) = reason in actionMessages || reason in temporaryReasons
 
     fun fromResponse(httpCode: Int, body: String, retryAfter: String?): DriveException {
         val reasons = readReasons(body)

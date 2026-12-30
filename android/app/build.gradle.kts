@@ -27,8 +27,8 @@ android {
         applicationId = "fr.julok.esamsauvegarde"
         minSdk = 34
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.7.0-fichiers"
+        versionCode = 12
+        versionName = "0.9.2-lot5"
     }
 
     signingConfigs {
@@ -66,6 +66,9 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Robolectric télécharge lui-même l'image d'Android des essais, sans passer par Gradle.
+            it.systemProperty("robolectric.dependency.repo.id", "mavenMirror")
+            it.systemProperty("robolectric.dependency.repo.url", providers.gradleProperty("mavenMirror").get())
             // Sans cela, GitHub n'affiche qu'une ligne par échec.
             it.testLogging.exceptionFormat = TestExceptionFormat.FULL
             // Android simulé manipule les descripteurs de fichiers de Java.
@@ -96,6 +99,7 @@ dependencies {
     testImplementation(libs.junit)
     // Android simulé sur ordinateur : ouvre les vrais écrans et la vraie base, sans téléphone.
     testImplementation(libs.robolectric)
+    testImplementation(libs.mockwebserver)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test)
     debugImplementation(platform(libs.compose.bom))

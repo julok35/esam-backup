@@ -3,10 +3,15 @@
 > **Appli Android native en cours** (`android/`, voir `android/README.md`) : `CAHIER-DES-CHARGES.md`
 > remplace ce fichier là où ils se contredisent, notamment sur l'envoi vers Drive et l'arrière-plan.
 > L'appli web décrite ci-dessous reste en place, sans évolution, jusqu'à la validation du lot 3 natif.
-> Lots 1 à 4 écrits, à valider sur le S24 Ultra : `docs/android-lot-1-essais.md` (en partie fait) et
-> `docs/android-lots-2-3-4-essais.md`. Lot 5 : logique écrite et testée dans
-> `android/core` (rangement Drive, batterie, comparaison), pas encore reliée aux écrans. Avant de la relier,
-> toute mise à la corbeille doit retirer la copie du bilan de la carte (`WithdrawnCopies.kt`).
+> Version `0.9.2-lot5` : lots 1 à 5 écrits, **rien de validé sur le téléphone** pour cette version. Point d'entrée des
+> essais : `docs/android-essais-telephone.md`, puis `docs/android-lot-5-essais.md` ; usage : `docs/android-fiche-usage.md` ;
+> détail par exigence et risques : `docs/android-etat-du-cahier-des-charges.md` ; notes de version : `android/CHANGELOG.md`.
+> Lot 5 relié aux écrans : rangement dans Drive (`app/desk`), courbe et comparaison dans l'historique. Règle à garder : une
+> mise à la corbeille retire la copie du bilan de la carte **avant** la demande à Google (`app/backup/Withdrawn.kt`,
+> `core/backup/WithdrawnCopies.kt`, empreintes `onDrive` des fiches `CardRecord`). Elle est refusée sans le SSD de la carte, ou si la
+> file d'envoi ne s'ouvre pas. Jamais de suppression définitive dans Drive.
+> Un dossier ou un fichier d'arrivée que Google dit à la corbeille ou introuvable (404 seulement, jamais une panne) ne compte plus non
+> plus : tout passe par `noticeGone`. « Vider la file » garde où ses fichiers sont arrivés (table `past`).
 
 ## Contexte
 
@@ -128,6 +133,9 @@ Convention du Drive existant : `AAAA-MM-JJ Animal(aux) - Lieu`
   navigateur, pour rester testable sous Node.
 - Interface : une action principale par écran, boutons de 56 px minimum, fort
   contraste, thème sombre (`src/ui/base.css`).
+- **Avant de toucher à un écran** (web ou Android) : lire `REGLES-INTERFACE.md` (règles d'interface
+  de Julok, qui complètent le skill impeccable), puis `DESIGN.md` et `PRODUCT.md`. Ordre en cas de
+  conflit : le brief et le cahier des charges, puis `DESIGN.md`, puis impeccable, puis ces règles.
 - Pour chaque lot, une liste de tests manuels sur le S24 Ultra avec critères de
   réussite dans `docs/`.
 
@@ -157,6 +165,8 @@ Source : GitHub Actions).
   Raspberry Pi.
 
 ## État d'avancement
+
+Appli web (figée) ci-dessous. Appli Android : voir l'en-tête.
 
 - [x] Socle technique : Vite, TypeScript, tests, service worker, déploiement, couche
   de stockage, utilitaires plateforme.

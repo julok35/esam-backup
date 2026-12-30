@@ -14,6 +14,7 @@ import fr.julok.esamsauvegarde.core.backup.CopyStage
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.index.IndexEntry
+import fr.julok.esamsauvegarde.core.journal.JournalEvents
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.presence.CopyInProgress
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -24,6 +25,7 @@ import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunNotifications
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunSession
+import fr.julok.esamsauvegarde.send.QUEUE_CLOSED
 import fr.julok.esamsauvegarde.send.QueueStore
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -38,6 +40,12 @@ internal data class CopyLive(val current: CopyInProgress? = null, val saved: Lis
 /** Où en est l'envoi à la fin de la copie. Le bilan à l'écran le dit autrement, car cela change ensuite. */
 internal const val SEND_STARTS = "L'envoi vers Drive commence : gardez le SSD branché."
 internal const val SEND_CONTINUES = "L'envoi vers Drive continue : gardez le SSD branché."
+
+private const val SEND_LATER = "$QUEUE_CLOSED Libérez de la place dans le téléphone, puis analysez de nouveau cette carte : " +
+    "l'envoi sera proposé, sans rien recopier."
+
+/** Numéro de la fiche de cette carte sur le SSD. */
+private val PreparedBackup.cardId get() = known?.id ?: fingerprint.id
 
 /**
  * Sauvegarde décrite par [BackupMemory], dans le fil appelant. Un support débranché met en pause :
@@ -58,8 +66,10 @@ internal class BackupJob(
         val ssdTree = supports.ssd ?: return fail("Choisissez d'abord le SSD.")
         val card = SdCard(context, cardTree)
         val ssd = SsdStore(context, ssdTree)
+        session.log(JournalEvents.CARD, mapOf("source" to operation.target.source))
         val feeder = QueueFeeder(context, operation, ssd, session)
         try {
+            QueueStore.getOrNull(context)?.let { memory.distrustChanged(ssd, it.state.value) }
             feeder.open()
             copy(operation, card, ssd, feeder) { requireUsableVolumes(context.contentResolver, cardTree, ssdTree) }
         } finally {
@@ -70,7 +80,12 @@ internal class BackupJob(
     /** [volumeProblem] : ce qui empêche d'utiliser ces supports, ou null. */
     private fun copy(operation: Operation, card: SdCard, ssd: SsdStore, feeder: QueueFeeder, volumeProblem: () -> String?) {
         val listener = Listener(feeder)
-        var prepared: PreparedBackup? = BackupModel.takePrepared()
+        // Analyse ancienne : la carte a pu repartir dans l'appareil et revenir avec d'autres fichiers.
+        var prepared: PreparedBackup? = BackupModel.takePrepared()?.takeIf { it.isFresh(System.currentTimeMillis()) }
+        val interruptions = HashMap<String, Int>()
+        // Débranchements de suite sans avoir touché un fichier : un dossier abîmé peut faire décrocher le lecteur à chaque lecture.
+        var fruitless = 0
+        var kept = 0
         while (true) {
             val lost: String = try {
                 volumeProblem()?.let { return fail(it) }
@@ -78,24 +93,36 @@ internal class BackupJob(
                 val current = prepared ?: PreparedBackup.prepare(card, ssd, System.currentTimeMillis()) { cancel.isCancelled }
                 prepared = null
                 if (!cancel.isCancelled && current.fingerprint.id != operation.fingerprint) {
-                    return fail("Ce n'est pas la carte de départ. Remettez-la, puis appuyez sur « Reprendre ».")
+                    return fail("Ce n'est pas la carte de départ, ou son contenu a changé. Remettez la bonne carte et appuyez sur " +
+                        "« Reprendre la sauvegarde », ou analysez celle-ci de nouveau.")
                 }
                 session.message("Sauvegarde dans « ${operation.target.intervention} »")
-                val runner = BackupRunner(card, ssd, operation.target, operation.startedAt, cancel, listener, order = operation.order)
+                val runner = BackupRunner(
+                    card, ssd, operation.target, operation.startedAt, cancel, listener,
+                    order = operation.order, interruptions = interruptions,
+                )
                 val report = runner.run(current)
                 if (report.status != BackupStatus.CARD_LOST && report.status != BackupStatus.SSD_LOST) {
                     return close(operation, current, report, feeder)
                 }
+                report.interruptedOn?.let { interruptions.merge(it, 1, Int::plus) }
+                fruitless = if (report.interruptedOn != null || report.saved.size > kept) 0 else fruitless + 1
+                kept = maxOf(kept, report.saved.size)
                 report.message
             } catch (e: StorageException) {
                 session.log("backup_error", mapOf("side" to e.side.name, "problem" to e.problem.name, "detail" to e.message))
                 if (e.problem == StorageProblem.ACCESS_LOST || card.isReachable() && ssd.isReachable()) {
                     return fail(CopyMessages.problem(e.side, e.problem))
                 }
+                fruitless++
                 CopyMessages.problem(e.side, e.problem)
             }
+            if (fruitless >= MAX_FRUITLESS) {
+                session.log("backup_gave_up", mapOf("losses" to fruitless))
+                return session.finish(RunOutcome.INTERRUPTED, KEEPS_DROPPING)
+            }
             if (!waitForSupports(lost, card, ssd)) {
-                val text = if (cancel.isCancelled) stopText else "$lost Puis appuyez sur « Reprendre »."
+                val text = if (cancel.isCancelled) stopText else "$lost Puis appuyez sur « Reprendre la sauvegarde »."
                 return session.finish(if (cancel.isCancelled) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED, text)
             }
         }
@@ -145,30 +172,47 @@ internal class BackupJob(
     private fun close(operation: Operation, prepared: PreparedBackup, report: BackupReport, feeder: QueueFeeder) {
         val finished = report.status == BackupStatus.COMPLETE || report.status == BackupStatus.INCOMPLETE
         val (here, elsewhere) = report.saved.partition(feeder::isHere)
+        val older = elsewhere.mapTo(HashSet()) { it.sha256 }
+        val withdrawn = WithdrawnStore(context).hashes
         var safety = CardSafety(
             complete = report.status == BackupStatus.COMPLETE, saved = report.saved.size,
-            older = if (operation.olderSafe) 0 else elsewhere.distinctBy { it.sha256 }.size,
+            // Lue au début de la copie : une corbeille vue depuis, par l'envoi qui avance à côté, compte aussi.
+            // La fiche dit fichier par fichier ce que Drive a confirmé. Sans fiche, sur un autre SSD par exemple, rien ne le dit.
+            older = report.onDrive.let { sure ->
+                val hashes = elsewhere.mapTo(HashSet()) { it.sha256 }
+                if (sure != null) hashes.count { it !in sure || it in withdrawn } else hashes.size
+            },
         )
         var problem: String? = null
         var hashes = emptySet<String>()
         if (finished && operation.send && here.isNotEmpty()) {
             try {
                 val plan = feeder.finish(here)
-                if (plan == null) problem = "Vous avez vidé la file d'envoi : cette carte ne sera pas envoyée."
-                safety = safety.copy(toSend = plan?.files?.size ?: 0)
+                if (feeder.isClosed) {
+                    problem = SEND_LATER
+                    // Envoyés plus tard, par quelque chemin que ce soit, ils compteront sur la fiche de cette carte.
+                    val since = operation.batchAtMs ?: System.currentTimeMillis()
+                    memory.follow(Delivery(prepared.cardId, since, here.mapTo(HashSet()) { it.sha256 }))
+                } else if (plan == null) problem = "Vous avez vidé la file d'envoi : cette carte ne sera pas envoyée."
                 hashes = plan?.files.orEmpty().mapNotNullTo(HashSet()) { it.sha256 }
+                // Un fichier sans empreinte ne pourra jamais être confirmé : il compte, et empêche d'annoncer deux copies.
+                safety = safety.copy(toSend = hashes.size + plan?.files.orEmpty().count { it.sha256 == null })
             } catch (_: StorageException) {
-                problem = "L'envoi n'a pas pu être préparé. Relancez « Sauvegarder et envoyer » : rien ne sera recopié."
+                problem = "L'envoi n'a pas pu être préparé. Appuyez sur « Analyser la carte » : rien ne sera recopié."
             } catch (_: IOException) {
-                problem = "L'envoi n'a pas pu être mis en file. Relancez « Sauvegarder et envoyer » : rien ne sera recopié."
+                problem = "L'envoi n'a pas pu être mis en file. Appuyez sur « Analyser la carte » : rien ne sera recopié."
             }
         }
         if (finished) {
             memory.operation = operation.copy(
-                cardId = prepared.known?.id ?: prepared.fingerprint.id, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes,
+                cardId = prepared.cardId, safety = safety, batchAtMs = feeder.batch?.createdAtMs, hashes = hashes, elsewhere = older,
             )
+            memory.operation?.let { done ->
+                val batchAtMs = done.batchAtMs
+                if (batchAtMs != null && done.cardId != null && hashes.isNotEmpty()) memory.follow(Delivery(done.cardId, batchAtMs, hashes))
+            }
             // Tout est peut-être déjà arrivé pendant la copie : aucun envoi ne viendrait alors compléter le bilan.
-            if (feeder.allSent && memory.conclude(context, QueueStore.get(context).state.value) != null) {
+            if (feeder.allSent && QueueStore.opened?.let { memory.conclude(context, it.state.value) } != null) {
                 safety = memory.operation?.safety ?: safety
             }
         }
@@ -197,8 +241,8 @@ internal class BackupJob(
     }
 
     private val stopText: String
-        get() = if (timedOut()) "Android a arrêté la sauvegarde : durée permise dépassée. Appuyez sur « Reprendre » plus tard."
-        else "Sauvegarde arrêtée. « Reprendre » copiera la suite, sans recommencer."
+        get() = if (timedOut()) "Android a arrêté la sauvegarde : durée permise dépassée. Appuyez sur « Reprendre la sauvegarde » plus tard."
+        else "Sauvegarde arrêtée. « Reprendre la sauvegarde » copiera la suite, sans recommencer."
 
     private fun fail(message: String) = session.finish(RunOutcome.FAILED, message)
 
@@ -206,6 +250,9 @@ internal class BackupJob(
         private const val NANOS_PER_MS = 1_000_000L
         private const val SCREEN_PERIOD_MS = 250L
         private const val POLL_MS = 3_000L
+        private const val MAX_FRUITLESS = 5
+        private const val KEEPS_DROPPING = "La carte ou le SSD se débranche à chaque lecture. Essayez un autre lecteur, un autre câble " +
+            "ou une autre prise, puis appuyez sur « Reprendre la sauvegarde ». Gardez la carte."
         private val MAX_WAIT_MS = TimeUnit.MINUTES.toMillis(30)
         private val mutableLive = MutableStateFlow(CopyLive())
 

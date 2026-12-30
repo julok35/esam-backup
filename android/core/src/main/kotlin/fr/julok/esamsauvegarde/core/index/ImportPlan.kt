@@ -1,6 +1,8 @@
 package fr.julok.esamsauvegarde.core.index
 
+import fr.julok.esamsauvegarde.core.card.ProvenFile
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
+import kotlin.math.abs
 
 /** Fichier vu sur la carte, avant toute lecture du contenu. */
 data class ImportCandidate(
@@ -59,14 +61,30 @@ fun planImport(
     /** Relit tous les fichiers, même ceux déjà connus. */
     fullVerification: Boolean = false,
     mtimeToleranceMs: Long = DEFAULT_MTIME_TOLERANCE_MS,
+    /** Copie d'un fichier dont l'empreinte a déjà été calculée sur cette carte, ou null. */
+    proven: (ImportCandidate) -> IndexEntry? = { null },
+    /** Faux : seul [proven] écarte un fichier sans le relire. Le nom, la taille et la date ne suffisent plus. */
+    trustNames: Boolean = true,
 ): ImportPlan {
-    val files = candidates.map { candidate ->
-        if (fullVerification) return@map PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.FULL_VERIFICATION)
+    val known = if (fullVerification) emptyList() else candidates.map(proven)
+    // Un contenu ne justifie qu'un seul fichier de la carte : deux fichiers de mêmes nom, taille et date, dans
+    // deux dossiers, peuvent avoir des contenus différents. Les fichiers vides, eux, sont tous pareils.
+    val claimed = known.mapNotNullTo(HashSet()) { it?.sha256 }
+    val ambiguous = if (fullVerification || !trustNames) emptySet() else {
+        lookAlikes(index, candidates.filterIndexed { i, _ -> known[i] == null }, claimed, mtimeToleranceMs)
+    }
+    val files = candidates.mapIndexed { i, candidate ->
+        if (fullVerification) return@mapIndexed PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.FULL_VERIFICATION)
+        known[i]?.let { return@mapIndexed PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, it) }
         val sameNameSize = index.byNameAndSize(candidate.name, candidate.size)
-        val match = sameNameSize.find { sameMtime(it.mtime, candidate.mtime, mtimeToleranceMs) }
+        val match = sameNameSize.filter { (it.size == 0L || it.sha256 !in claimed) && sameMtime(it.mtime, candidate.mtime, mtimeToleranceMs) }
+            .minByOrNull { abs(it.mtime - candidate.mtime) }
         when {
             // Sans date, le nom et la taille ne suffisent pas : l'empreinte tranchera.
-            match != null && candidate.mtime > 0 -> PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
+            trustNames && match != null && candidate.mtime > 0 && candidate !in ambiguous -> {
+                claimed += match.sha256
+                PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
+            }
             sameNameSize.isNotEmpty() -> PlannedFile(candidate, PlanDecision.HASH_THEN_DECIDE, PlanReason.SAME_NAME_SIZE)
             else -> PlannedFile(candidate, PlanDecision.COPY, PlanReason.NEW)
         }
@@ -77,6 +95,70 @@ fun planImport(
         files,
         PlanSummary(totals(PlanDecision.COPY), totals(PlanDecision.SKIP_QUICK), totals(PlanDecision.HASH_THEN_DECIDE)),
     )
+}
+
+/**
+ * Plan pour une carte. Un fichier n'est écarté sans être relu que si l'empreinte de ce fichier précis a déjà été
+ * calculée : même carte, même chemin, même taille, et exactement la même date. Tout le reste est relu, puis reconnu
+ * par son contenu : ailleurs, un fichier de mêmes nom, taille et date peut être un autre.
+ */
+fun planCard(index: MediaIndex, candidates: List<ImportCandidate>, cardId: String, proven: List<ProvenFile> = emptyList()): ImportPlan {
+    val noted = proven.associateBy { it.relativePath }
+    val copied = index.entries.filter { it.cardId == cardId && it.cardPath != null }.groupBy { it.cardPath }
+    return planImport(
+        index, candidates, trustNames = false,
+        proven = { file ->
+            val hashes = if (file.mtime <= 0) emptySet() else {
+                copied[file.relativePath].orEmpty().filter { it.size == file.size && it.mtime == file.mtime }.mapTo(HashSet()) { it.sha256 } +
+                    listOfNotNull(noted[file.relativePath]?.takeIf { it.size == file.size && it.mtime == file.mtime }?.sha256)
+            }
+            // Deux contenus pour un même fichier : l'un des deux est périmé, et rien ne dit lequel.
+            hashes.singleOrNull()?.let { sha256 -> index.bySha(sha256).firstOrNull { it.size == file.size } }
+        },
+    )
+}
+
+/**
+ * Fichiers de la carte qui se ressemblent (mêmes nom, taille et date) sans qu'il y ait un contenu connu pour chacun.
+ * Lequel est déjà sauvegardé ? Au hasard, celui qui manque passerait pour l'autre et ne serait jamais copié : tous sont
+ * relus, y compris ceux qui ne se ressemblent que de proche en proche.
+ */
+internal fun lookAlikes(
+    index: MediaIndex,
+    files: List<ImportCandidate>,
+    /** Contenus déjà attribués à d'autres fichiers de la carte. */
+    claimed: Set<String> = emptySet(),
+    toleranceMs: Long = DEFAULT_MTIME_TOLERANCE_MS,
+): Set<ImportCandidate> {
+    val ambiguous = HashSet<ImportCandidate>()
+    for (group in files.filter { it.size > 0 && it.mtime > 0 }.groupBy { it.name to it.size }.values) {
+        if (group.size < 2) continue
+        val contents = group.associateWith { file ->
+            index.quickMatches(file.name, file.size, file.mtime, toleranceMs).mapNotNullTo(HashSet()) { entry -> entry.sha256.takeIf { it !in claimed } }
+        }.filterValues { it.isNotEmpty() }
+        val left = contents.keys.toMutableSet()
+        while (left.isNotEmpty()) {
+            val linked = ArrayDeque(listOf(left.first().also { left -= it }))
+            val rivals = ArrayList<ImportCandidate>()
+            while (linked.isNotEmpty()) {
+                val file = linked.removeFirst().also { rivals += it }
+                val near = left.filter { other -> contents.getValue(other).any { it in contents.getValue(file) } }
+                left -= near.toSet()
+                linked += near
+            }
+            if (!eachHasItsContent(rivals.map { contents.getValue(it) })) ambiguous += rivals
+        }
+    }
+    return ambiguous
+}
+
+/** Vrai si chaque fichier peut recevoir un contenu différent de tous les autres. */
+private fun eachHasItsContent(choices: List<Set<String>>): Boolean {
+    val owner = HashMap<String, Int>()
+    fun place(file: Int, tried: MutableSet<String>): Boolean = choices[file].any { content ->
+        tried.add(content) && (owner[content]?.let { place(it, tried) } ?: true).also { if (it) owner[content] = file }
+    }
+    return choices.indices.all { place(it, HashSet()) }
 }
 
 sealed interface HashDecision {

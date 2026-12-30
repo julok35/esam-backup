@@ -172,6 +172,10 @@ L'appli ne voit pas tout le Drive : seulement ce qu'elle a créé ou envoyé, et
 - Renommage, sélection multiple et déplacement des fichiers envoyés par l'appli.
 - Bouton « Ouvrir dans Google Drive » pour tout le reste, dont le rangement d'anciens fichiers.
 - Suppression : corbeille Drive uniquement, avec confirmation, et seulement pour les fichiers envoyés par l'appli. Un fichier mis à la corbeille ne compte plus comme copie : la carte repasse à « Ne pas formater ».
+- Dossier d'arrivée vu à la corbeille de Drive : ce qui y était arrivé ne compte plus, et la carte repasse à « Ne pas formater » jusqu'à un nouvel envoi vérifié. Décision de Julok du 30 décembre 2026, relayée par la session d'orchestration : « Oui repasse à « Ne pas formater » ». Elle portait d'abord sur la corbeille seule.
+- Dossier d'arrivée ou fichier arrivé **introuvable** dans Drive (supprimé, ou accès retiré) : même règle. Décision de Julok du 30 décembre 2026, tapée dans la session d'orchestration : « Oui, repasse aussi à « Ne pas formater » si introuvable ». Seulement quand Google répond que l'élément n'existe pas : une coupure, une panne, un jeton ou un droit refusé ne changent pas le bilan. Un dossier fermé en écriture non plus.
+- Doute sur ce qui est perdu : **rouge**. Un fichier de Drive perdu que l'appli ne relie à rien décompte tous les contenus notés « déjà là » sans fichier connu (files des versions 0.7 et 0.8). Un dossier perdu fait relire dans Drive les autres dossiers d'arrivée ; sans réponse, aucune carte n'est dite formatable. De même pour un fichier que son dossier ne montre plus, tant que Google n'a pas dit ce qu'il est devenu. Retour au vert : relecture réussie, ou nouvel envoi vérifié pour ce qui est décompté. Proposé par la session d'orchestration, confirmé par Julok le 30 décembre 2026 : « Ok pour ton choix, doute donc rouge ».
+- Fichier absent de son dossier, lu en entier, et dont Google refuse durablement de répondre (ni panne, ni limite de débit, ni refus de toute l'appli) : lui seul est décompté, jusqu'à un nouvel envoi vérifié. Sinon, un seul refus empêcherait de se prononcer sur toutes les cartes. La règle du dossier d'arrivée ne change pas : seule une réponse « introuvable » compte. Choix de la session d'orchestration du 30 décembre 2026, à confirmer par Julok.
 
 ### 5.6 Vitesse de transfert
 
@@ -202,11 +206,17 @@ Suivie séparément pour les deux étapes : carte SD vers SSD, et SSD vers Drive
 
 Demande de Julok du 29 décembre 2026.
 
-- Trois supports, nommés partout de la même façon, suivis du nom de celui qui est choisi : **Source originelle**
-  (« Carte SD Julien »), **Stockage temporaire** (« SSD Julien »), **Stockage définitif** (« Google Drive »).
+- Trois supports, nommés partout de la même façon, suivis du nom de celui qui est choisi : **Carte**
+  (« Carte SD Julien »), **Disque dur** (« SSD Julien »), **Cloud** (« Google Drive »). Décision de Julok du
+  30 décembre 2026. Les messages et les boutons gardent « SSD » et « Drive ».
 - Contenu de chacun consultable, dossier par dossier.
-- Pour chaque fichier, quel que soit le support regardé, trois voyants SD, SSD et Cloud : vert, présent et conforme ;
-  rouge, pas présent ; orange clignotant lent, transfert en cours ; orange et vert en alternance, contrôle en cours.
+- Pour chaque fichier, quel que soit le support regardé, trois voyants Carte, Disque (dur) et Cloud : vert, présent et conforme ;
+  rouge, absent alors qu'il devrait y être ; orange clignotant lent, transfert en cours ; orange et vert en alternance, contrôle en cours.
+- Signe neutre « pas encore copié » (trois points, gris) avant la première copie ou le premier envoi : rien n'attendait
+  encore le fichier sur ce support. Jamais vert. Au moindre doute, la croix rouge reste. Décision de Julok du
+  30 décembre 2026.
+  Décision de Julok du 30 décembre 2026 (« garde le rouge ») : sur une carte déjà sauvegardée puis réutilisée sans
+  formatage, les nouveaux fichiers restent en rouge jusqu'à leur copie.
 - Ajoutés pour ne jamais affirmer sans preuve : orange fixe, présent mais jamais contrôlé ; gris, support non lu.
 
 ## 6. Règles de sécurité des données

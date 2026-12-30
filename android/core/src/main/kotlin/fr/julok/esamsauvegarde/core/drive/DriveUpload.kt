@@ -43,7 +43,17 @@ data class UploadResult(
     val message: String,
     /** Code court de Google, ou nom du problème de lecture. Peut aller dans le journal. */
     val reason: String? = null,
+    /** Avec [UploadStatus.ALREADY_THERE] : le fichier de Drive reconnu. Il n'est pas à cet envoi. Jamais dans le journal. */
+    val recognizedId: String? = null,
 )
+
+/** Ce que devient un envoi une fois son dossier d'arrivée consulté. */
+sealed interface Arrangement {
+    class Send(val state: UploadState) : Arrangement
+
+    /** Le fichier [fileId] de Drive a déjà ce contenu. */
+    class AlreadyThere(val fileId: String) : Arrangement
+}
 
 /**
  * Envoi complet d'un fichier : empreinte, envoi avec reprise, puis comparaison avec l'empreinte
@@ -61,24 +71,30 @@ class DriveUpload(
     config: UploadConfig = UploadConfig(),
     baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
     /**
-     * Appelé une fois l'empreinte connue, avant d'ouvrir un envoi neuf. Peut changer le nom à donner au
-     * fichier, ou retourner null si le même contenu est déjà arrivé.
+     * Appelé une fois l'empreinte connue, avant d'ouvrir un envoi ou d'en reprendre un. Peut changer le nom à donner à
+     * un envoi neuf, ou dire que le même contenu est déjà arrivé.
      */
-    private val arrange: (UploadState) -> UploadState? = { it },
+    private val arrange: (UploadState) -> Arrangement = { Arrangement.Send(it) },
+    /** Le dossier de cet envoi commencé a quitté Drive : à oublier avant que [arrange] soit rappelé, sinon il le rendrait. */
+    private val onFolderGone: () -> Unit = {},
+    /** Envoi commencé que ce fichier ne suivra plus. Drive l'a peut-être reçu quand même. */
+    onAbandoned: (UploadState) -> Unit = {},
     /** Prévenu quand Google refuse pour l'instant, par exemple pour demander de ralentir. */
     onRefusal: (DriveException) -> Unit = {},
     http: () -> OkHttpClient,
 ) {
     private val context = UploadContext(
-        source, store, tokens, DriveClient(tokens, baseUrl, control, http), http, baseUrl, control, progress,
-        journal, say, config, onRefusal,
+        source, store, tokens, DriveClient(tokens, baseUrl, control, minOf(config.checksumPollMs, DriveClient.CONFIRM_MS), http), http, baseUrl, control, progress,
+        journal, say, config, onRefusal, onAbandoned,
     )
 
     fun run(initial: UploadState): UploadResult {
         val result = try {
-            val ready = if (initial.fileId == null) arrangeRetrying(prepare(initial)) else initial
-            if (ready == null) UploadResult(UploadStatus.ALREADY_THERE, "Déjà dans Drive, contenu identique.")
-            else verify(ResumableUploader(context).send(ready))
+            when (val ready = if (initial.fileId == null) arrangeRetrying(prepare(initial)) else Arrangement.Send(initial)) {
+                is Arrangement.AlreadyThere ->
+                    UploadResult(UploadStatus.ALREADY_THERE, "Déjà dans Drive, contenu identique.", recognizedId = ready.fileId)
+                is Arrangement.Send -> verify(ResumableUploader(context).send(ready.state))
+            }
         } catch (e: UploadCancelledException) {
             UploadResult(UploadStatus.CANCELLED, "Envoi arrêté. Il pourra reprendre où il en était.")
         } catch (e: StorageException) {
@@ -93,7 +109,7 @@ class DriveUpload(
         } catch (e: StalledException) {
             UploadResult(
                 UploadStatus.STALLED, "Réseau ou Google indisponible trop longtemps. Reprise possible.",
-                (e.cause as? DriveException)?.reason ?: NETWORK,
+                (e.cause as? DriveException)?.takeUnless { it.noAnswer }?.reason ?: NETWORK,
             )
         } catch (e: StateNotSavedException) {
             UploadResult(
@@ -112,15 +128,25 @@ class DriveUpload(
         return result
     }
 
-    /** Un envoi déjà commencé garde son nom et sa session. */
-    private fun arrangeRetrying(state: UploadState): UploadState? {
-        if (state.sessionUri != null) return state
+    /**
+     * Un envoi déjà commencé garde son nom et sa session, sauf si son dossier a quitté Drive : la suite irait dans la
+     * corbeille. Pendant qu'il attendait, un autre a pu apporter le même contenu : [arrange] est donc toujours consulté.
+     */
+    private fun arrangeRetrying(initial: UploadState): Arrangement {
+        var state = initial
         val backoff = Backoff(context)
         while (true) {
             context.control.throwIfCancelled()
             try {
-                val arranged = arrange(state) ?: return null
-                return if (arranged == state) state else context.save(arranged)
+                if (state.sessionUri != null) {
+                    if (context.client.folderState(state.parentId).losesCopies) {
+                        journal.log("folder_gone", mapOf("confirmed_bytes" to state.confirmedBytes))
+                        onFolderGone()
+                        state = context.abandon(state, state.redirected())
+                    }
+                }
+                val arranged = arrange(state)
+                return if (arranged !is Arrangement.Send || arranged.state == state) arranged else Arrangement.Send(context.save(arranged.state))
             } catch (e: DriveException) {
                 if (e.kind != DriveErrorKind.TEMPORARY) throw e
                 journal.log("arrange_error", mapOf("reason" to e.reason, "code" to e.httpCode))
@@ -138,7 +164,8 @@ class DriveUpload(
         val source = context.source
         val size = context.reading { source.declaredSize }
         val modified = context.reading { source.lastModified() }
-        val unchanged = state.sha256 != null && state.size == size &&
+        val expected = state.expectedSha256
+        val unchanged = state.sha256 != null && (expected == null || expected == state.sha256) && state.size == size &&
             modified != null && state.lastModified == modified
         if (unchanged) return state
 
@@ -152,16 +179,18 @@ class DriveUpload(
             "source_hashed",
             mapOf("bytes" to size, "duration_ms" to TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)),
         )
+        if (expected != null && expected != sha256) {
+            journal.log("source_differs_from_card")
+            throw DriveException(
+                DriveErrorKind.ACTION_REQUIRED, NOT_THE_CARD_COPY,
+                NOT_THE_CARD_COPY_TEXT,
+            )
+        }
         // Contenu prouvé identique, seule la date diffère : les octets déjà envoyés restent bons.
         if (state.sha256 == sha256 && state.size == size) return context.save(state.copy(lastModified = modified))
 
         if (state.sessionUri != null) journal.log("source_changed_restart")
-        return context.save(
-            state.copy(
-                size = size, lastModified = modified, sha256 = sha256,
-                attemptId = UploadState.newAttemptId(), sessionUri = null, confirmedBytes = 0,
-            ),
-        )
+        return context.abandon(state, state.restarted().copy(size = size, lastModified = modified, sha256 = sha256))
     }
 
     private fun hash(size: Long): String {
@@ -192,6 +221,8 @@ class DriveUpload(
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.checksumWaitMs)
         while (true) {
             var unreachable: IOException? = null
+            var missing = false
+            var askedMs = 0L
             context.control.throwIfCancelled()
             context.control.consumeRestart()
             context.progress.onProgress(Phase.WAITING, state.size ?: 0, state.size ?: 0)
@@ -202,7 +233,12 @@ class DriveUpload(
                 if (e.kind == DriveErrorKind.AUTHORIZATION_REQUIRED) throw e
                 if (e.kind == DriveErrorKind.ACTION_REQUIRED && e.httpCode != 404) throw e
                 journal.log("verify_error", mapOf("reason" to e.reason, "code" to e.httpCode))
-                if (e.kind == DriveErrorKind.TEMPORARY) unreachable = e
+                missing = e.isNotFound
+                if (e.kind == DriveErrorKind.TEMPORARY) {
+                    unreachable = e
+                    context.onRefusal(e)
+                    askedMs = (e.retryAfterMs ?: 0).coerceAtMost(config.checksumWaitMs)
+                }
                 null
             } catch (e: UploadCancelledException) {
                 throw e
@@ -215,13 +251,26 @@ class DriveUpload(
             if (System.nanoTime() >= deadline) {
                 // Sans réponse de Google, on ne sait rien : la vérification reprendra plus tard.
                 unreachable?.let { throw StalledException(it) }
+                if (missing && isFolderLost(state)) {
+                    // Perdu avec son dossier : redemander le fichier ne servirait à rien, il est renvoyé dans un dossier vivant.
+                    context.save(state.redirected())
+                    throw gone()
+                }
                 return UploadResult(
                     UploadStatus.SENT_UNVERIFIED,
                     "Fichier envoyé, mais Drive n'a pas donné son empreinte. Envoi non vérifié.",
                 )
             }
-            context.control.pause(config.checksumPollMs)
+            context.control.pause(maxOf(config.checksumPollMs, askedMs))
         }
+    }
+
+    private fun isFolderLost(state: UploadState) = try {
+        context.client.folderState(state.parentId).losesCopies
+    } catch (e: DriveException) {
+        throw if (e.kind == DriveErrorKind.TEMPORARY) StalledException(e) else e
+    } catch (e: IOException) {
+        throw if (e is UploadCancelledException) e else StalledException(e)
     }
 
     /** Null si Drive n'a pas encore toutes les informations. */
@@ -237,7 +286,12 @@ class DriveUpload(
                     "Ne vous y fiez pas et recommencez l'envoi. Rien n'a été supprimé.",
             )
         }
-        if (item.size == null || item.sha256 == null || state.sha256 == null || item.trashed) return null
+        if (item.trashed) {
+            // Il disparaîtra avec la corbeille : jamais compté, et renvoyé dans un dossier vivant.
+            context.abandon(state, state.redirected())
+            throw gone()
+        }
+        if (item.size == null || item.sha256 == null || state.sha256 == null) return null
         context.store.clear()
         return UploadResult(UploadStatus.VERIFIED, "Fichier envoyé et vérifié : empreintes identiques.")
     }
@@ -245,7 +299,7 @@ class DriveUpload(
     /** Après un changement en cours de route, oblige la prochaine tentative à tout relire. */
     private fun forgetHash() {
         try {
-            context.store.load()?.let { context.store.save(it.copy(sha256 = null, sessionUri = null, confirmedBytes = 0)) }
+            context.store.load()?.let { context.abandon(it, it.restarted()) }
         } catch (e: IOException) {
             journal.log("state_not_saved", mapOf("type" to e.javaClass.simpleName))
         }
@@ -260,7 +314,19 @@ class DriveUpload(
     companion object {
         const val STATE_NOT_SAVED = "stateNotSaved"
 
+        /** Le SSD ne contient plus ce qui a été lu sur la carte. */
+        const val NOT_THE_CARD_COPY = "notTheCardCopy"
+
+        /** Reste seul dans la file après l'échec : c'est à lui que la copie abîmée se reconnaît. */
+        const val NOT_THE_CARD_COPY_TEXT =
+            "Ce fichier du SSD n'est plus identique à celui de la carte. Il n'est pas envoyé : gardez la carte."
+
         /** Aucune réponse de Google, contrairement à un refus de sa part. */
         const val NETWORK = "network"
+
+        /** Le dossier de l'envoi commencé a quitté Drive : le suivant repassera par le choix du dossier. */
+        const val FOLDER_GONE = "folderGone"
+
+        internal fun gone() = StalledException(DriveException(DriveErrorKind.TEMPORARY, FOLDER_GONE, "Mis à la corbeille ou supprimé dans Drive."))
     }
 }
