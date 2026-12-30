@@ -175,8 +175,8 @@ private fun NewYearFolder(ui: SendUi, moving: Moving) {
         ScrollBody {
             ui.error?.let { Notice(it) }
             DriveFeedback()
-            danger(moving)?.let { Notice(it, Tone.WARNING) }
-            Notice("Le dossier de l'année a disparu de Drive, ou refuse les fichiers. Choisissez celui qui le remplace, par exemple « $year ».", Tone.WARNING)
+            val cause = "Le dossier de l'année a disparu de Drive, ou refuse les fichiers."
+            Notice(listOfNotNull(cause, danger(moving), "Choisissez celui qui le remplace, par exemple « $year ».").joinToString("\n"), Tone.WARNING)
             Body("${files(moving.files)} à envoyer : la liste est gardée.")
             Detail("S'il n'existe pas encore, créez-le d'abord avec l'appli Google Drive. Les prochaines sauvegardes iront aussi dans ce dossier.")
         }

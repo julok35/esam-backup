@@ -221,6 +221,9 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 | P2 Consigne « Cochez un dossier... ou appuyez sur son nom... » (R6) | Retirée : la case, la flèche et le bouton « Cochez ce qu'il faut envoyer » le disent | `envoi-2-choix` |
 | P2 Bande « Annuler » : marge de 12 dp, bouton de 56 dp, bouton à côté du texte en très grands caractères (R5, R8) | Marge de la page, 60 dp, bouton sous le texte au-delà de 130 % ; un essai vérifie qu'elle ne couvre pas l'action principale | `envoi-retrait-1-annuler`, `envoi-retrait-3-police-2` |
 | P2 Trois points d'un fichier à 16 dp du bord (R5) | Au bord droit | `envoi-echecs-1-haut` |
+| P1 Dossier d'arrivée perdu : dix lignes d'un seul bloc, la consigne sur la carte au milieu (R6, R7) | Une ligne par idée : la cause en titre, le danger en couleur, puis la sortie. « Appuyez sur « Choisir un autre dossier » » devient « Ou choisissez un autre dossier » : le bouton est dessous | `envoi-dossier-perdu-4`, `envoi-dossier-perdu-5` |
+| P1 « Vider la file » sous le bord de cet écran (R1) | Pourcentage réduit, comme pour un échec ; atteint en défilant, un essai le vérifie en clair et police doublée | `envoi-dossier-perdu-4`, `envoi-dossier-perdu-4-police-2-bas` |
+| P2 Dossier de l'année perdu : deux alertes à la suite (R1) | Une seule, sur trois lignes | `envoi-autre-dossier-1-annee` |
 | P2 Nom et état d'un support sur trois lignes (R6) | « SSD · Branché · 34,4 Go libres » | `etat-supports-ouverts` |
 | P2 Icône à 12 ou 16 dp du texte, au milieu de trois lignes (R9) | 8 dp, sur la première ligne | `carte-1-prete`, `etat-essais-police-2` |
 | P2 Interlignes de 17 à 38 sp sans rapport (R10) | Tous multiples de 4 | `Theme.kt` |
@@ -299,6 +302,8 @@ choix.
 | R6 bouton de 1 à 3 mots | « C'est le SSD, écrire dessus », « Changer de compte ou de dossier », « Envoyer 3 fichiers vers Drive », « Choisir le dossier de l'année », « Autoriser les données mobiles » | R7 : le mot retiré changerait la conséquence ou l'objet |
 | R6 titre de 2 à 6 mots | « Fichiers », « Historique » | Nom exact de l'onglet |
 | R6 aide d'une ligne | « Lu sur la carte... Comparez avec l'appareil », consignes pendant la copie | R7 : consignes de sécurité |
+| R6 aide d'une ligne | Alerte du dossier d'arrivée perdu : jusqu'à dix lignes avec le titre | R7 : la cause, le danger pour la carte et les deux façons d'en sortir sont tous nécessaires |
+| R6 bouton de 1 à 3 mots | « Choisir un autre dossier », « Choisir quoi envoyer », « Cochez ce qu'il faut envoyer » | Plus courts, ils ne diraient plus quoi choisir |
 | R8 marge pour les traductions | Non mesurée | Appli en français seulement ; la police doublée joue le même rôle |
 | R10 photo et texte | Sans objet | Aucune photo de personne |
 | R12 cible de 44 | Dépassée : 56 dp au moins | Le cahier des charges passe avant |

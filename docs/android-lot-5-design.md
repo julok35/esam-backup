@@ -54,9 +54,10 @@ P1 gêne l'usage, P2 se corrige avant la livraison.
 | Constat | Correction | Preuve |
 |---|---|---|
 | P1 Téléphone couché, « Renommer » coupé en « Renomm / er » : seule la taille de police décidait, pas la place | « Renommer » et « Corbeille » passent l'un sous l'autre dès que la largeur manque | `rangement-3-fichier-coche-paysage` |
-| P1 « Ne formatez pas leur carte » sous une remarque sur l'année, à « Où l'envoyer ? » | L'alerte sur la carte passe en premier, là et au choix du dossier de l'année | `envoi-autre-dossier-4-autre-annee` |
+| P1 « Ne formatez pas leur carte » sous une remarque sur l'année, à « Où l'envoyer ? » | L'alerte sur la carte passe en premier. Au choix du dossier de l'année, une seule alerte dit les deux | `envoi-autre-dossier-4-autre-annee`, `envoi-autre-dossier-1-annee` |
 | P2 Rappel d'année signalé par la couleur seule | Signe d'alerte devant la phrase | `envoi-rappel-annee` |
 | P2 « 0 fichier mis à la corbeille de Drive. » | « Aucun fichier mis à la corbeille de Drive. » | `rangement-12-corbeille-refusee` |
+| P2 Corbeille refusée pour plusieurs fichiers : les lignes n'auraient pas toutes eu le même poids | Le résultat en titre, puis un refus par ligne, de même rang | `rangement-12-corbeille-refusee` (un seul refus) |
 | P2 « Et 1 autres refus. » | « Et 1 autre refus. » | Lecture du code, sans image |
 | P2 Détail de l'historique : deux vitesses sur une phrase coupée avant sa valeur | Une donnée par ligne : vitesse moyenne, vitesse maximale, durée | `historique-2-detail-nuit` |
 | Écrans jamais vus en largeur, ni sans connexion, ni sans rien à comparer | Images et tests ajoutés. Seul défaut trouvé : le premier de ce tableau | `rangement-*-large`, `rangement-*-paysage`, `rangement-15-pas-connecte`, `historique-*-large`, `historique-4-comparaison-vide` |

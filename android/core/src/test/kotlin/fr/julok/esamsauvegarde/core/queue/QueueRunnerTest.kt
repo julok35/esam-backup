@@ -367,14 +367,14 @@ class QueueRunnerTest {
         // Introuvable d'abord : à la corbeille, ils quittent la file.
         drive.lost += ROOT
         val missing = runner().run().message
-        assertTrue(missing, "2 fichiers déjà arrivés" in missing && "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive." in missing)
+        assertTrue(missing, "2 fichiers y étaient déjà arrivés" in missing && "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive." in missing)
         drive.lost -= ROOT
         drive.folders.getValue(ROOT).trashed = true
         val trashed = runner().run().message
-        assertTrue(trashed, "2 fichiers déjà arrivés dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte." in trashed && "au bout de 30 jours" in trashed)
+        assertTrue(trashed, "2 fichiers y sont déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte." in trashed && "au bout de 30 jours" in trashed)
         // Reprise sans rien changer : ils ne sont plus comptés, mais la consigne reste.
         val again = runner().run().message
-        assertTrue(again, "Les fichiers déjà arrivés dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte." in again)
+        assertTrue(again, "Les fichiers qui y sont déjà arrivés ne comptent plus comme copie. Ne formatez pas leur carte." in again)
         listOf(trashed, missing).forEach { assertTrue(it, QueueSettings(blockedBy = it).needsAnotherFolder) }
     }
 

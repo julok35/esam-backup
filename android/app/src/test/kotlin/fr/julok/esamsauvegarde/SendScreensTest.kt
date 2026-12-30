@@ -382,26 +382,15 @@ class SendScreensTest : PluggedScreens() {
 
     @Test
     fun `dossier d'arrivee perdu, consigne entiere sans defiler`() {
-        val elsewhere = "Ou appuyez sur « Choisir un autre dossier » : la liste est gardée."
-        val causes = listOf(
-            "Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
-            "Le dossier d'arrivée est dans la corbeille de Drive. Les fichiers déjà arrivés dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte. Sortez ce dossier de la corbeille de Drive, sinon Google les supprime au bout de 30 jours. Ensuite, reprenez l'envoi.",
-            "Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi.",
-        )
-        val many = "12 fichiers déjà arrivés"
-        val lost = listOf(
-            "Le dossier d'arrivée est introuvable dans Drive. $many étaient dans ce dossier et ont peut-être disparu. " +
-                "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
-            "Le dossier d'arrivée est dans la corbeille de Drive. $many dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte. Sortez ce dossier de la corbeille de Drive, " +
-                "sinon Google les supprime au bout de 30 jours. Ensuite, reprenez l'envoi.",
-        )
         fill("DJI_20261018143205_0001_W.MP4" to null)
         openSend()
-        (causes + lost).forEachIndexed { rank, cause ->
-            queue { it.updateSettings { s -> s.copy(blockedBy = "$cause $elsewhere") } }
-            waitFor(cause)
-            // Le bouton plein suit la phrase, la reprise reste à côté.
-            assertSeen("$cause $elsewhere", above = "Choisir un autre dossier")
+        lostFolders.forEachIndexed { rank, cause ->
+            queue { it.updateSettings { s -> s.copy(blockedBy = cause.joinToString("\n")) } }
+            // La cause, le danger puis la sortie. Le bouton plein suit, la reprise reste à côté.
+            for (line in cause) {
+                waitFor(line)
+                assertSeen(line, above = "Choisir un autre dossier")
+            }
             screen.onNodeWithText("Reprendre l'envoi").assertIsEnabled()
             shot("envoi-dossier-perdu-${rank + 1}")
         }
@@ -410,7 +399,42 @@ class SendScreensTest : PluggedScreens() {
         screen.onNodeWithText("Vider la file").assertIsDisplayed()
     }
 
-    private val lost = QueueSettings(blockedBy = "Le dossier d'arrivée est dans la corbeille de Drive. Ou appuyez sur « Choisir un autre dossier » : la liste est gardée.")
+    @Test
+    @Config(fontScale = 2f, qualifiers = "+notnight")
+    fun `dossier d'arrivee perdu en grands caracteres et en clair, tout reste atteignable`() {
+        fill("DJI_20261018143205_0001_W.MP4" to null, settings = QueueSettings(blockedBy = lostFolders[3].joinToString("\n")))
+        openSend()
+        waitFor(lostFolders[3][0])
+        screen.onNodeWithText("Choisir un autre dossier").assertIsDisplayed()
+        shot("envoi-dossier-perdu-4-police-2")
+        screen.onNode(hasScrollToIndexAction()).performScrollToNode(contains("Vider la file"))
+        screen.onNodeWithText("Vider la file").assertIsDisplayed()
+        shot("envoi-dossier-perdu-4-police-2-bas")
+    }
+
+    /** Les phrases de `Destination`, une ligne par idée. */
+    private val elsewhere = "Ou choisissez un autre dossier : la liste est gardée."
+    private val lostFolders = listOf(
+        listOf("Le dossier d'arrivée est introuvable dans Drive.", "Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $elsewhere"),
+        listOf(
+            "Le dossier d'arrivée est dans la corbeille de Drive.",
+            "Les fichiers qui y sont déjà arrivés ne comptent plus comme copie. Ne formatez pas leur carte. Sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours.",
+            "Ensuite, reprenez l'envoi. $elsewhere",
+        ),
+        listOf("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée.", "Demandez ce droit au responsable de Drive, puis reprenez l'envoi. $elsewhere"),
+        listOf(
+            "Le dossier d'arrivée est introuvable dans Drive.",
+            "12 fichiers y étaient déjà arrivés et ont peut-être disparu. Ne formatez pas leur carte avant de les avoir retrouvés dans Drive.",
+            "Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $elsewhere",
+        ),
+        listOf(
+            "Le dossier d'arrivée est dans la corbeille de Drive.",
+            "12 fichiers y sont déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte. Sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours.",
+            "Ensuite, reprenez l'envoi. $elsewhere",
+        ),
+    )
+
+    private val lost = QueueSettings(blockedBy = lostFolders[1].joinToString("\n"))
 
     private fun drive(vararg folders: FolderDrive.Folder) = FolderDrive().also { drive ->
         drive.folders += folders

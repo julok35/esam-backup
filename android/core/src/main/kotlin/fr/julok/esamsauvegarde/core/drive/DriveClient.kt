@@ -63,11 +63,20 @@ enum class FolderState {
     /**
      * Ce que risquent les [arrived] fichiers déjà dans ce dossier, et quoi faire. Null s'ils ne risquent rien. À la
      * corbeille, zéro ne dit pas qu'il n'y en avait pas : l'appli a pu cesser de les compter à un essai précédent.
+     * [where] null : la phrase d'avant vient de nommer ce dossier.
      */
-    fun danger(arrived: Int, where: String): String? {
+    fun danger(arrived: Int, where: String? = null): String? {
         val many = arrived > 1
         return when {
             this == OPEN || this == REFUSED || this == MISSING && arrived == 0 -> null
+            where == null && this == TRASHED -> when {
+                arrived == 0 -> "Les fichiers qui y sont déjà arrivés ne comptent plus comme copie. Ne formatez pas leur carte. Sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours."
+                many -> "$arrived fichiers y sont déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte. Sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours."
+                else -> "1 fichier y est déjà arrivé et ne compte plus comme copie. Ne formatez pas sa carte. Sortez-le de la corbeille, sinon Google le supprime au bout de 30 jours."
+            }
+            where == null ->
+                if (many) "$arrived fichiers y étaient déjà arrivés et ont peut-être disparu. Ne formatez pas leur carte avant de les avoir retrouvés dans Drive."
+                else "1 fichier y était déjà arrivé et a peut-être disparu. Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
             arrived == 0 -> "Les fichiers déjà arrivés dans $where ne comptent plus comme copie. Ne formatez pas leur carte. " +
                 "Sortez ce dossier de la corbeille de Drive, sinon Google les supprime au bout de 30 jours."
             this == TRASHED && many -> "$arrived fichiers déjà arrivés dans $where ne comptent plus comme copie. Ne formatez pas leur carte. Sortez ce dossier de la corbeille de Drive, " +
