@@ -1,0 +1,57 @@
+# Notes de version, appli Android
+
+## 0.8.0-bilan (versionCode 9)
+
+**Pas encore essayée sur un téléphone, une carte, un SSD ou le Drive réels.** Tout repose sur des tests sur
+ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-telephone.md).
+
+### Avant de mettre à jour
+
+1. Dans l'onglet **Envoi**, laissez la file finir ou videz-la : les fichiers mis en file par l'ancienne version ne
+   sont pas comparés à la carte.
+2. Installez par-dessus, sans désinstaller.
+3. Une carte sauvegardée avec une ancienne version peut s'afficher « Ne pas formater » jusqu'à ce qu'elle soit
+   analysée de nouveau et, au besoin, envoyée (bouton « Envoyer N fichiers vers Drive »).
+
+### Nouveau
+
+- Un bilan pour chaque carte, et non plus pour la dernière seulement. « Peut être formatée » seulement pour la
+  carte branchée, relue, avec deux copies vérifiées.
+- Contrôle avant de partir : accord Google, dossier et réseau vérifiés au lancement de « Sauvegarder et envoyer »,
+  sans retarder la copie. Bouton « Autoriser les données mobiles ».
+- Alerte batterie à 20 % puis 10 % quand le téléphone ne se recharge pas.
+- L'envoi va dans le dossier de l'année de l'intervention, s'il a déjà été choisi une fois.
+- « Créer un dossier dans Drive » depuis l'onglet Envoi quand la file est vide.
+- Nouvelle présentation aux couleurs de l'ESAM, thèmes clair et sombre, grandes polices.
+- Historique : le nom de l'intervention et de l'appareil en titre.
+
+### Corrigé
+
+- La copie ne peut plus annoncer un faux succès.
+- Un fichier différent de la carte n'est plus annoncé envoyé. Un fichier abîmé dans Drive est renommé
+  « (abîmé, ne pas utiliser) » et le bon est renvoyé. Rien n'est supprimé.
+- Une copie abîmée sur le SSD est refaite à côté, sous un nom finissant par `_2`, à la sauvegarde suivante de la
+  carte.
+- Reprises après refus d'accès Google, coupure de réseau, Wi-Fi seul, SSD absent longtemps. Pas de doublon quand
+  Drive tarde à montrer un fichier.
+- Carte vide reconnue. Une carte échangée n'hérite plus du bilan de la précédente.
+- Les vols incomplets nomment aussi les fichiers illisibles et ceux qui manquent dans Drive.
+
+### À savoir
+
+- Une suppression faite directement dans Google Drive n'est pas détectée par le bilan de la carte.
+- La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli.
+- La notification peut afficher deux « temps restant » différents.
+
+## Versions précédentes
+
+D'après l'historique du dépôt.
+
+| Version | Date | Contenu |
+|---|---|---|
+| 0.7.0-fichiers | 29 décembre 2026 | Réunion des écrans repensés et de l'onglet Fichiers |
+| 0.6.0-ergonomie | 29 décembre 2026 | Écrans repensés pour le terrain, action principale en bas |
+| 0.5.0 (deux variantes) | 29 décembre 2026 | Choix des fichiers par lesquels commencer et envoi pendant la copie ; onglet Fichiers et voyants |
+| 0.4.0-lot4 | 28 décembre 2026 | Sauvegarde d'une carte entière et enchaînement avec l'envoi |
+| 0.2.0-lot2 | 28 décembre 2026 | File d'envoi vers Drive, dossiers complets |
+| 0.1.0 à 0.1.2-lot1 | 27 décembre 2026 | Essais de faisabilité : copie vers le SSD, envoi vers Drive |
