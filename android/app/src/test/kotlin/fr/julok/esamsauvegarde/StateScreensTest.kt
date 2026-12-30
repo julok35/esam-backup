@@ -79,7 +79,7 @@ class StateScreensTest : PluggedScreens() {
         val files = listOf("W", "Z", "T").map {
             PlannedFile(listOf(target.intervention, "Drone M30T"), "DJI_20261018143205_0001_$it.MP4", listOf(SourcePart("content://$it", size)), size, 0, "video/mp4")
         }
-        val queue = QueueStore.get(context)
+        val queue = runBlocking(Dispatchers.IO) { QueueStore.get(context) }
         runBlocking(Dispatchers.IO) { queue.add(SendPlan("Essai", files), TargetFolder("annee", "2026"), 1) }
         val ids = queue.state.value.items.map { it.id }
         refresh()
@@ -110,7 +110,7 @@ class StateScreensTest : PluggedScreens() {
         val size = 4_200_000_000
         // Assez de lignes pour dépasser l'écran : une liste courte montre tout, et ne prouverait rien.
         val files = (1..8).map { PlannedFile(listOf(target.intervention, "Drone M30T"), "DJI_2026101814320${it}_000${it}_T.MP4", listOf(SourcePart("content://$it", size)), size, 0, "video/mp4") }
-        val queue = QueueStore.get(context)
+        val queue = runBlocking(Dispatchers.IO) { QueueStore.get(context) }
         runBlocking(Dispatchers.IO) {
             queue.add(SendPlan("Essai", files), TargetFolder("annee", "2026"), 1)
             queue.state.value.items.forEachIndexed { i, item ->

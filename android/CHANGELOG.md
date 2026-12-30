@@ -114,6 +114,12 @@ le téléphone.
 - Une file d'envoi qui ne s'ouvre pas s'affiche en rouge, avec « Réessayer ».
 - Un échec déjà réparé ne compte plus dans l'avancement de l'envoi.
 - Les vols incomplets nomment aussi les fichiers illisibles et ceux qui manquent dans Drive.
+- Un SSD qui vient d'être choisi ne repasse plus à « à choisir » quand une lecture plus ancienne finit après.
+- Sauvegarde interrompue tout au début, ou finie sans un seul fichier copié : l'écran ne parle plus d'un « autre SSD » alors que c'est le bon.
+
+### Tests
+
+- Les tests d'écran ne redessinent plus depuis un autre fil : fin des échecs au hasard « performMeasureAndLayout called during measure layout ».
 
 ### À savoir
 

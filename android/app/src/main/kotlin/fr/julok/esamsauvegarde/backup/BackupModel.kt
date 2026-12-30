@@ -121,10 +121,14 @@ internal sealed interface PluggedCard {
     /** La carte ou le SSD ne se lit pas. [reason] : phrase à afficher. */
     data class Unreadable(val reason: String) : PluggedCard
 
-    /** [isLast] : c'est la carte du bilan affiché ([BackupUi.operation]). Sinon, ce bilan ne la concerne pas. */
-    data class Known(val balance: CardBalance, val isLast: Boolean) : PluggedCard {
-        /** Sa sauvegarde existe, mais le SSD branché ne la montre pas. */
-        val onOtherSsd: Boolean get() = isLast && balance.state == CardState.NEVER_SAVED
+    /**
+     * [isLast] : c'est la carte du bilan affiché ([BackupUi.operation]). Sinon, ce bilan ne la concerne pas.
+     * [savedBefore] : cette sauvegarde est allée au bout avec au moins un fichier sur un SSD. Interrompue, ou sans rien
+     * de copié, elle ne dit pas que le SSD branché en est un autre.
+     */
+    data class Known(val balance: CardBalance, val isLast: Boolean, val savedBefore: Boolean = false) : PluggedCard {
+        /** Sa sauvegarde existe, mais le SSD branché ne la montre pas. Seule définition de « autre SSD ». */
+        val onOtherSsd: Boolean get() = isLast && savedBefore && balance.state == CardState.NEVER_SAVED
     }
 
     val advice: String
@@ -255,7 +259,9 @@ internal object BackupModel {
                     // Une action vient de démarrer : cette lecture ne dit pas tout.
                     if (read.scan.isPartial) return notWatched()
                     if (analysis != null && analysed?.first == card && !analysis.hasSameFiles(read)) dropAnalysis(analysis)
-                    PluggedCard.Known(read.balance, isLast = mine.operation.isAbout(read))
+                    mine.operation.let { last ->
+                        PluggedCard.Known(read.balance, isLast = last.isAbout(read), savedBefore = (last?.safety?.saved ?: 0) > 0)
+                    }
                 }
             }
         } catch (e: StorageException) {

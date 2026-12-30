@@ -275,7 +275,9 @@ class CardScreensTest : PluggedScreens() {
         connectDrive()
         recordCard(onDrive = true)
         refresh()
-        analyse()
+        // Le bilan arrive tout seul, et change le bouton.
+        waitFor("Analyser de nouveau")
+        screen.onNodeWithText("Analyser de nouveau").performClick()
         waitFor("Rien de nouveau")
         waitFor("La carte peut être formatée dans l'appareil")
         assertNever("Envoyer")

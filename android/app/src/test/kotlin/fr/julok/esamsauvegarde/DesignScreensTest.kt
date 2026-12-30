@@ -10,7 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,9 +18,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import fr.julok.esamsauvegarde.backup.BackupMemory
+import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.backup.Operation
+import fr.julok.esamsauvegarde.backup.PluggedCard
+import fr.julok.esamsauvegarde.backup.SdCard
+import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
+import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.SendPlan
@@ -38,6 +43,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -164,6 +170,36 @@ class DesignScreensTest : PluggedScreens() {
     @Test
     @Config(qualifiers = "w915dp-h412dp-land-night-xhdpi")
     fun `calendrier, telephone couche`() = calendar("calendrier-paysage")
+
+    /** Rien n'est noté sur le SSD : [safety] nul si la sauvegarde a été interrompue. */
+    private fun nothingRecorded(safety: CardSafety?) {
+        val card = PreparedBackup.inspect(SdCard(context, FakeDocuments.tree("1234-ABCD")), SsdStore(context, FakeDocuments.tree("SSD1-0001")), 0)
+        BackupMemory(context).operation = Operation(target, "2026-10-18T10:00:00.000Z", card.fingerprint.id, send = true, safety = safety)
+        refresh()
+        screen.waitUntil(20_000) { (BackupModel.state.value.plugged as? PluggedCard.Known)?.isLast == true }
+        waitFor("Carte et SSD branchés")
+        val advice = BackupModel.state.value.plugged.advice
+        assertTrue(advice, advice.startsWith("Ne pas formater") && "dernière sauvegarde" !in advice)
+        assertNever("Branchez celui de la dernière sauvegarde")
+        assertNever("autre SSD")
+        assertNever("Changer de SSD")
+        waitFor("Ne pas formater")
+    }
+
+    @Test
+    fun `sauvegarde interrompue avant le premier fichier, le bon SSD n'est pas dit autre`() {
+        nothingRecorded(safety = null)
+        screen.onNodeWithText("Reprendre la sauvegarde").assertIsEnabled()
+        shot("carte-interrompue-rien-copie")
+    }
+
+    @Test
+    fun `sauvegarde finie sans un seul fichier copie, le bon SSD n'est pas dit autre`() {
+        nothingRecorded(CardSafety(complete = false, saved = 0))
+        waitFor("Aucun fichier de cette carte n'est sur ce SSD.")
+        screen.onNodeWithText("Analyser la carte").assertIsEnabled()
+        shot("carte-finie-rien-copie")
+    }
 
     @Test
     fun `carte sauvegardee sur un autre SSD, sa sauvegarde n'est pas dite perdue`() {
