@@ -3,10 +3,13 @@ package fr.julok.esamsauvegarde.backup
 
 import android.content.Context
 import fr.julok.esamsauvegarde.core.drive.DriveClient
+import fr.julok.esamsauvegarde.core.drive.DriveEntry
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.drive.SentFile
+import fr.julok.esamsauvegarde.core.queue.TargetFolder
+import fr.julok.esamsauvegarde.desk.DeskModel
 import fr.julok.esamsauvegarde.send.QueueStore
 import java.io.IOException
 
@@ -31,19 +34,43 @@ internal class WithdrawnStore(context: Context) {
      * Dossiers et fichiers vus à la corbeille ou introuvables, et pas encore décomptés partout. Notés avant tout le reste : une
      * coupure ou une file fermée ne fait qu'attendre. Privés, jamais dans un journal.
      */
-    val seen: Set<String> get() = store.getStringSet(SEEN, null).orEmpty().toSet()
+    val seen: Set<Lost> get() = read(SEEN).mapTo(HashSet()) { note ->
+        note.split(' ').let { Lost(it[0], it.getOrNull(1)?.ifEmpty { null }, isFolder = it.getOrNull(2) == FOLDER) }
+    }
 
-    fun see(driveId: String) = save(seen + driveId, SEEN)
+    fun see(driveId: String, sha256: String? = null, isFolder: Boolean = false) = save(read(SEEN) + noteOf(Lost(driveId, sha256, isFolder)), SEEN)
 
-    fun settled(driveId: String) = save(seen - driveId, SEEN)
+    /**
+     * Pertes décomptées d'après la file, dont on ne sait pas encore tout : c'était peut-être un dossier au-dessus d'autres
+     * arrivées, que la file ne relie pas. Elles restent notées tant que ces dossiers n'ont pas été relus dans Drive.
+     */
+    val toReread: Set<String> get() = read(REREAD)
+
+    /** [lost] est décompté d'après la file. [reread] : il reste des dossiers d'arrivée à relire. */
+    fun settled(lost: Lost, reread: Boolean) {
+        val edit = store.edit().putStringSet(SEEN, read(SEEN) - noteOf(lost))
+        if (reread) edit.putStringSet(REREAD, toReread + lost.driveId)
+        if (!edit.commit()) throw IOException("Retrait non enregistré")
+    }
+
+    fun allReread() = save(emptySet(), REREAD)
+
+    private fun noteOf(lost: Lost) = "${lost.driveId} ${lost.sha256.orEmpty()} ${if (lost.isFolder) FOLDER else ""}".trimEnd()
+
+    private fun read(key: String): Set<String> = store.getStringSet(key, null).orEmpty().toSet()
 
     private fun save(next: Set<String>, key: String = KEY) {
         if (!store.edit().putStringSet(key, next).commit()) throw IOException("Retrait non enregistré")
     }
 
+    /** Ce qui a quitté Drive : un fichier de contenu [sha256] si Google l'a dit, un dossier à coup sûr si [isFolder], sinon l'un ou l'autre. */
+    data class Lost(val driveId: String, val sha256: String?, val isFolder: Boolean)
+
     private companion object {
         const val KEY = "empreintes"
         const val SEEN = "vus"
+        const val REREAD = "relire"
+        const val FOLDER = "dossier"
     }
 }
 
@@ -76,29 +103,99 @@ internal fun withdraw(context: Context, file: SentFile) {
  * d'arrivée, ou un fichier de contenu [sha256]. Jamais sur une panne ni un jeton refusé. Ce qui s'y trouve ne compte
  * plus comme copie, et les cartes repassent à « Ne pas formater ». Contrairement à [withdraw], jamais refusé : c'est constaté, pas demandé. Sans le SSD ou la file, le reste se fait à leur retour. La copie ne compte
  * de nouveau qu'après un nouvel envoi vérifié, qui ne transfère rien si le fichier est revenu à sa place.
+ * [isFolder] : c'est à coup sûr un dossier. La file ne connaît pas ce qui est au-dessus des dossiers désignés : après la
+ * perte d'un dossier, ceux où d'autres fichiers sont arrivés sont relus avec [drive].
  */
-internal fun noticeGone(context: Context, driveId: String, sha256: String? = null) {
+internal fun noticeGone(context: Context, driveId: String, sha256: String? = null, isFolder: Boolean = false, drive: DriveClient? = null) {
     var changed = true
     try {
-        changed = BackupMemory(context).goneSeen(context, driveId, sha256)
+        changed = BackupMemory(context).goneSeen(context, driveId, sha256, isFolder)
     } finally {
         if (changed) BackupModel.copiesChanged(context)
     }
+    rereadArrivals(context, drive)
 }
+
+/**
+ * Relit les dossiers d'arrivée encore comptés, si une perte l'exige. Sans réponse de Drive, la perte reste notée, aucune
+ * carte n'est dite formatable, et la suite sera relue la prochaine fois que l'appli regardera Drive.
+ */
+internal fun rereadArrivals(context: Context, drive: DriveClient? = null) {
+    val memory = BackupMemory(context)
+    if (!memory.hasToReread) return
+    try {
+        val client = drive ?: DeskModel.connect(context).client
+        memory.reread(context) { client.folderState(it).losesCopies }
+    } catch (_: IOException) {
+        // Voir plus haut : rien n'est effacé.
+    } catch (_: RuntimeException) {
+        // Services de Google absents : pareil.
+    } finally {
+        BackupModel.copiesChanged(context)
+    }
+}
+
+/**
+ * L'appli va déplacer [file] dans [folder]. Sa nouvelle place est notée avant la demande, puis remplace l'ancienne : la perte
+ * de l'un des deux dossiers décompte toujours la bonne copie, même si la réponse de Google se perd.
+ */
+internal fun noteMove(context: Context, file: SentFile, folder: DriveItem): (Boolean) -> Unit {
+    val queue = QueueStore.getOrNull(context) ?: throw refused("la file d'envoi ne s'ouvre pas. Libérez de la place dans le téléphone, puis réessayez.")
+    val noted = try {
+        queue.remember(file.id, file.sha256, folder.id)
+    } catch (_: IOException) {
+        throw refused("sa nouvelle place n'a pas pu être notée. Libérez de la place dans le téléphone, puis réessayez.")
+    }
+    return { moved ->
+        try {
+            if (moved) queue.relocate(file.id, file.sha256, TargetFolder(folder.id, folder.name)) else queue.forget(noted)
+        } catch (_: IOException) {
+            // Les deux places restent notées : perdre l'une ou l'autre décompte la copie.
+        }
+    }
+}
+
+/**
+ * [folder] vient d'être lu en entier et montre [entries]. Ce que l'appli y avait mis et qui n'y est plus est demandé à Drive,
+ * un par un : jeté ou introuvable, il ne compte plus. Rend une phrase s'il y en a trop, ou si Drive n'a pas répondu à tout.
+ */
+internal fun checkMissing(context: Context, drive: DriveClient, folder: DriveItem, entries: List<DriveEntry>): String? {
+    // Fermée, la file ne dit plus rien : une perte vue autrement serait notée, voir [BackupMemory.goneSeen].
+    val queue = QueueStore.getOrNull(context) ?: return "La file d'envoi ne s'ouvre pas : l'appli n'a pas pu contrôler ce dossier."
+    val state = queue.state.value
+    val shown = entries.mapTo(HashSet()) { it.id }
+    val missing = state.expectedIn(folder.id) - shown
+    val contents = state.unidentifiedIn(folder.id) - entries.mapNotNullTo(HashSet()) { it.sha256 }
+    if (contents.isNotEmpty()) {
+        BackupMemory(context).contentsGone(context, contents, queue)
+        BackupModel.copiesChanged(context)
+    }
+    try {
+        drive.findItems(missing.take(MAX_ASKED)) { id, item ->
+            if (item == null || item.trashed) {
+                noticeGone(context, id, item?.sha256, isFolder = item?.isFolder ?: !state.isKnownFile(id), drive = drive)
+            } else if (!item.isFolder) {
+                // Déplacé avec Google Drive : sa nouvelle place compte aussi, pour le jour où elle serait jetée.
+                item.parents.singleOrNull()?.takeIf { it != folder.id }?.let { queue.remember(id, item.sha256, it) }
+            }
+        }
+    } catch (_: IOException) {
+        return "Drive n'a pas répondu pour tous les fichiers absents de ce dossier. Rouvrez-le avant de formater une carte."
+    }
+    val left = missing.size - MAX_ASKED
+    return if (left > 0) "$left éléments envoyés ici n'y sont plus et n'ont pas pu être contrôlés : l'appli en contrôle $MAX_ASKED à la fois. Ne formatez pas les cartes concernées." else null
+}
+
+private const val MAX_ASKED = 50
 
 /**
  * Lit un dossier de Drive avant de s'en servir. À la corbeille ou introuvable, ce qui y était arrivé est d'abord
  * décompté, puis une erreur le dit, suivie de [then].
  */
 internal fun DriveClient.openFolder(context: Context, id: String, name: String, then: String = ""): DriveItem {
-    val item = try {
-        getItem(id)
-    } catch (e: DriveException) {
-        if (!e.isNotFound) throw e
-        null
-    }
+    val item = findItem(id)
     if (item != null && !item.trashed) return item
-    noticeGone(context, id)
+    noticeGone(context, id, isFolder = true, drive = this)
     val what = if (item == null) "« $name » est introuvable dans Drive : supprimé, ou votre accès a été retiré. Ce qu'il contenait ne compte plus comme copie."
     else "« ${item.name} » est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie."
     throw refused("$what Ne formatez pas les cartes concernées.${if (then.isEmpty()) "" else " $then"}")

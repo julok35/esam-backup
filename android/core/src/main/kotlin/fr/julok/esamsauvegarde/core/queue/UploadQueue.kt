@@ -31,6 +31,9 @@ interface QueuePersistence {
     /** Oublie des lignes et des arrivées passées : elles ne sont plus dans Drive. */
     fun lose(itemIds: Set<Long>, past: Set<PastArrival>)
 
+    /** Des fichiers arrivés ont changé de dossier dans Drive : lignes et arrivées passées ensemble, ou rien. */
+    fun relocate(folders: List<QueueFolder>, changed: List<QueueItem>, before: Set<PastArrival>, after: Set<PastArrival>)
+
     /** Oublie tout, sauf ce que [saveLoose] a enregistré et les arrivées passées, auxquelles s'ajoutent [kept]. */
     fun clear(kept: Set<PastArrival>)
 }
@@ -55,6 +58,12 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
      * lignes en mémoire ne coûtent rien. Ils ne comptent nulle part et ne partent pas.
      */
     private val gone = HashMap<Long, QueueItem>()
+
+    /**
+     * Envois en route vers un dossier que l'appli vient de voir perdu, avec ce dossier. Ils ont pu recevoir le « bon » de
+     * Drive juste avant : aucun ne peut plus y finir « envoyé » avant d'être reparti. Voir [startOver].
+     */
+    private val overtaken = HashMap<Long, Set<String>>()
 
     fun item(id: Long): QueueItem? = mutable.value.items.firstOrNull { it.id == id }
     fun folder(id: Long): QueueFolder? = mutable.value.folders.firstOrNull { it.id == id }
@@ -219,14 +228,77 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
     @Synchronized
     fun modify(id: Long, change: (QueueItem) -> QueueItem): QueueItem? {
         val item = item(id)
+        fun changed(before: QueueItem) = change(before).let { if (it.status.isArrived && !before.status.isArrived && isOvertaken(id, it.upload)) before else it }
         if (item == null) {
-            gone[id]?.let { gone[id] = change(it) }
+            gone[id]?.let { gone[id] = changed(it) }
             return null
         }
-        val changed = change(item)
+        val changed = changed(item)
         replace(listOf(changed))
         return changed
     }
+
+    /** Un envoi repart, et demandera de nouveau à Drive où en est son dossier. */
+    @Synchronized
+    internal fun startOver(id: Long) {
+        overtaken -= id
+    }
+
+    /** Vrai si le dossier où [upload] est arrivé a été vu perdu depuis le départ de cet envoi. */
+    @Synchronized
+    internal fun isOvertaken(id: Long, upload: UploadState): Boolean {
+        val lost = overtaken[id] ?: return false
+        return (upload.parentId.ifEmpty { null } ?: (item(id) ?: gone[id])?.let(mutable.value::deepestFolder)) in lost
+    }
+
+    /**
+     * Un fichier arrivé sera peut-être bientôt dans le dossier [folderId]. Noté avant le déplacement : si la réponse se
+     * perd, la perte de l'un ou l'autre dossier le décompte. Rend ce qui a été ajouté, à défaire par [forget] si Drive refuse.
+     */
+    @Synchronized
+    fun remember(fileId: String, sha256: String?, folderId: String): Set<PastArrival> {
+        val state = mutable.value
+        val added = state.arrivalsOf(state.items.filter { it.isFile(fileId, sha256) }).plus(state.past.filter { it.isFile(fileId, sha256) })
+            .mapTo(HashSet()) { PastArrival(it.sha256, fileId, listOf(folderId)) } - state.past
+        if (added.isNotEmpty()) savePast(emptySet(), added)
+        return added
+    }
+
+    @Synchronized
+    fun forget(arrivals: Set<PastArrival>) {
+        if (arrivals.isNotEmpty()) savePast(arrivals, emptySet())
+    }
+
+    private fun savePast(before: Set<PastArrival>, after: Set<PastArrival>) {
+        persistence.relocate(emptyList(), emptyList(), before, after)
+        mutable.value = mutable.value.let { it.copy(past = it.past - before + after) }
+    }
+
+    /** L'appli vient de déplacer ce fichier dans [target] : son arrivée, présente ou passée, y est désormais. */
+    @Synchronized
+    fun relocate(fileId: String, sha256: String?, target: TargetFolder) {
+        val before = mutable.value
+        val lines = before.items.filter { it.status.isArrived && it.isFile(fileId, sha256) }
+        val old = before.past.filterTo(HashSet()) { it.isFile(fileId, sha256) }
+        if (lines.isEmpty() && old.isEmpty()) return
+        val known = before.folders.firstOrNull { it.driveId == target.driveId }
+        val folder = known ?: QueueFolder(lastFolder + 1, null, target.name, target.driveId)
+        val created = if (known == null && lines.isNotEmpty()) listOf(folder) else emptyList()
+        val path = if (known == null) listOf(folder) else before.pathOf(known.id)
+        val changed = lines.map {
+            it.copy(folderId = folder.id, location = path.joinToString(" / ") { step -> step.name }, upload = it.upload.copy(fileId = fileId, parentId = target.driveId))
+        }
+        val new = old.mapTo(HashSet()) { PastArrival(it.sha256, fileId, path.mapNotNull(QueueFolder::driveId)) }
+        persistence.relocate(created, changed, old, new)
+        lastFolder += created.size
+        val byId = changed.associateBy { it.id }
+        mutable.value = before.copy(folders = before.folders + created, items = before.items.map { byId[it.id] ?: it }, past = before.past - old + new)
+    }
+
+    /** « Déjà là » sans fichier noté : ce contenu est dans Drive sous ce fichier-ci, l'appli vient de le voir. */
+    private fun isFile(known: String?, content: String?, fileId: String, sha256: String?) = known == fileId || known == null && sha256 != null && content == sha256
+    private fun QueueItem.isFile(fileId: String, sha256: String?) = isFile(upload.fileId, upload.sha256, fileId, sha256)
+    private fun PastArrival.isFile(id: String, content: String?) = isFile(fileId, sha256, id, content)
 
     /**
      * Retire des fichiers de la file. Ne supprime rien, ni sur le SSD ni sur Drive. Le retrait est enregistré tout de
@@ -252,9 +324,14 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
      */
     @Synchronized
     fun lose(loss: Loss, driveId: String? = null) {
+        val state = mutable.value
+        val (arrived, sending) = gone.values.partition { it.status.isArrived }
+        for (item in arrived.filter { it.upload.sha256 in loss.hashes || driveId != null && state.isUnder(it, driveId) }) {
+            gone[item.id] = item.copy(status = ItemStatus.PENDING, upload = item.upload.redirected())
+        }
         if (driveId != null) {
-            for (item in mutable.value.copy(items = gone.values.toList()).arrivedUnder(driveId)) {
-                gone[item.id] = item.copy(status = ItemStatus.PENDING, upload = item.upload.redirected())
+            for (item in (state.items.filter { !it.status.isArrived } + sending).filter { state.isUnder(it, driveId) }) {
+                overtaken[item.id] = overtaken[item.id].orEmpty() + listOfNotNull(driveId, state.deepestFolder(item), item.upload.parentId)
             }
         }
         if (loss.isEmpty) return

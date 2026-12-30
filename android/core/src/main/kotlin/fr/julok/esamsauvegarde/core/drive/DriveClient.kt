@@ -113,6 +113,8 @@ class DriveClient(
     private val tokens: AccessTokens,
     private val baseUrl: HttpUrl = GOOGLE_URL,
     private val control: UploadControl = UploadControl(),
+    /** Attente avant de croire Google qui répond « introuvable ». */
+    private val confirmMs: Long = CONFIRM_MS,
     private val http: () -> OkHttpClient,
 ) {
     fun getItem(id: String): DriveItem = readItem(
@@ -121,17 +123,35 @@ class DriveClient(
         },
     )
 
+    /**
+     * Null si Google répond deux fois de suite que [id] est introuvable : un élément tout juste créé peut l'être un
+     * instant, et ce qu'il contient ne doit pas être décompté pour si peu.
+     */
+    fun findItem(id: String): DriveItem? = itemOrNull(id) ?: control.pause(confirmMs).let { itemOrNull(id) }
+
+    /** Pareil pour plusieurs, avec une seule attente pour tous. [each] reçoit chaque réponse dès qu'elle est sûre : une coupure n'oublie pas les précédentes. */
+    fun findItems(ids: Collection<String>, each: (String, DriveItem?) -> Unit) {
+        val missing = ids.filter { id -> itemOrNull(id)?.let { each(id, it) } == null }
+        if (missing.isNotEmpty()) control.pause(confirmMs)
+        missing.forEach { each(it, itemOrNull(it)) }
+    }
+
+    private fun itemOrNull(id: String): DriveItem? = try {
+        getItem(id)
+    } catch (e: DriveException) {
+        if (!e.isNotFound) throw e
+        null
+    }
+
     /** Ce que Drive dit d'un dossier. Une panne lève une erreur : elle ne dit rien du dossier. */
-    fun folderState(id: String): FolderState = try {
-        val item = getItem(id)
-        when {
+    fun folderState(id: String): FolderState {
+        val item = findItem(id)
+        return when {
+            item == null -> FolderState.MISSING
             item.trashed -> FolderState.TRASHED
             !item.isFolder || item.canAddChildren == false -> FolderState.REFUSED
             else -> FolderState.OPEN
         }
-    } catch (e: DriveException) {
-        if (!e.isNotFound) throw e
-        FolderState.MISSING
     }
 
     fun createFolder(parentId: String, name: String): DriveItem {
@@ -291,6 +311,7 @@ class DriveClient(
     )
 
     companion object {
+        const val CONFIRM_MS = 1_000L
         val GOOGLE_URL: HttpUrl = "https://www.googleapis.com/".toHttpUrl()
         const val FOLDER_TYPE = "application/vnd.google-apps.folder"
         internal const val ATTEMPT_KEY = "esamEssai"

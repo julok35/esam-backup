@@ -314,7 +314,7 @@ internal object SendModel {
         val roots = left.map { state.pathOf(it.folderId).first() }.distinct()
         val refused = failureGroups(left).firstOrNull { it.otherFolder }?.items?.first()
         // Tous, même après le premier refus : un dossier perdu retire des copies du bilan.
-        fun stateOf(id: String) = client.folderState(id).also { if (it.losesCopies) noticeGone(context, id) }
+        fun stateOf(id: String) = client.folderState(id).also { if (it.losesCopies) noticeGone(context, id, isFolder = true, drive = client) }
         val states = roots.associateWith { stateOf(checkNotNull(it.driveId)) }
         val root = roots.firstOrNull { states[it] != FolderState.OPEN }
             ?: refused?.let { state.pathOf(it.folderId).first() } ?: roots.first()

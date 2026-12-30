@@ -115,6 +115,12 @@ class DeskScreensTest : PluggedScreens() {
     /** Réponse de Google au lieu de l'élément demandé. Zéro : la connexion est coupée. */
     @Volatile private var failure: Int? = null
 
+    /** Élément pour lequel Google ne répond pas. */
+    @Volatile private var silent: String? = null
+
+    /** Élément tout juste créé : introuvable à la première demande seulement. */
+    @Volatile private var late: String? = null
+
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = answer(request)
@@ -880,6 +886,8 @@ class DeskScreensTest : PluggedScreens() {
             return json(describe(entry))
         }
         failure?.let { return if (it == 0) MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build() else MockResponse(code = it, body = "{}") }
+        if (id == silent) return MockResponse(code = 503, body = "{}")
+        if (id == late) { late = null; return MockResponse(code = 404, body = "{}") }
         val entry = entries[id] ?: return MockResponse(code = 404, body = "{}")
         if (request.method == "PATCH" && change != null) {
             if (change.has("name")) entry.name = change.getString("name")
@@ -905,6 +913,221 @@ class DeskScreensTest : PluggedScreens() {
     }
 
     private fun json(body: JSONObject) = MockResponse(body = body.toString())
+
+    @Test
+    fun `dossier du dessus perdu et Drive muet sur les autres, rien n'est formatable avant leur relecture`() {
+        savedIntoIntervention()
+        silent = "dolly"
+        look("annee")
+        assertTrue(BackupMemory(context).hasUnknownLoss)
+        runBlocking { BackupModel.watchCard(context, fresh = true) }
+        val plugged = BackupModel.state.value.plugged
+        assertTrue("$plugged", plugged is PluggedCard.Unreadable && "Ranger dans Drive" in plugged.reason)
+        silent = null
+        look("rex")
+        assertFalse(BackupMemory(context).hasUnknownLoss)
+        verdict("relu au retour de Drive")
+    }
+
+    @Test
+    fun `dossier du dessus perdu mais autres dossiers en place, la carte reste verte`() {
+        savedTwice()
+        entries.getValue("vieux").trashed = true
+        look("vieux")
+        assertFalse(BackupMemory(context).hasUnknownLoss)
+        assertTrue(plugged().canFormat)
+    }
+
+    @Test
+    fun `file fermee, le contenu du fichier jete est garde avec la note`() {
+        val (_, hashes) = savedTwice()
+        entries.getValue("b2").trashed = true
+        closeQueue(context)
+        DeskModel.rename(context, "b2", "Treuil")
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
+        assertTrue(BackupMemory(context).hasUnknownLoss)
+        // La file revient vide : elle ne sait plus rien, seule la note le dit encore.
+        openQueue(context)
+        verdict("file rouverte")
+        assertEquals(setOf(hashes[1]), WithdrawnStore(context).hashes)
+    }
+
+    @Test
+    fun `introuvable une seule fois, rien n'est decompte`() {
+        savedTwice()
+        late = "annee"
+        look("annee")
+        assertTrue(WithdrawnStore(context).run { hashes.isEmpty() && seen.isEmpty() && toReread.isEmpty() })
+        assertTrue(plugged().canFormat)
+    }
+
+    @Test
+    fun `file fermee, un deplacement est refuse avant toute demande`() {
+        savedTwice()
+        closeQueue(context)
+        DeskModel.choose(setOf("b2")); DeskModel.startMove(); look("vieux")
+        DeskModel.moveHere(context)
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
+        assertTrue(DeskModel.state.value.message!!.text, "la file d'envoi ne s'ouvre pas" in DeskModel.state.value.message!!.text)
+        assertEquals("dolly", entries.getValue("b2").parent)
+        assertEquals(emptyList<Pair<String, String>>(), writes)
+    }
+
+    @Test
+    fun `trop de fichiers absents d'un dossier, l'appli dit qu'elle n'a pas tout controle`() {
+        savedTwice()
+        send(90, *Array(53) { "z$it" to "%064x".format(it) })
+        look("dolly")
+        // 53, et celui dont le dossier exact n'est pas noté.
+        assertEquals("4 éléments", DeskModel.state.value.message!!.text.substringBefore(" envoyés"))
+    }
+
+    // Relecture du 30 décembre 2026 : tout ce qui laissait une carte verte à tort. Voir aussi m01 à m03 dans QueueRunnerTest.
+
+    private fun line(sha: String) = queue.state.value.items.single { it.upload.sha256 == sha }
+    private fun alreadyThere(sha: String) = runBlocking(Dispatchers.IO) {
+        // Ce que QueueRunner.settle laisse pour ALREADY_THERE : seul le statut change, fileId reste null.
+        queue.modify(line(sha).id) { it.copy(status = ItemStatus.ALREADY_THERE, upload = it.upload.copy(fileId = null)) }
+    }
+    private fun renameAsked(id: String) {
+        DeskModel.rename(context, id, "Treuil")
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
+    }
+    private fun look(id: String) {
+        DeskModel.open(context, DriveFolder(id, id, "d"))
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && (message != null || here?.id == id) } }
+    }
+    private fun verdict(what: String) {
+        val b = plugged()
+        assertFalse("$what : VERTE A TORT", b.canFormat)
+    }
+
+    @Test fun `r01 deja la, fichier vu a la corbeille`() {
+        val (_, h) = savedTwice(); alreadyThere(h[1])
+        entries.getValue("b2").trashed = true
+        renameAsked("b2"); verdict("ALREADY_THERE, fichier à la corbeille")
+    }
+    @Test fun `r02 file videe, renvoye donc deja la, fichier vu a la corbeille`() {
+        val (_, h) = savedTwice()
+        runBlocking(Dispatchers.IO) { queue.clear() }
+        send(88, "b2" to h[1]); alreadyThere(h[1])
+        entries.getValue("b2").trashed = true
+        renameAsked("b2"); verdict("vidée puis ALREADY_THERE, fichier à la corbeille")
+    }
+    @Test fun `r03 deja la, fichier introuvable`() {
+        val (_, h) = savedTwice(); alreadyThere(h[1])
+        entries.remove("b2")
+        renameAsked("b2"); verdict("ALREADY_THERE, fichier introuvable")
+    }
+    @Test fun `r04 fichier deplace par l'appli, dossier d'arrivee vu a la corbeille`() {
+        savedTwice()
+        DeskModel.choose(setOf("b2")); DeskModel.startMove(); look("vieux")
+        DeskModel.moveHere(context)
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
+        assertEquals("vieux", entries.getValue("b2").parent)
+        assertTrue(plugged().canFormat)
+        // Drive : un dossier jeté emporte ce qu'il contient.
+        entries.getValue("vieux").trashed = true; entries.getValue("b2").trashed = true
+        look("vieux"); verdict("déplacé puis dossier jeté")
+    }
+    private fun savedIntoIntervention() {
+        val (_, h) = savedTwice()
+        runBlocking(Dispatchers.IO) {
+            queue.lose(queue.state.value.lossUnder("annee"))
+            queue.add(SendPlan("Essai", h.map { PlannedFile(listOf("Drone"), "$it.MP4", listOf(SourcePart("content://$it", 5)), 5, 0, "video/mp4") }), TargetFolder("dolly", "2026-10-18 Dolly"), 77)
+            queue.state.value.items.zip(h.zip(listOf("a1", "b2", "x9"))) { i, (sha, id) -> queue.modify(i.id) { it.copy(status = ItemStatus.SENT, upload = it.upload.copy(sha256 = sha, fileId = id)) } }
+        }
+        assertTrue(plugged().canFormat)
+        for (id in listOf("annee", "dolly", "a1", "b2", "x9")) entries.getValue(id).trashed = true
+    }
+    @Test fun `r05 dossier de l'annee au-dessus du dossier designe, controle avant de partir`() {
+        savedIntoIntervention()
+    }
+    @Test fun `r05b dossier de l'annee au-dessus du dossier designe, rangement`() {
+        savedIntoIntervention(); look("annee"); verdict("parent du dossier désigné, rangement")
+    }
+    @Test fun `r06 envoi fini apres son retrait, corbeille par l'appli, puis Annuler`() {
+        val (_, h) = savedTwice()
+        val sent = line(h[1])
+        runBlocking(Dispatchers.IO) { queue.modify(sent.id) { it.copy(status = ItemStatus.PENDING, upload = it.upload.copy(fileId = null)) } }
+        val shown = line(h[1])
+        runBlocking(Dispatchers.IO) {
+            queue.remove(setOf(shown.id))
+            // L'envoi en route finit juste après le retrait.
+            queue.modify(shown.id) { it.copy(status = ItemStatus.SENT, upload = it.upload.copy(fileId = "b2")) }
+        }
+        assertTrue(plugged().canFormat)
+        openFolder()
+        DeskModel.choose(setOf("b2")); DeskModel.trash(context)
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
+        assertTrue(entries.getValue("b2").trashed)
+        assertFalse("après la corbeille", plugged().canFormat)
+        SendModel.restore(context, shown)
+        screen.waitUntil(WAIT_MS) { SendModel.state.value.busy == null && queue.state.value.items.any { it.id == shown.id } }
+        val m = BackupMemory(context)
+        m.follow(Delivery(m.operation!!.cardId!!, 77, h.toSet()))
+        runBlocking(Dispatchers.IO) { m.conclude(context, queue.state.value) }
+        verdict("Annuler après la corbeille")
+    }
+    @Test fun `r07 appli tuee entre see et settleGone`() {
+        savedTwice(); WithdrawnStore(context).see("annee"); verdict("tuée après see")
+    }
+    @Test fun `r08 perte vue mais non enregistrable, puis place revenue`() {
+        savedTwice()
+        val db = android.database.sqlite.SQLiteDatabase.openDatabase(File(context.noBackupFilesDir, "envoi.db").path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)
+        db.execSQL("CREATE TRIGGER plein BEFORE DELETE ON items BEGIN SELECT RAISE(ABORT, 'plein'); END")
+        trashed(); look("annee")
+        runBlocking { BackupModel.watchCard(context, fresh = true) }
+        assertFalse((BackupModel.state.value.plugged as? PluggedCard.Known)?.balance?.canFormat == true)
+        db.execSQL("DROP TRIGGER plein"); db.close()
+        verdict("place revenue"); assertFalse(BackupMemory(context).hasUnknownLoss)
+    }
+    @Test fun `r09 fichier seul a la corbeille, dossier rouvert dans le rangement`() {
+        savedTwice(); entries.getValue("b2").trashed = true
+        look("dolly"); verdict("fichier seul, dossier rouvert")
+    }
+    private fun trashedSubfolder() {
+        savedTwice()
+        val folder = queue.state.value.folders.single { it.parentId != null }
+        runBlocking(Dispatchers.IO) { queue.update(folder.copy(driveId = "dolly")) }
+        for (id in listOf("dolly", "a1", "b2")) entries.getValue(id).trashed = true
+    }
+    @Test fun `r10 sous-dossier d'intervention a la corbeille, annee ouverte dans le rangement`() {
+        trashedSubfolder(); look("annee"); verdict("sous-dossier jeté, année ouverte")
+    }
+    @Test fun `r10b sous-dossier d'intervention a la corbeille, controle avant de partir`() {
+        trashedSubfolder(); checkBeforeLeaving(); verdict("sous-dossier jeté, contrôle avant de partir")
+    }
+    @Test fun `r10c idem, file videe avant`() {
+        trashedSubfolder(); runBlocking(Dispatchers.IO) { queue.clear() }
+        checkBeforeLeaving(); verdict("sous-dossier jeté, file vidée, contrôle")
+    }
+    @Test fun `r11 sous-dossier d'intervention vu directement`() {
+        savedTwice()
+        val f = queue.state.value.folders.single { it.parentId != null }
+        runBlocking(Dispatchers.IO) { queue.update(f.copy(driveId = "dolly")); queue.clear() }
+        entries.getValue("dolly").trashed = true
+        look("dolly"); verdict("sous-dossier vu directement, file vidée")
+    }
+    @Test fun `r12 corbeille vue ailleurs pendant qu'un envoi conclut`() {
+        val (cardId, h) = savedTwice()
+        val waiting = line(h[1])
+        // En train d'être conclu par l'envoi : Drive l'a dit bon, la ligne n'est pas encore écrite.
+        runBlocking(Dispatchers.IO) { queue.modify(waiting.id) { it.copy(status = ItemStatus.PENDING) } }
+        trashed(); look("annee")
+        runBlocking(Dispatchers.IO) { queue.modify(waiting.id) { it.copy(status = ItemStatus.SENT) } }
+        assertTrue("le contenu du dossier jeté compte de nouveau", h[1] in WithdrawnStore(context).hashes)
+    }
+    @Test fun `r13 fichier deplace, ancien dossier jete, rouge a tort`() {
+        savedTwice()
+        DeskModel.choose(setOf("a1", "b2", "x9")); DeskModel.startMove(); look("vieux"); DeskModel.moveHere(context)
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
+        trashed(); look("annee")
+        assertTrue("ROUGE A TORT : fichiers vivants dans « vieux »", plugged().canFormat)
+    }
+    @Test fun `r14 temoin, ligne envoyee, fichier vu a la corbeille`() {
+        savedTwice(); entries.getValue("b2").trashed = true; renameAsked("b2"); verdict("témoin SENT")
+    }
 
     private companion object {
         const val WAIT_MS = 20_000L

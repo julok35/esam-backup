@@ -37,7 +37,7 @@ class SentFile internal constructor(
 }
 
 /** Élément montré dans l'écran de rangement. [sent] : envoyé par l'appli, donc modifiable par elle. */
-class DriveEntry(val id: String, val name: String, val isFolder: Boolean, val size: Long?, val sent: Boolean) {
+class DriveEntry(val id: String, val name: String, val isFolder: Boolean, val size: Long?, val sent: Boolean, val sha256: String? = null) {
     override fun toString() = "DriveEntry(dossier=$isFolder)"
 }
 
@@ -78,7 +78,7 @@ class DriveOrganizer(
                 if (driveId != null) addQueryParameter("driveId", driveId)
                 addQueryParameter("includeItemsFromAllDrives", "true")
                 addQueryParameter("pageSize", "1000")
-                addQueryParameter("fields", "nextPageToken,files(id,name,mimeType,size,appProperties)")
+                addQueryParameter("fields", "nextPageToken,files(id,name,mimeType,size,sha256Checksum,appProperties)")
                 page?.let { addQueryParameter("pageToken", it) }
             }) { get() }
             (answer["files"] as? JsonArray).orEmpty().mapNotNullTo(found) { (it as? JsonObject)?.let(::entry) }
@@ -92,7 +92,7 @@ class DriveOrganizer(
         val folder = json.text("mimeType") == DriveClient.FOLDER_TYPE
         return DriveEntry(
             json.text("id") ?: return null, json.text("name").orEmpty(), folder, json.text("size")?.toLongOrNull(),
-            sent = !folder && json.isSent(),
+            sent = !folder && json.isSent(), sha256 = json.text("sha256Checksum")?.lowercase(),
         )
     }
 
@@ -115,26 +115,37 @@ class DriveOrganizer(
         return name
     }
 
-    /** Déplace dans [folder]. Un nom déjà pris n'arrête que le fichier concerné. */
-    fun move(ids: List<String>, folder: DriveItem): OrganizeReport {
+    /**
+     * Déplace dans [folder]. Un nom déjà pris n'arrête que le fichier concerné. [note] est appelé avant chaque demande, et
+     * doit avoir enregistré où le fichier va peut-être ; ce qu'il rend est appelé après, avec vrai si le fichier y est, faux
+     * si Drive a refusé, et jamais si la réponse s'est perdue.
+     */
+    fun move(ids: List<String>, folder: DriveItem, note: (SentFile) -> (Boolean) -> Unit = { {} }): OrganizeReport {
         if (!folder.isFolder) throw refused("Choisissez un dossier d'arrivée.")
         if (folder.trashed) throw refused("Le dossier d'arrivée est dans la corbeille.")
         if (folder.canAddChildren == false) throw refused("Votre compte n'a pas le droit d'ajouter des fichiers dans « ${folder.name} ».")
         val taken = client.listChildren(folder).associateTo(HashMap()) { nameKey(it.name) to it.id }
         return each(ids) { file ->
-            if (file.parents == listOf(folder.id)) return@each
+            if (file.parents == listOf(folder.id)) return@each note(file)(true)
             if (file.driveId != folder.driveId) throw refused("« ${folder.name} » est dans un autre Drive. Déplacez-le avec Google Drive.")
             if (!file.canMove) throw refused("votre compte n'a pas le droit de le déplacer. $MANAGER_NEEDED")
             if (nameKey(file.name) in taken) throw refused("un élément du même nom est déjà dans « ${folder.name} ».")
             // Noté sur le fichier : renvoyé un jour vers son premier dossier, il sera reconnu au lieu d'arriver en double.
             val origin = file.origin ?: file.parents.singleOrNull()
-            val note = if (origin == null) JsonObject(emptyMap()) else buildJsonObject {
+            val origins = if (origin == null) JsonObject(emptyMap()) else buildJsonObject {
                 put("appProperties", buildJsonObject { put(DriveClient.ORIGIN_KEY, origin) })
             }
-            patch(file.id, note) {
-                addQueryParameter("addParents", folder.id)
-                if (file.parents.isNotEmpty()) addQueryParameter("removeParents", file.parents.joinToString(","))
+            val settle = note(file)
+            try {
+                patch(file.id, origins) {
+                    addQueryParameter("addParents", folder.id)
+                    if (file.parents.isNotEmpty()) addQueryParameter("removeParents", file.parents.joinToString(","))
+                }
+            } catch (e: DriveException) {
+                if (e.kind == DriveErrorKind.ACTION_REQUIRED) settle(false)
+                throw e
             }
+            settle(true)
             taken[nameKey(file.name)] = file.id
         }
     }
@@ -195,7 +206,8 @@ class DriveOrganizer(
         val json = try {
             call(id, { addQueryParameter("fields", FIELDS) }) { get() }
         } catch (e: DriveException) {
-            if (e.isNotFound) onGone(id, null)
+            // Demandé une seconde fois : un fichier tout juste envoyé peut être introuvable un instant.
+            if (e.isNotFound && client.findItem(id) == null) onGone(id, null)
             throw e
         }
         fun allowed(key: String) = ((json["capabilities"] as? JsonObject)?.get(key) as? JsonPrimitive)?.booleanOrNull

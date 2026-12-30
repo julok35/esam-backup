@@ -130,6 +130,14 @@ abstract class QueueDao {
     }
 
     @Transaction
+    open fun relocate(folders: List<FolderRow>, changed: List<ItemRow>, before: List<PastRow>, after: List<PastRow>) {
+        insertFolders(folders)
+        updateItems(changed)
+        deletePast(before)
+        insertPast(after)
+    }
+
+    @Transaction
     open fun clear(kept: List<PastRow>) {
         insertPast(kept)
         deleteItems()
@@ -183,6 +191,8 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
 
     override fun remove(itemIds: Set<Long>, kept: Set<PastArrival>) = saving { dao.remove(itemIds, kept.map { it.toRow() }) }
     override fun lose(itemIds: Set<Long>, past: Set<PastArrival>) = saving { dao.lose(itemIds, past.map { it.toRow() }) }
+    override fun relocate(folders: List<QueueFolder>, changed: List<QueueItem>, before: Set<PastArrival>, after: Set<PastArrival>) =
+        saving { dao.relocate(folders.map { it.toRow() }, changed.map { it.toRow() }, before.map { it.toRow() }, after.map { it.toRow() }) }
     override fun clear(kept: Set<PastArrival>) = saving { dao.clear(kept.map { it.toRow() }) }
 
     private fun PastArrival.toRow() = PastRow(sha256, fileId.orEmpty(), folders.joinToString(" "))

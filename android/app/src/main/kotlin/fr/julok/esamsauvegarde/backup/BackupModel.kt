@@ -102,6 +102,7 @@ internal const val WITHOUT_QUEUE = "$QUEUE_CLOSED La copie vers le SSD marche qu
 private const val NOT_SAVED = "La copie continue, mais le téléphone n'a pas pu enregistrer ce choix pour l'envoi. Libérez de la place, puis réessayez."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
 private const val UNKNOWN_LOSS = "des fichiers ne sont plus dans Drive, et la file d'envoi ne dit pas lesquels. Libérez de la place dans le téléphone, puis rouvrez l'appli."
+private const val TO_REREAD = "un dossier a quitté Drive, et l'appli n'a pas encore pu contrôler les autres. Avec du réseau, ouvrez « Ranger dans Drive », puis le dossier de l'année."
 internal const val DRIVE_CHANGED = "Des copies dans Drive ne comptent plus. Analysez de nouveau la carte."
 
 /** Dossier de Drive où ira cette sauvegarde. Un nom de dossier qui n'est pas une année compte pour l'année en cours. */
@@ -255,7 +256,7 @@ internal object BackupModel {
             when {
                 card == null -> PluggedCard.Absent
                 ssd == null -> PluggedCard.SsdAbsent
-                mine.hasUnknownLoss -> PluggedCard.Unreadable(UNKNOWN_LOSS)
+                mine.hasUnknownLoss -> PluggedCard.Unreadable(if (mine.hasToReread) TO_REREAD else UNKNOWN_LOSS)
                 else -> {
                     val read = PreparedBackup.inspect(SdCard(context, card), ssd, now, ::hasPriorityWork)
                     // Une action vient de démarrer : cette lecture ne dit pas tout.

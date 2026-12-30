@@ -32,12 +32,7 @@ data class SendReadiness(val level: Level, val text: String) {
 
         /** Un appel à Drive, qui demande aussi un jeton sans écran. Bloquant. [onGone] : le dossier est à la corbeille, ou introuvable. */
         fun ofDestination(client: DriveClient, folderId: String, folderName: String, onGone: () -> Unit): SendReadiness = try {
-            val folder = try {
-                client.getItem(folderId)
-            } catch (e: DriveException) {
-                if (!e.isNotFound) throw e
-                null
-            }
+            val folder = client.findItem(folderId)
             if (folder == null || folder.trashed) onGone()
             when {
                 folder == null -> action("Le dossier « $folderName » est introuvable dans Drive : supprimé, ou votre accès a été retiré. Ce qu'il contenait ne compte plus comme copie. Choisissez-le de nouveau.")

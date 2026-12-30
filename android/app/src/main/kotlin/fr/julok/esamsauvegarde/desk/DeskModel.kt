@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.checkMissing
+import fr.julok.esamsauvegarde.backup.noteMove
 import fr.julok.esamsauvegarde.backup.noticeGone
+import fr.julok.esamsauvegarde.backup.rereadArrivals
 import fr.julok.esamsauvegarde.backup.openFolder
 import fr.julok.esamsauvegarde.backup.withdraw
 import fr.julok.esamsauvegarde.copy.CopyMemory
@@ -138,7 +141,7 @@ internal object DeskModel {
         val target = ui.here ?: return
         change(context, "Déplacement...") { organizer ->
             val folder = client(context).openFolder(context, target.id, target.name)
-            val report = organizer.move(ui.moving, folder)
+            val report = organizer.move(ui.moving, folder) { file -> noteMove(context, file, folder) }
             mutable.update { it.copy(moving = emptyList()) }
             summary(report, "déplacé", "déplacés")
         }
@@ -188,7 +191,7 @@ internal object DeskModel {
             return problem("Ce n'est pas le compte connecté à l'appli. Recommencez avec le même compte.")
         }
         store.update { it.copy(consentAtMs = System.currentTimeMillis()) }
-        val folders = GoogleAuth.pickedIds(result).map(client::getItem).onEach { if (it.trashed) noticeGone(context, it.id) }.filter { it.isFolder && !it.trashed }
+        val folders = GoogleAuth.pickedIds(result).map(client::getItem).onEach { if (it.trashed) noticeGone(context, it.id, it.sha256, it.isFolder, client) }.filter { it.isFolder && !it.trashed }
         if (folders.isEmpty()) return problem("Aucun dossier choisi. Recommencez et choisissez un dossier.")
         store.update { folders.fold(it) { all, item -> all.withFavorite(DriveFolder(item.id, item.name, item.driveId)) } }
         return done("Ajouté aux favoris : ${folders.joinToString(", ") { "« ${it.name} »" }}.")
@@ -196,12 +199,14 @@ internal object DeskModel {
 
     /** Ouvre le dernier dossier de [path]. Son nom est relu : il a pu changer dans Google Drive. */
     private fun show(context: Context, path: List<DriveFolder>): ActionMessage? {
-        val item = path.last().let { client(context).openFolder(context, it.id, it.name) }
+        val client = client(context)
+        val item = path.last().let { client.openFolder(context, it.id, it.name) }
+        rereadArrivals(context, client)
         val folder = DriveFolder(item.id, item.name, item.driveId)
         val entries = organizer(context).browse(folder.id, folder.driveId)
         mutable.update { it.copy(path = path.dropLast(1) + folder, search = null, entries = entries, chosen = emptySet()) }
         DriveSettingsStore.get(context).update { it.withRecent(folder) }
-        return null
+        return checkMissing(context, client, item, entries)?.let(::problem)
     }
 
     /** Modification du Drive : seulement quand aucune copie ni aucun envoi ne tourne, puis la liste est relue. */

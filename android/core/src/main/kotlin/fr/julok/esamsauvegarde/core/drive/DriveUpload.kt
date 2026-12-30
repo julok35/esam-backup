@@ -70,7 +70,7 @@ class DriveUpload(
     http: () -> OkHttpClient,
 ) {
     private val context = UploadContext(
-        source, store, tokens, DriveClient(tokens, baseUrl, control, http), http, baseUrl, control, progress,
+        source, store, tokens, DriveClient(tokens, baseUrl, control, minOf(config.checksumPollMs, DriveClient.CONFIRM_MS), http), http, baseUrl, control, progress,
         journal, say, config, onRefusal,
     )
 

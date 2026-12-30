@@ -113,7 +113,7 @@ object DriveEssay {
         val item = client.getItem(ids.single())
         if (!item.isFolder) return problem("« ${item.name} » n'est pas un dossier. Recommencez.")
         if (item.trashed) {
-            noticeGone(context, item.id)
+            noticeGone(context, item.id, isFolder = true, drive = client)
             return problem("Ce dossier est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Choisissez-en un autre.")
         }
         if (item.canAddChildren == false) {

@@ -32,6 +32,8 @@ compris ses consignes de mise à jour. Essais : [lot 5](../docs/android-lot-5-es
 - Une mise à la corbeille ou une suppression faite directement dans Google Drive n'est vue que lorsque l'appli regarde ce dossier : en y
   envoyant, avant un départ, ou en l'ouvrant dans « Ranger dans Drive ». Pour une carte pas encore formatée, passer par
   l'appli. Après une réinstallation, elle ne sait plus quels fichiers étaient dans ce dossier.
+- Ouvrir un dossier dans **Ranger dans Drive** contrôle aussi ce qui y manque, et le contrôle avant de partir relit les dossiers des
+  envois passés. Un fichier déplacé par l'appli est suivi dans son nouveau dossier.
 - Un fichier ressorti de la corbeille ne compte de nouveau qu'après un renvoi par l'appli, qui ne transfère rien s'il est
   toujours dans Drive.
 

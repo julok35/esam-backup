@@ -42,7 +42,9 @@ internal class SsdSupport(context: Context) : QueueSupport {
         return parts.singleOrNull() ?: JoinedSource(item.name, parts)
     }
 
-    override fun onGone(driveId: String) = noticeGone(app, driveId)
+    override fun onGone(driveId: String) = noticeGone(app, driveId, isFolder = true)
+
+    override fun onFileGone(fileId: String, sha256: String?) = noticeGone(app, fileId, sha256)
 
     /** Android rend une liste vide, sans erreur, pour un support retiré. */
     override fun isReachable(item: QueueItem): Boolean = try {

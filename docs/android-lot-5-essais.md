@@ -34,6 +34,10 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 | R10c | Avec une carte d'essai affichée **peut être formatée** : dans Google Drive, mettre le dossier de son intervention à la corbeille, puis lancer un autre envoi vers cette intervention | La carte repasse à **Ne pas formater** | |
 | R10d | Après R10c, sortir le dossier de la corbeille, analyser de nouveau la carte, puis envoyer | Toujours **Ne pas formater** avant l'envoi. Ensuite, **peut être formatée** | |
 | R10e | Comme R10c, mais **Vider la file** avant de mettre le dossier à la corbeille, puis ouvrir ce dossier dans **Ranger dans Drive** | La carte repasse à **Ne pas formater** | |
+| R10f | Carte d'essai affichée **peut être formatée** : dans Google Drive, mettre à la corbeille **un seul** de ses fichiers, puis ouvrir son dossier dans **Ranger dans Drive** | La carte repasse à **Ne pas formater** | |
+| R10g | Pareil, avec le dossier de l'intervention, puis ouvrir le dossier de l'année | La carte repasse à **Ne pas formater** | |
+| R10h | Déplacer un fichier avec l'appli, puis mettre son **nouveau** dossier à la corbeille et l'ouvrir dans l'appli | La carte repasse à **Ne pas formater** | |
+| R10i | Avec un compte Google d'essai qui ne voit pas les dossiers de l'ancien : se connecter, puis ouvrir l'ancien dossier par un favori | Les cartes de l'ancien compte repassent à **Ne pas formater** : c'est voulu | |
 | R10f | Avec une carte d'essai affichée **peut être formatée** : supprimer définitivement le dossier de son intervention dans Google Drive, puis lancer un autre envoi vers cette intervention | La carte repasse à **Ne pas formater** | |
 | R10g | Avec une carte d'essai affichée **peut être formatée** : en mode avion, ouvrir son dossier dans **Ranger dans Drive** | Une erreur de connexion, et le bilan de la carte ne change pas | |
 | R11 | **Ouvrir dans Google Drive** | Le bon dossier s'ouvre dans l'appli Google Drive | |
@@ -53,10 +57,19 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 - L'appli ne renomme, ne déplace et ne met à la corbeille que **les fichiers qu'elle a envoyés**. Les dossiers et les
   fichiers des autres se rangent dans Google Drive.
 - Elle ne déplace rien d'un Drive partagé à un autre.
-- Un fichier ou un dossier mis à la corbeille ou supprimé directement dans Google Drive n'est décompté que lorsque l'appli le regarde :
-  envoi vers ce dossier, contrôle avant de partir, ouverture du dossier. **Pour une carte pas encore formatée, passer par
-  l'appli.** « Vider la file » n'y change rien : elle retient où ses fichiers sont arrivés.
-  Une réinstallation, ou une file vidée avec une version plus ancienne, le lui fait oublier.
+- Un fichier ou un dossier mis à la corbeille, supprimé ou déplacé directement dans Google Drive n'est vu que lorsque l'appli regarde :
+  - **ouvrir le dossier de l'intervention** dans **Ranger dans Drive** : l'appli demande à Google ce qui y manque, un par un,
+    fichiers et sous-dossiers, 50 au plus à la fois. Elle le dit s'il en reste. Chercher un nom ne suffit pas ;
+  - **contrôle avant de partir** : il relit les dossiers des envois passés, 40 au plus, en 8 secondes au plus, les plus récents d'abord.
+    Il ne voit pas un fichier jeté seul ;
+  - **envoi** vers ce dossier.
+
+  **Pour une carte pas encore formatée, passer par l'appli.** « Vider la file » n'y change rien : elle retient où ses fichiers sont
+  arrivés. Une réinstallation, ou une file vidée avec une version plus ancienne, le lui fait oublier.
+- Quand un dossier est perdu et que Google ne répond pas pour les autres, aucune carte n'est dite formatable. Ouvrir le dossier de
+  l'année dans **Ranger dans Drive** avec du réseau suffit à lever ce doute.
+- Changer de compte Google peut faire repasser au rouge les cartes envoyées avec l'ancien compte : le nouveau ne voit pas ces dossiers.
+  C'est voulu.
 - Un dossier introuvable, supprimé ou dont l'accès est retiré, compte comme perdu : la carte repasse à « Ne pas formater ».
   Une coupure de réseau ou une panne de Google ne change rien.
 - Google vide la corbeille au bout de 30 jours ([aide de Google Drive](https://support.google.com/drive/answer/2375102)).

@@ -204,6 +204,9 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
     private fun above(id: String) = generateSequence(folders[id]) { folders[it.parent] }
     fun isTrashed(file: StoredFile) = file.trashed || isTrashed(file.parent)
 
+    /** À la corbeille ou introuvable, fichier ou dossier. */
+    fun isGone(id: String) = files[id]?.let { isTrashed(it) || isLost(it) } ?: (isTrashed(id) || isLost(id))
+
     private fun isTrashed(id: String) = above(id).any { it.trashed }
 
     /** Supprimé, ou accès retiré, par lui-même ou par un dossier qui le contient : Google répond « introuvable ». */

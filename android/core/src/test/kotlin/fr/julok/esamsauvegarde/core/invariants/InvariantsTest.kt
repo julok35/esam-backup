@@ -76,6 +76,18 @@ class InvariantsTest {
     fun `erreur glissee expres, une file videe qui oublie ses arrivees est vue`() = assertSeen(Scenario.Mistake.FORGETS_PAST_ARRIVALS)
 
     @Test
+    fun `erreur glissee expres, un fichier seul jete et ignore est vu`() = assertSeen(Scenario.Mistake.IGNORES_MISSING_FILES)
+
+    @Test
+    fun `erreur glissee expres, un sous-dossier jete et ignore est vu`() = assertSeen(Scenario.Mistake.IGNORES_MISSING_FOLDERS)
+
+    @Test
+    fun `erreur glissee expres, un dossier du dessus oublie est vu`() = assertSeen(Scenario.Mistake.FORGETS_UNKNOWN_LOSS)
+
+    @Test
+    fun `erreur glissee expres, un deplacement oublie est vu`() = assertSeen(Scenario.Mistake.FORGETS_MOVES)
+
+    @Test
     fun `sauvegardes au hasard, aucune promesse fausse`() = play(count, withDrive = false)
 
     @Test

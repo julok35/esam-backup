@@ -1466,6 +1466,49 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `m01 vrai moteur, deja la apres Vider la file, fichier vu a la corbeille`() {
+        add(hashed("A.MP4", 5_000, "Dolly")); runner().run()
+        val f = queue.state.value.items.single().upload
+        queue.clear()
+        add(hashed("A.MP4", 5_000, "Dolly")); runner().run()
+        val l = queue.state.value.items.single()
+        assertEquals(ItemStatus.ALREADY_THERE, l.status)
+        assertEquals("ce que perd la carte si le fichier part à la corbeille", setOf(f.sha256), queue.state.value.lossUnder(f.fileId!!).hashes)
+    }
+
+    @Test
+    fun `m02 dossier vu perdu a la reprise d'un envoi, le signal part tout de suite`() {
+        add(hashed("A.MP4", 5_000, "Dolly")); runner().run()
+        add(hashed("B.MP4", 200_000, "Dolly"))
+        val seen = { journal.lines.any { "folder_gone" in it } }
+        drive.onData += { session, body ->
+            session.received.write(body, 0, 60_000)
+            drive.folders.getValue(session.parent).trashed = true
+            error(503, "backendError")
+        }
+        repeat(400) { drive.onQuestion += { _ -> if (seen()) null else error(503, "backendError") } }
+        var report = ""
+        repeat(2) { n -> drive.onData += { session, body ->
+            if (seen()) report += "M02 envoi n${n + 2} dans dossier jeté=${drive.folders.getValue(session.parent).trashed}, ${body.size} octets, A compte encore=${queue.state.value.items.any { it.name == "A.MP4" && it.status.isArrived }}; "
+            null
+        } }
+        assertFalse(report, "A compte encore=true" in report)
+    }
+
+    @Test
+    fun `m03 vrai moteur, dossier jete et vu par un autre ecran juste avant la conclusion`() {
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        val normal = drive.describe
+        val once = AtomicBoolean()
+        drive.describe = { file -> normal(file).also {
+            // Drive vient de répondre « bon ». Le dossier part à la corbeille, et un écran de l'appli le constate avant que l'envoi n'écrive sa ligne.
+            if (once.compareAndSet(false, true)) { drive.folders.getValue(ROOT).trashed = true; support.onGone(ROOT) }
+        } }
+        runner().run()
+        assertTrue("compté SENT dans un dossier déjà vu à la corbeille", statuses().none { it.isArrived })
+    }
+
+    @Test
     fun `Google demande de ralentir pendant la verification`() {
         drive.getFailure = {
             drive.getFailure = null

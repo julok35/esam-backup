@@ -122,24 +122,81 @@ data class QueueSnapshot(
     fun pathOf(folderId: Long): List<QueueFolder> =
         generateSequence(folders.firstOrNull { it.id == folderId }) { child -> folders.firstOrNull { it.id == child.parentId } }.toList().reversed()
 
+    internal fun deepestFolder(item: QueueItem): String? = chainOf(item).lastOrNull()
+
+    /** Dossiers de Drive qui mènent à ce fichier, le plus haut en premier. */
+    private fun chainOf(item: QueueItem): List<String> = pathOf(item.folderId).mapNotNull(QueueFolder::driveId)
+
+    private fun folderIdOf(item: QueueItem): String? = folders.firstOrNull { it.id == item.folderId }?.driveId
+
+    internal fun isUnder(item: QueueItem, driveId: String) = item.upload.fileId == driveId || driveId in chainOf(item)
+
     /** Fichiers arrivés sous le dossier de Drive [driveId], à tous les niveaux, ou le fichier lui-même. */
-    fun arrivedUnder(driveId: String): List<QueueItem> {
-        val under = folders.filter { folder -> pathOf(folder.id).any { it.driveId == driveId } }.mapTo(HashSet()) { it.id }
-        return items.filter { it.status.isArrived && (it.folderId in under || it.upload.fileId == driveId) }
+    fun arrivedUnder(driveId: String): List<QueueItem> = items.filter { it.status.isArrived && isUnder(it, driveId) }
+
+    /**
+     * Ce que l'on perd si [driveId], dossier ou fichier, a quitté Drive. [sha256] : contenu de ce fichier, si Google le
+     * donne encore. Un contenu arrivé aussi dans un autre fichier, encore dans la file, garde cette copie-là. Deux
+     * arrivées ne sauvent rien : une arrivée passée, trop ancienne pour qu'on s'y fie, et une ligne « déjà là » dont on ne
+     * sait pas quel fichier de Drive elle avait reconnu : c'est peut-être celui-ci. Le renvoi les retrouvera sans rien
+     * transférer.
+     */
+    fun lossUnder(driveId: String, sha256: String? = null): Loss {
+        val under = arrivedUnder(driveId)
+        val pastUnder = past.filterTo(HashSet()) { it.fileId == driveId || driveId in it.folders }
+        val files = (under.mapNotNull { it.upload.fileId } + pastUnder.mapNotNull { it.fileId }).toHashSet() + driveId
+        val arrived = items.filter { it.status.isArrived }
+        val lost = under + arrived.filter { it.upload.fileId in files }
+        val gone = pastUnder + past.filter { it.fileId in files }
+        return lossOf(lost, gone, setOfNotNull(sha256))
     }
 
     /**
-     * Ce que l'on perd si [driveId], dossier ou fichier, a quitté Drive. Un contenu arrivé aussi ailleurs et encore dans
-     * la file garde cette copie-là. Une arrivée passée ne sauve rien : trop ancienne pour qu'on s'y fie, et le renvoi la
-     * retrouvera sans rien transférer.
+     * Contenus que Drive a reçus sous [driveId] sans que la file les ait encore dits arrivés. Un écran peut voir ce dossier
+     * perdu juste avant cette conclusion : ils sont décomptés avec le reste, sauf s'ils sont arrivés aussi ailleurs.
      */
-    fun lossUnder(driveId: String): Loss {
-        val lost = arrivedUnder(driveId)
-        val gone = past.filterTo(HashSet()) { it.fileId == driveId || driveId in it.folders }
+    fun receivedUnder(driveId: String): Set<String> =
+        items.filter { !it.status.isArrived && it.upload.fileId != null && isUnder(it, driveId) }.mapNotNullTo(HashSet()) { it.upload.sha256 } -
+            items.filter { it.status.isArrived && it.upload.fileId != null && !isUnder(it, driveId) }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+
+    /**
+     * Quelque chose a quitté Drive, et rien ne dit quoi : tout ce que Drive avait « déjà là », sans que l'appli ait noté
+     * quel fichier, est peut-être perdu.
+     */
+    fun unidentifiedLoss() = lossOf(items.filter { it.status.isArrived && it.upload.fileId == null }, past.filter { it.fileId == null }, emptySet())
+
+    private fun lossOf(lost: List<QueueItem>, gone: Collection<PastArrival>, others: Set<String>): Loss {
         val ids = lost.mapTo(HashSet()) { it.id }
-        val elsewhere = items.filter { it.status.isArrived && it.id !in ids }.mapNotNullTo(HashSet()) { it.upload.sha256 }
-        return Loss(ids, gone, lost.mapNotNullTo(HashSet()) { it.upload.sha256 } + gone.map { it.sha256 } - elsewhere)
+        val left = items.filter { it.status.isArrived && it.id !in ids }
+        val elsewhere = left.filter { it.upload.fileId != null }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+        val hashes = lost.mapNotNullTo(HashSet()) { it.upload.sha256 } + gone.map { it.sha256 } + others - elsewhere
+        val doubtful = left.filter { it.upload.fileId == null && it.upload.sha256 in hashes }
+        return Loss(ids + doubtful.map { it.id }, gone.toSet() + past.filter { it.fileId == null && it.sha256 in hashes }, hashes)
     }
+
+    /** Vrai si [driveId] est un fichier arrivé, et non un dossier. */
+    fun isKnownFile(driveId: String) = items.any { it.upload.fileId == driveId } || past.any { it.fileId == driveId }
+
+    /**
+     * Dossiers de Drive où sont arrivés des fichiers, les plus récents d'abord : pour chacun, le plus profond connu. Relire
+     * celui-là suffit : Google le dit à la corbeille, ou introuvable, quand c'est un dossier du dessus qui l'est.
+     */
+    fun arrivalFolders(): Set<String> =
+        items.asReversed().filter { it.status.isArrived }.mapNotNullTo(LinkedHashSet()) { chainOf(it).lastOrNull() } + past.mapNotNull { it.folders.lastOrNull() }
+
+    /**
+     * Ce que le dossier [driveId] doit encore montrer : fichiers arrivés et dossiers qui y mènent. S'y ajoutent les fichiers
+     * dont la file ne connaît pas le dossier exact : rien ne dit qu'ils ne sont pas ici.
+     */
+    fun expectedIn(driveId: String): Set<String> {
+        fun next(chain: List<String>, fileId: String?): String? = chain.indexOf(driveId).takeIf { it >= 0 }?.let { chain.getOrNull(it + 1) ?: fileId }
+        return items.filter { it.status.isArrived }.mapNotNullTo(LinkedHashSet()) { if (folderIdOf(it) == null) it.upload.fileId else next(chainOf(it), it.upload.fileId) } + past.mapNotNull { next(it.folders, it.fileId) }
+    }
+
+    /** Contenus « déjà là » dans le dossier [driveId], sans que l'appli ait noté quel fichier les porte. */
+    fun unidentifiedIn(driveId: String): Set<String> =
+        items.filter { it.status.isArrived && it.upload.fileId == null && folderIdOf(it) == driveId }.mapNotNullTo(HashSet()) { it.upload.sha256 } +
+            past.filter { it.fileId == null && it.folders.lastOrNull() == driveId }.map { it.sha256 }
 
     /** Toutes les arrivées du contenu [sha256], où qu'elles soient. */
     fun lossOf(sha256: String) = Loss(
@@ -149,7 +206,7 @@ data class QueueSnapshot(
 
     /** Ce qu'il faut retenir de ces lignes au moment où elles quittent la file. */
     internal fun arrivalsOf(leaving: List<QueueItem>): Set<PastArrival> = leaving.filter { it.status.isArrived }.mapNotNullTo(HashSet()) { item ->
-        item.upload.sha256?.let { PastArrival(it, item.upload.fileId, pathOf(item.folderId).mapNotNull(QueueFolder::driveId)) }
+        item.upload.sha256?.let { PastArrival(it, item.upload.fileId, chainOf(item)) }
     }
 
     /** Fichiers pas encore arrivés, dont le dossier désigné est [rootId]. */

@@ -22,7 +22,7 @@ internal class Destination(
     private val queue: UploadQueue, private val client: DriveClient,
     /** Vrai si l'envoi de ce fichier est encore en cours. */
     private val isLeaving: (Long) -> Boolean,
-    private val onGone: (String) -> Unit,
+    private val support: QueueSupport,
 ) {
     /** Nom et contenu promis à un fichier dont l'envoi a commencé. */
     private class Promise(val name: String, val sha256: String?)
@@ -48,7 +48,7 @@ internal class Destination(
         val refused = queue.state.value.items.flatMapTo(HashSet()) { other -> other.upload.damaged.map { it.id } }
         fun DriveItem.isCopy() = !isSetAside && id !in refused && holds(state)
         // La liste montre parfois encore un fichier tout juste mis à la corbeille : Drive, interrogé sur lui seul, fait foi.
-        fun DriveItem.isStillCopy() = isCopy() && existing(id).let { it != null && !it.isSetAside }
+        fun DriveItem.isStillCopy() = isCopy() && existing(id, state.sha256).let { it != null && !it.isSetAside }
         if (content.items.any { it.isStillCopy() }) return null
         content.items.removeAll { it.isCopy() }
         if (content.moved.any { it.isStillCopy() }) return null
@@ -155,8 +155,8 @@ internal class Destination(
     }
 
     /** Ce qui est à la corbeille ou introuvable ne compte plus, avant toute autre décision. */
-    private fun gone(id: String) = try {
-        onGone(id)
+    private fun gone(id: String, sha256: String? = null) = try {
+        if (sha256 == null) support.onGone(id) else support.onFileGone(id, sha256)
     } catch (e: IOException) {
         throw DriveException(DriveErrorKind.ACTION_REQUIRED, DriveUpload.STATE_NOT_SAVED, "Impossible d'enregistrer l'avancement. Libérez de la place dans le téléphone.")
     }
@@ -202,19 +202,11 @@ internal class Destination(
     }
 
     /** Null si l'élément a été supprimé ou mis à la corbeille depuis. Un dossier sera alors recréé. */
-    private fun existing(id: String): DriveItem? = try {
-        client.getItem(id).takeUnless { it.trashed }.also { if (it == null) gone(id) }
-    } catch (e: DriveException) {
-        if (!e.isNotFound) throw e
-        gone(id)
-        null
-    }
+    private fun existing(id: String, sha256: String? = null): DriveItem? = client.findItem(id)?.takeUnless { it.trashed }.also { if (it == null) gone(id, sha256) }
 
     private fun chosenFolder(id: String): DriveItem {
-        val item = try {
-            client.getItem(id)
-        } catch (e: DriveException) {
-            if (!e.isNotFound) throw e
+        val item = client.findItem(id)
+        if (item == null) {
             val lost = FolderState.MISSING.danger(queue.state.value.arrivedIn(id))
             gone(id)
             throw unavailable("Le dossier d'arrivée est supprimé, ou votre accès retiré.", lost, "Retrouvez ce dossier ou demandez l'accès, puis reprenez l'envoi.")
