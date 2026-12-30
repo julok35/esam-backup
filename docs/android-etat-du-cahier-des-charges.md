@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `3d60ab5`, version
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `5690503`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
@@ -11,7 +11,7 @@
 
 1. **Données, avant tout :** rien de cette version n'a été essayé sur un téléphone, une carte, un SSD ni le Drive réels. Ne pas formater une carte sur la foi de l'appli avant l'essai de confiance.
 2. **Données :** le bilan « deux copies » est gardé pour chaque carte du SSD et recalculé à chaque branchement, mais il ne réinterroge pas Drive : un fichier supprimé ensuite dans Drive ne se voit pas sur l'écran Carte.
-3. **Données :** « déjà sauvegardé » se reconnaît au nom, à la taille et à la date, sans relire le contenu.
+3. **Données :** après la mise à jour, chaque carte déjà connue est relue une fois en entier (sans recopie) avant de retrouver son bilan.
 4. **Temps perdu :** il faut toucher le téléphone après un redémarrage ou une appli fermée pendant la copie, et après un support absent plus de 30 minutes pendant la copie.
 5. **Temps perdu :** pas de sous-dossier libre (`Jour3`) sur le SSD ; rangement dans Drive (renommer, déplacer, corbeille) toujours pas relié aux écrans.
 6. **Confort :** historique sans courbe ni durée, ralentissements non expliqués, pas de conseil « câble ou hub » si la copie est lente.
@@ -28,6 +28,10 @@
   illisibles signalées (`core:index/ImportPlan.kt`, `core:backup`, `app:copy/UnplugWatcher.kt`, `app:backup`).
 - **Relecture de l'envoi** : « Wi-Fi uniquement » coupe un envoi parti en données mobiles, ligne illisible gardée en
   échec, fichier abîmé non renommé signalé, temps restant unique (`core:queue`, `app:send`, `app:run`).
+- **Essais aléatoires** : un fichier jamais copié ne peut plus passer pour sauvegardé (champ `cardPath` de l'index) ;
+  2 000 histoires sans envoi et 200 avec envoi jouées à chaque `:core:test`, six promesses contrôlées à chaque
+  étape (`core/src/test/.../invariants/`). Réserves : l'enchaînement propre à l'appli est recopié dans `Scenario.kt`,
+  pas exécuté ; l'envoi pendant la copie n'est pas joué ; rien de ce qui dépend d'Android ou du matériel.
 - **Avant de partir** : « Sauvegarder et envoyer » contrôle l'accord Google, le dossier et le réseau sans retarder
   la copie (`app:send/SendCheck.kt`, `app:backup/DepartureNotice.kt`).
 - **Pannes** : jeton refusé, Wi-Fi seul, coupures, liste Drive en retard (pas de doublon), SSD absent longtemps.
@@ -72,7 +76,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | Fonctionne sans réseau | Fait, sans test | `app:backup/BackupJob.kt` (la copie n'utilise pas le réseau) | fiche P11 |
 | SHA-256 pendant la copie, puis relecture sur le SSD | Fait et testé | `core:backup/BackupRunner.kt`, `core:copy/CopyEngine.kt` ; `BackupRunnerTest`, « carte entiere copiee, verifiee et notee dans l'index en deux exemplaires » | B1, B2, S1 |
 | « Terminée » seulement sans échec, illisible ni oubli | Fait et testé | `core:backup/BackupRunner.kt` ; « fichier illisible, sauvegarde incomplete et vol nomme » | B7, S1 |
-| Déjà sauvegardé : non recopié, après contrôle sur le SSD | Fait et testé (le contrôle porte sur la présence et la taille, pas sur le contenu) | `core:backup/BackupRunner.kt`, index ; « meme carte relancee, rien de nouveau et aucun fichier relu », « fichier efface du SSD, recopie malgre l'index » | S2, S3 |
+| Déjà sauvegardé : non recopié, après contrôle sur le SSD | Fait et testé : écarté sans lecture seulement si ce fichier précis (carte, chemin, taille, date exacte) a déjà été contrôlé ; sinon relu et reconnu par son contenu | `core:index/ImportPlan.kt` (`planCard`), `core:backup/BackupRunner.kt` ; `InvariantsTest` | S2, S3, fiche P20 bis |
 | Même nom, contenu différent : suffixe, aucun écrasement | Fait et testé | « meme nom et contenu different, suffixe sans ecraser » | S10 |
 | Débranchement : message clair puis reprise sans recopier | Fait et testé pour la reprise ; au-delà de 30 minutes il faut toucher « Reprendre la sauvegarde » | `app:backup/BackupJob.kt` ; « carte debranchee puis rebranchee, reprise sans recopier et bilan complet » | fiche P1, P2 ; S4, S5 |
 | Refuser la carte à la place du SSD, et l'inverse | Fait et testé | `core:copy/VolumeRules`, `app:copy/CopyModel.kt` ; `VolumeRulesTest`, « choix dangereux refuses » | S8, B5 |
@@ -262,7 +266,10 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Un fichier supprimé ou modifié directement dans Google Drive n'est pas détecté par le bilan de la carte | « Peut être formatée » alors que la copie Drive a disparu | L'onglet Fichiers le montre (voyant Cloud rouge). Ne pas toucher au dossier Drive avant d'avoir formaté |
 | La corbeille Drive depuis l'appli n'est pas reliée ; `WithdrawnCopies.kt` n'est appelé nulle part | Aucun aujourd'hui | La relier devra d'abord retirer l'empreinte de la fiche de la carte (et son statut archivé) |
 | Android peut rendre une liste vide, sans erreur, pour un sous-dossier illisible de la carte | Des fichiers ignorés sans le dire | L'analyse affiche le nombre et le volume lus : à comparer avec l'appareil |
-| Reconnaissance « déjà sauvegardé » par nom, taille et date (à 2 secondes près) | Un contenu différent avec les trois identiques serait ignoré | Décision de Julok attendue : proposer un contrôle complet par empreinte avant formatage (plus long) |
+| Même carte (ou deux cartes de même nom confondues), même chemin, même taille, date identique à la milliseconde, autre contenu | Non détecté : le fichier serait ignoré | Aucune |
+| Même contenu sous deux noms et coupure avant l'index | Deux exemplaires sur le SSD, rien de perdu | Aucune |
+| Fichier sans date sur la carte | La carte n'est jamais dite formatable | Voulu |
+| Relecture unique des cartes après la mise à jour | Longue sur une carte pleine, durée non mesurée ; « Ne pas formater » jusque-là | La faire à la maison (fiche P20 bis) |
 | La preuve de relecture accepte 99 % d'octets lus sur le disque | Une petite part peut venir de la mémoire du téléphone | À observer (fiche R1) |
 | Vidéo découpée sans index dont le dernier morceau manque, les autres de même taille | Indétectable | Cas de l'ancienne appli web seulement |
 | Android n'annonce pas le retrait d'une carte vite remplacée | L'ancien bilan peut rester jusqu'à 60 secondes | Fiche P19 bis |
