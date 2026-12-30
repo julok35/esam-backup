@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `033202e`, version
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `0110740`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
@@ -26,6 +26,8 @@
 - **Relecture des moteurs** : fichiers jumeaux de la carte tous relus, bilan effacé dès qu'un support bouge,
   arrêt après 5 débranchements sans progrès, index conservé pour un dossier illisible un instant, fiches de cartes
   illisibles signalées (`core:index/ImportPlan.kt`, `core:backup`, `app:copy/UnplugWatcher.kt`, `app:backup`).
+- **Relecture de l'envoi** : « Wi-Fi uniquement » coupe un envoi parti en données mobiles, ligne illisible gardée en
+  échec, fichier abîmé non renommé signalé, temps restant unique (`core:queue`, `app:send`, `app:run`).
 - **Avant de partir** : « Sauvegarder et envoyer » contrôle l'accord Google, le dossier et le réseau sans retarder
   la copie (`app:send/SendCheck.kt`, `app:backup/DepartureNotice.kt`).
 - **Pannes** : jeton refusé, Wi-Fi seul, coupures, liste Drive en retard (pas de doublon), SSD absent longtemps.
@@ -86,7 +88,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | Fichiers isolés, « Tout sélectionner » | Fait, sans test (écran) | `app:send` ; `SsdBrowseTest` pour la logique | aucun essai prévu |
 | Nombre de fichiers et volume avant de démarrer | Fait, sans test (écran) | `app:send`, `core:queue/SendPlan.kt` | E1 |
 | Barre totale en volume, en haut de l'écran et dans la notification | Partiel : en haut sur l'onglet Envoi, simple rappel en bas des autres onglets | `app:ui/RunPanel.kt`, `app:ui/EsamRoot.kt`, `app:run/RunNotifications.kt` | E9, G5, G9 |
-| Fichiers, volume, débit, temps restant, échecs à côté | Fait, sans test sur téléphone. La notification montre deux temps restants calculés différemment (voir Risques) | `app:run/RunTexts.kt`, `app:run/RunNotifications.kt`, `app:ui/RunPanel.kt` | E9, fiche R7 |
+| Fichiers, volume, débit, temps restant, échecs à côté | Fait, sans test sur téléphone | `app:run/RunTexts.kt`, `app:run/RunNotifications.kt`, `app:ui/RunPanel.kt` | E9, fiche R7 |
 | Progression par fichier, échecs d'abord | Fait, sans test (écran) | `app:send` | E1 |
 | Barre propre à la copie carte vers SSD | Fait, sans test (écran) | `app:ui/RunPanel.kt`, `app:backup` | G5, G6 |
 | Réessai automatique, délai croissant, dernier passage | Fait et testé | `core:queue/QueueRunner` ; « essais epuises, un dernier passage... » | E4 |
@@ -136,7 +138,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | Copie et relecture distinguées sur la courbe | Fait, sans test | `app:ui/SpeedChart.kt` | aucun essai prévu |
 | Expliquer les ralentissements, sur une frise commune (température, réseau, fichier, volume) | Partiel : température et mesures enregistrées, avertissement si le téléphone chauffe ; aucune cause donnée, fichier en cours absent de la frise | `app:ui/RunPanel.kt`, `core:metrics` | P8 (chaleur seulement) |
 | Historique : courbe, durée, volume, vitesse moyenne de chaque transfert | Partiel : résultat, vitesse moyenne et maximale, journal à partager ; ni courbe, ni durée affichée, ni comparaison | `app:ui/HistoryScreen.kt` ; `core:journal/RunComparison.kt` non relié, `RunComparisonTest` | aucun essai prévu |
-| Temps restant calculé sur la vitesse récente | Partiel : sur les 3 dernières minutes à l’écran de copie ; moyenne depuis le départ dans l’onglet Envoi et le texte de la notification | `app:run/RemainingTime.kt`, `app:run/RunTexts.kt` (`timeLeft`), `app:send/QueueHeader.kt` | G6, fiche R7 |
+| Temps restant calculé sur la vitesse récente | Fait, sans test sur téléphone : un seul calcul sur les dernières minutes, partout | `app:run/RemainingTime.kt`, `app:run/RunTexts.kt`, `app:send/QueueHeader.kt` | G6, fiche R7 |
 | Mesures locales, sans GPS, une par seconde au plus | Fait et testé (rythme) ; aucune permission de position | `core:metrics` ; `SampleHistoryTest` | aucun essai prévu |
 
 ## 5.7 Réseau et batterie
@@ -264,14 +266,17 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | La preuve de relecture accepte 99 % d'octets lus sur le disque | Une petite part peut venir de la mémoire du téléphone | À observer (fiche R1) |
 | Vidéo découpée sans index dont le dernier morceau manque, les autres de même taille | Indétectable | Cas de l'ancienne appli web seulement |
 | Android n'annonce pas le retrait d'une carte vite remplacée | L'ancien bilan peut rester jusqu'à 60 secondes | Fiche P19 bis |
-| Notification : deux « temps restant » calculés différemment (`progressText` et le sous-titre) | Deux chiffres qui ne concordent pas | À corriger ; sans effet sur les données |
 | Fichiers mis en file avant la version 0.8.0 | Pas de contrôle contre la carte pour eux | Finir ou vider la file avant d'installer |
 | L'attente avant relance par Android double, jusqu'à 5 h | Envoi qui tarde après des coupures | À mesurer (fiche P10) |
 | Après un arrêt brutal, pourcentage trop bas un moment | Confort | Aucune |
 | Accès au SSD retiré par Android : le message dit « SSD débranché » | Message trompeur | Choisir de nouveau le SSD |
-| La documentation de l'API Drive n'a pas pu être relue pendant la nuit | Codes d'erreur, renommage et délais reposent sur le code existant | Essais sur le vrai Drive |
+| Les réponses réelles de Drive (délai de l'empreinte, reprise, refus de renommage, Drive partagé) ne sont pas vérifiées : documentation non joignable pendant la nuit | Codes d'erreur, renommage et délais reposent sur le code existant | Essais sur le vrai Drive |
 | Fiches des cartes abîmées dans leurs deux exemplaires | Signalé à l'écran, mais elles ne sont pas reconstruites : plus aucune carte n'atteint deux copies sur ce SSD | Décision de Julok : les reconstruire ou non. Garder toutes les cartes |
 | Onglet Envoi : un échec déjà réparé reste compté (« 1 échec », 50 %) | Affichage trompeur, sans effet sur les données | À corriger |
 | Fichier du SSD modifié à taille égale | Vu seulement quand l'envoi le relit | Aucune |
-| Ligne illisible de la file d'envoi | Retirée sans message | En cours d'examen ; comparer le nombre de fichiers dans Drive |
-| Fichier abîmé en route dont Drive refuse le renommage | Le bon arrive sous un nom décalé, le faux garde le vrai nom ; seul le journal le dit | En cours d'examen |
+| « Wi-Fi uniquement » : renouvellement du jeton, contrôle avant de partir et choix des dossiers hors du réseau du travail | Quelques Ko en 4G ou 5G | Aucune (fiche P12 bis) |
+| « Arrêter » dans la liste des applis actives d'Android | Appli tuée sans relance | Rouvrir et reprendre (fiche P15 ter) |
+| Pas de règles d'extraction de données : un transfert vers un nouveau téléphone pourrait emporter les réglages sans la file | Non essayé | Fiche R14 |
+| Base de la file corrompue : Android la supprimerait | File vidée sans message ; la carte reste à une copie | Non essayé |
+| Fichier abîmé que Drive refuse de renommer | Il reste sous un nom normal ; l'appli le nomme (bilan et onglet Envoi) | Le supprimer soi-même dans Drive |
+| Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | Le message dit quoi faire, ou vider la file |
