@@ -237,10 +237,10 @@ internal class ResumableUploader(private val context: UploadContext) {
             null
         }
         finished?.let { return finish(it) }
-        if (context.client.folderState(state.parentId).let { it == FolderState.TRASHED || it == FolderState.MISSING }) {
+        if (context.client.folderState(state.parentId).isLost) {
             // Rouvrir ici enverrait tout dans la corbeille : l'arrivée doit être choisie de nouveau.
-            save(state.copy(attemptId = UploadState.newAttemptId(), sessionUri = null, confirmedBytes = 0))
-            throw StalledException(DriveException(DriveErrorKind.TEMPORARY, DriveUpload.FOLDER_GONE, "Le dossier d'arrivée n'est plus dans Drive."))
+            save(state.redirected())
+            throw DriveUpload.gone()
         }
         if (++lostSessions > config.maxLostSessions) {
             throw DriveException(
