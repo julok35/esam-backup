@@ -45,13 +45,18 @@ ordinateur. Avant de vous y fier : [essai de confiance](../docs/android-essais-t
 - Reprises après refus d'accès Google, coupure de réseau, Wi-Fi seul, SSD absent longtemps. Pas de doublon quand
   Drive tarde à montrer un fichier.
 - Carte vide reconnue. Une carte échangée n'hérite plus du bilan de la précédente.
+- « Wi-Fi uniquement » arrête aussi un envoi déjà parti avec les données mobiles.
+- Fichiers de la carte très semblables (même nom, même taille, dates proches) : aucun n'est écarté sans relecture.
+- Une ligne illisible de la file d'envoi reste en échec avec quoi faire ; une file qui ne s'ouvre pas est signalée.
+- Un fichier abîmé que Drive refuse de renommer est nommé dans le bilan et l'onglet Envoi.
+- Un seul « temps restant », le même sur l'écran, dans la file et dans la notification.
+- Une heure de téléphone reculée ne bloque plus la file ; un dossier d'arrivée perdu est expliqué.
 - Les vols incomplets nomment aussi les fichiers illisibles et ceux qui manquent dans Drive.
 
 ### À savoir
 
 - Une suppression faite directement dans Google Drive n'est pas détectée par le bilan de la carte.
 - La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli. Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
-- La notification peut afficher deux « temps restant » différents.
 - Onglet Envoi : un échec déjà réparé reste compté dans la ligne d'avancement.
 
 ## Versions précédentes

@@ -154,10 +154,12 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | P10 Réseau haché | Trajet avec au moins 5 coupures | Aucun fichier en échec. Noter la plus longue attente après le retour : ______ | L'attente d'Android double à chaque fois, elle peut devenir longue | [ ] |
 | P11 Départ sans réseau | **Sauvegarder et envoyer** en mode avion, puis rendre le Wi-Fi | La copie démarre aussitôt, l'écran dit « Vous pouvez partir » et pourquoi l'envoi attend, puis l'envoi part seul | La copie ne dépend jamais du réseau | [ ] |
 | P12 4G seule | Wi-Fi coupé, **Sauvegarder et envoyer** sans « données mobiles », puis **Autoriser les données mobiles** | Avant le bouton, rien ne part (vérifier la consommation mobile de l'appli dans Android) ; après, l'envoi part | Le choix Wi-Fi seul. Avant : surveiller votre forfait | [ ] |
+| P12 bis Retour au Wi-Fi seul | Lancer un envoi avec les données mobiles (Wi-Fi coupé), puis un nouvel envoi en « Wi-Fi uniquement » ; rallumer le Wi-Fi ensuite | Le compteur de données mobiles de l'appli n'avance plus ; l'envoi reprend au retour du Wi-Fi. Quelques Ko (contrôle, choix des dossiers) restent possibles | Le choix protège le forfait. Avant : surveiller la consommation | [ ] |
 | P13 Accord Google retiré | Sur le compte Google, retirer l'accès de l'appli, puis lancer une sauvegarde avec envoi | La copie se fait ; l'écran dit « À faire avant de partir » ou « L'envoi vers Drive ne suivra pas », avec **Se reconnecter à Drive** ou **Se connecter à Drive** ; après reconnexion, l'envoi part | Le jeton expiré. Avant : se connecter à la maison avant de partir | [ ] |
 | P14 Reconnexion pendant une copie | Se reconnecter à Drive pendant la copie | La copie continue, l'envoi suit | Reconnexion sans perdre la copie | [ ] |
 | P15 Envoi long | Plus de 2 h, écran éteint | Aucune demande de reconnexion | Le jeton se renouvelle seul | [ ] |
 | P15 bis Reconnexion vraie | Onglet **Envoi** arrêté faute d'accord : **Se reconnecter à Drive**. Refaire en annulant l'écran de Google, puis en tournant le téléphone pendant cet écran | Après accord, l'envoi repart seul, sans autre appui ; après annulation, rien ne part et le bouton reste là | La reprise automatique. Avant : vérifier que l'envoi avance avant de ranger le téléphone | [ ] |
+| P15 ter Arrêt par Samsung | Pendant un long envoi écran éteint, toucher « Arrêter » dans la liste des applis actives d'Android, puis rouvrir ; noter aussi si le téléphone coupe l'envoi de lui-même (chaleur, économie de batterie) | L'appli dit d'appuyer pour reprendre, et la reprise repart sans doublon | Android ne la relance pas seul. Avant : vérifier l'envoi à l'arrivée | [ ] |
 
 ### Batterie, cartes échangées, lecture
 
@@ -186,13 +188,14 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R4 Fin d'année | Choisir le dossier « 2026 » puis « 2027 » dans les réglages, envoyer une intervention de 2026 | Elle arrive dans « 2026 » sans repasser par le choix du dossier (suppose que Google garde l'accès au premier, non vérifié) | [ ] |
 | R5 Nouveau dossier hors envoi | Onglet **Envoi**, file vide, **Créer un dossier dans Drive** | Visible dans Google Drive | [ ] |
 | R6 Relance complète | Relancer un dossier déjà envoyé | Aucun nouveau fichier dans Drive | [ ] |
-| R7 Temps restant | Écran verrouillé, regarder la notification au milieu d'un gros envoi | Temps restant plausible, lisible sans déplier | [ ] |
+| R7 Temps restant | Écran verrouillé, regarder la notification au milieu d'un gros envoi, puis comparer avec l'onglet Envoi | Une seule durée, plausible, la même aux deux endroits, lisible sans déplier | [ ] |
 | R8 Grande carte de photos | Envoyer beaucoup de photos, onglet **Carte** ouvert | La carte n'est pas relue à chaque fichier | [ ] |
 | R9 TalkBack | Écouter le bilan d'une carte à risque | « Ne pas formater » est lu avant les détails | [ ] |
 | R10 Carte intacte | Empreintes de la carte sur ordinateur avant et après tous les essais | Identiques : l'appli n'écrit jamais sur la carte (essai S9 des lots précédents) | [ ] |
 | R11 Icônes | Regarder l'icône de l'appli et des notifications | Reconnaissables | [ ] |
 | R12 Drive plein | Envoyer vers un Drive qui n'a plus de place (seulement si cela se présente) | L'envoi s'arrête et le dit, sans réessayer sans fin ; la carte reste « Ne pas formater » | [ ] |
 | R13 Onglet Fichiers, supports changés | Onglet ouvert, changer de carte puis de SSD pendant la lecture | Les voyants et le contenu sont ceux du nouveau support (un changement peut mettre quelques secondes à se voir) | [ ] |
+| R14 Nouveau téléphone (rare) | Transférer vers un autre téléphone avec Smart Switch, puis ouvrir l'appli | L'appli s'ouvre sans erreur ; refaire les réglages si elle le demande, ne rien supposer sauvegardé sans rebrancher la carte | [ ] |
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des
