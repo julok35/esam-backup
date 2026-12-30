@@ -9,6 +9,7 @@ import fr.julok.esamsauvegarde.copy.CopyModel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,8 +52,10 @@ class CopyModelTest {
         assertTrue(started.await(20, TimeUnit.SECONDS))
         memory.ssd = ssd
         val after = thread { CopyModel.refresh(context) }
-        // Sans verrou, elle finit avant l'autre. Avec, elle attend son tour.
-        after.join(1_000)
+        // Le fil de l'écran relit aussi : il ne doit jamais attendre une lecture lente.
+        after.join(20_000)
+        assertFalse("La seconde lecture attend la première", after.isAlive)
+        assertTrue(CopyModel.state.value.hasSsd)
         resume.countDown()
         before.join()
         after.join()

@@ -43,11 +43,20 @@ internal object CopyModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutable = MutableStateFlow(CopyUiState())
     private val scans = AtomicInteger()
-    private val refreshing = Any()
+    private val reads = AtomicInteger()
+
+    /** Numéro de la lecture affichée. Gardé par [publishing]. */
+    private var shown = 0
+    private val publishing = Any()
     val state: StateFlow<CopyUiState> = mutable.asStateFlow()
 
-    /** Relit ce qui est enregistré. Ne parcourt pas la carte. Un appel à la fois : une lecture lente effacerait sinon un choix plus récent. */
-    fun refresh(context: Context) = synchronized(refreshing) {
+    /**
+     * Relit ce qui est enregistré. Ne parcourt pas la carte. Deux lectures peuvent se croiser : la plus lente
+     * n'efface pas ce qu'une lecture commencée après elle a montré. Aucune n'attend l'autre, car le fil de l'écran
+     * appelle aussi ceci.
+     */
+    fun refresh(context: Context) {
+        val read = reads.incrementAndGet()
         val app = context.applicationContext
         val memory = CopyMemory(app)
         val card = memory.card?.takeIf { app.contentResolver.canRead(it) }
@@ -55,10 +64,13 @@ internal object CopyModel {
         val pending = if (CopyService.isBusy) null else memory.pending
         val cardName = card?.let { SupportNames.of(app, it) }
         val ssdName = ssd?.let { SupportNames.of(app, it) }
-        mutable.update {
-            it.copy(
-                hasCard = card != null, hasSsd = ssd != null, cardName = cardName, ssdName = ssdName, done = memory.done, pending = pending,
-            )
+        val done = memory.done
+        synchronized(publishing) {
+            if (read < shown) return
+            shown = read
+            mutable.update {
+                it.copy(hasCard = card != null, hasSsd = ssd != null, cardName = cardName, ssdName = ssdName, done = done, pending = pending)
+            }
         }
     }
 
