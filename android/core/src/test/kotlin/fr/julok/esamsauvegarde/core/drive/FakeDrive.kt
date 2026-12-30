@@ -174,19 +174,19 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
         val query = url.queryParameter("q").orEmpty()
         PARENT.find(query)?.let { return children(it.groupValues[1], url.queryParameter("pageToken")?.toInt() ?: 0) }
         ORIGIN.find(query)?.let { origin ->
-            return page(synchronized(files) { files.values.filter { it.origin == origin.groupValues[1] && !it.trashed && !isTrashed(it.parent) }.map { describe(it) } }, 0)
+            return page(synchronized(files) { files.values.filter { it.origin == origin.groupValues[1] && !it.trashed && !isTrashed(it.parent) && !isLost(it) }.map { describe(it) } }, 0)
         }
         if ("appProperties" !in query) return page(everything(), url.queryParameter("pageToken")?.toInt() ?: 0)
-        val found = synchronized(files) { files.values.filter { it.attempt != null && query.contains("'${it.attempt}'") } }
+        val found = synchronized(files) { files.values.filter { it.attempt != null && !isLost(it) && query.contains("'${it.attempt}'") } }
         return json("""{"incompleteSearch":$incompleteSearch,"files":[${found.joinToString(",") { describe(it) }}]}""")
     }
 
-    private fun everything() = synchronized(folders) { folders.values.filterNot { isTrashed(it.id) }.map(::describe) } +
-        synchronized(files) { files.values.map { describe(it) } }
+    private fun everything() = synchronized(folders) { folders.values.filterNot { isTrashed(it.id) || isLost(it.id) }.map(::describe) } +
+        synchronized(files) { files.values.filterNot(::isLost).map { describe(it) } }
 
     private fun children(parent: String, start: Int): MockResponse = page(
-        synchronized(folders) { folders.values.filter { it.parent == parent && !isTrashed(it.id) }.map(::describe) } +
-            synchronized(files) { files.values.filter { it.parent == parent && !it.trashed && it.id !in notListedYet }.map { describe(it) } },
+        synchronized(folders) { folders.values.filter { it.parent == parent && !isTrashed(it.id) && !isLost(it.id) }.map(::describe) } +
+            synchronized(files) { files.values.filter { it.parent == parent && !it.trashed && !isLost(it) && it.id !in notListedYet }.map { describe(it) } },
         start,
     )
 

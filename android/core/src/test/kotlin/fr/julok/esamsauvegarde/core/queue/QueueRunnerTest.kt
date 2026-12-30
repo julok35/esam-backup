@@ -855,6 +855,43 @@ class QueueRunnerTest {
         assertFalse(drive.folders.getValue(drive.files.getValue(queue.state.value.items.single().upload.fileId!!).parent).trashed)
     }
 
+    /**
+     * Un envoi commencé trouve son dossier perdu : ce qui y était déjà arrivé ne compte plus non plus. [received] : octets
+     * que Drive a reçus à ce moment. Tout reçu, c'est la vérification qui le voit ; sinon, la reprise.
+     */
+    private fun startedThenFolderGone(lost: Boolean, received: Int) {
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        val dolly = drive.folders.values.single { it.name == "Dolly" }
+        val first = queue.state.value.items.single().upload
+        add(hashed("B.MP4", 200_000, "Dolly"))
+        val running = runner()
+        drive.onData += { session, body ->
+            session.received.write(body, 0, minOf(received, body.size))
+            if (received >= body.size) drive.finish(session) else running.stop()
+            if (lost) drive.lost += dolly.id else dolly.trashed = true
+            drive.status(session)
+        }
+        running.run()
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertTrue("A.MP4 compte encore", queue.state.value.items.none { it.upload.fileId == first.fileId })
+        val b = queue.state.value.items.single()
+        assertEquals(b.problem, ItemStatus.SENT, b.status)
+        assertFalse(drive.files.getValue(b.upload.fileId!!).parent == dolly.id)
+    }
+
+    @Test
+    fun `corbeille vue en reprenant un envoi, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = false, 50_000)
+
+    @Test
+    fun `dossier introuvable en reprenant un envoi, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = true, 50_000)
+
+    @Test
+    fun `corbeille vue a la verification, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = false, 200_000)
+
+    @Test
+    fun `dossier introuvable a la verification, ce qui y etait arrive ne compte plus`() = startedThenFolderGone(lost = true, 200_000)
+
     @Test
     fun `meme dossier de Drive designe directement et par son parent, un seul exemplaire`() {
         drive.folders["dolly"] = FakeDrive.Folder("dolly", "Dolly", ROOT)
