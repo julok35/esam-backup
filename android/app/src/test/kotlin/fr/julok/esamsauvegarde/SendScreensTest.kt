@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.metrics.Phase
@@ -38,12 +39,16 @@ import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.send.DestinationScreen
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendJobService
+import fr.julok.esamsauvegarde.send.SendModel
 import fr.julok.esamsauvegarde.send.SendStep
 import fr.julok.esamsauvegarde.send.SendUi
+import fr.julok.esamsauvegarde.send.UNREADABLE_LINE
 import fr.julok.esamsauvegarde.ui.EsamTheme
+import java.io.File
 import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -285,6 +290,91 @@ class SendScreensTest : PluggedScreens() {
         waitFor("Drive plein")
         screen.onNodeWithText("Reprendre l'envoi").assertIsEnabled()
         shot("envoi-pause-6-plein")
+    }
+
+    @Test
+    fun `file d'envoi qui ne s'ouvre pas, dite en rouge, puis rouverte`() {
+        screen.waitUntil(20_000) { QueueStore.opened != null }
+        screen.waitForIdle()
+        // L'appli relancée sur un téléphone où la base ne s'ouvre plus.
+        val base = File(context.noBackupFilesDir, "envoi.db")
+        base.deleteRecursively()
+        base.mkdirs()
+        QueueStore::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        val opened = SendModel::class.java.getDeclaredField("openedQueue").apply { isAccessible = true }.get(null) as MutableStateFlow<*>
+        screen.waitUntil(20_000) { opened.value != null }
+        @Suppress("UNCHECKED_CAST")
+        (opened as MutableStateFlow<UploadQueue?>).value = null
+        openSend()
+        waitFor("Envoi impossible")
+        assertSeen("rien ne part vers Drive. Gardez les cartes.", above = "Réessayer")
+        screen.onAllNodes(contains("Ouverture de la file")).assertCountEquals(0)
+        shot("envoi-file-fermee")
+        screen.onNodeWithText("Réessayer").performClick()
+        waitFor("Envoi impossible")
+        base.deleteRecursively()
+        screen.onNodeWithText("Réessayer").performClick()
+        waitFor("Choisir quoi envoyer")
+        gone("Envoi impossible")
+        gone("ne s'ouvre pas")
+    }
+
+    @Test
+    fun `fichier abime reste dans Drive, nomme sans defiler`() {
+        damaged()
+        assertSeen("« DJI_20261018143205_0001_W_2.MP4 »", above = "Choisir quoi envoyer")
+        shot("envoi-abime")
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun `fichier abime reste dans Drive, police doublee`() {
+        damaged()
+        screen.onNode(contains("Un fichier abîmé est resté dans Drive.")).assertIsDisplayed()
+        shot("envoi-abime-police-2")
+    }
+
+    private fun damaged() {
+        val name = "DJI_20261018143205_0001_W.MP4"
+        fill(name to null)
+        change(name) {
+            it.copy(
+                status = ItemStatus.SENT,
+                upload = it.upload.copy(name = "DJI_20261018143205_0001_W_2.MP4", damaged = listOf(DamagedCopy("id", name))),
+            )
+        }
+        openSend()
+        waitFor("Un fichier abîmé est resté dans Drive.")
+    }
+
+    @Test
+    fun `ligne illisible de la file, consigne sans defiler`() {
+        fill("DJI_20261018143205_0001_W.MP4" to UNREADABLE_LINE)
+        openSend()
+        waitFor("ne se lit plus")
+        assertSeen("Gardez la carte. Ajoutez de nouveau ce fichier", above = "Choisir quoi envoyer")
+        shot("envoi-ligne-illisible")
+    }
+
+    @Test
+    fun `dossier d'arrivee perdu, consigne entiere sans defiler`() {
+        val elsewhere = "Pour un autre dossier : appuyez sur « Vider la file », puis relancez l'envoi vers le nouveau."
+        val causes = listOf(
+            "Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
+            "Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi.",
+            "Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi.",
+        )
+        fill("DJI_20261018143205_0001_W.MP4" to null)
+        openSend()
+        causes.forEachIndexed { rank, cause ->
+            queue { it.updateSettings { s -> s.copy(blockedBy = "$cause $elsewhere") } }
+            waitFor(cause)
+            assertSeen(cause, above = "Reprendre l'envoi")
+            shot("envoi-dossier-perdu-${rank + 1}")
+        }
+        // Le bouton nommé par la consigne existe, plus bas dans la liste.
+        screen.onNode(hasScrollToIndexAction()).performScrollToNode(contains("Vider la file"))
+        screen.onNodeWithText("Vider la file").assertIsDisplayed()
     }
 
     private val login = QueueSettings(blockedBy = "Google demande votre accord. Ouvrez l'appli, puis reconnectez-vous dans l'onglet Envoi.")

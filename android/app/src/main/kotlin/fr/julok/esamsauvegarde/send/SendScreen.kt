@@ -62,6 +62,7 @@ import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunState
 import fr.julok.esamsauvegarde.run.lane
+import fr.julok.esamsauvegarde.ui.Answer
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.ConfirmDialog
 import fr.julok.esamsauvegarde.ui.Detail
@@ -149,6 +150,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
         pinned = header,
         action = {
             when {
+                queue == null && ui.error != null -> MainAction("Réessayer") { SendModel.reopen(context) }
                 queue == null -> Detail("Ouverture de la file d'envoi...")
                 supports.ssdQuestion != null -> SsdAnswers(free, pickSsd)
                 !connected -> MainAction("Se connecter à Drive", connecting == null, connecting, connect)
@@ -158,7 +160,10 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
             }
         },
     ) {
-        if (queue == null) return@ScreenFrame
+        if (queue == null) {
+            ui.error?.let { ScrollBody { Answer("Envoi impossible", Tone.FAILURE, it) } }
+            return@ScreenFrame
+        }
         if (queue.items.isEmpty() && coming == null) {
             ScrollBody {
                 ui.error?.let { Notice(it) }

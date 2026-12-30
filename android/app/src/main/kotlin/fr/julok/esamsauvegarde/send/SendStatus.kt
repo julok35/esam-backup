@@ -41,7 +41,7 @@ internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
     }
     // Sans fichier rattaché : le bon peut être arrivé, et figure alors déjà parmi les arrivés.
     val damaged = QueueRunner.damagedInDrive(items)?.let {
-        FailureGroup("Un fichier abîmé est resté dans Drive sous un nom normal.", it, canRetry = false, items = emptyList())
+        FailureGroup("Un fichier abîmé est resté dans Drive.", it, canRetry = false, items = emptyList())
     }
     val groups = listOfNotNull(damaged) + failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
     if (replaced.isEmpty()) return groups

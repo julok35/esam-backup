@@ -141,10 +141,10 @@ internal class Destination(private val queue: UploadQueue, private val client: D
             client.getItem(id)
         } catch (e: DriveException) {
             if (e.httpCode != 404) throw e
-            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez-le ou son accès, puis reprenez l'envoi. $ELSEWHERE")
+            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $ELSEWHERE")
         }
         if (item.trashed) throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi. $ELSEWHERE")
-        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable du Drive, puis reprenez l'envoi. $ELSEWHERE")
+        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi. $ELSEWHERE")
         return item
     }
 
@@ -154,7 +154,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         const val TARGET_UNAVAILABLE = "targetUnavailable"
 
         /** La file garde le dossier choisi au départ : en choisir un autre ailleurs ne change rien pour elle. */
-        private const val ELSEWHERE = "Pour un autre dossier : videz la file, puis relancez l'envoi vers le nouveau."
+        private const val ELSEWHERE = "Pour un autre dossier : appuyez sur « Vider la file », puis relancez l'envoi vers le nouveau."
         private const val DAMAGED = " (abîmé, ne pas utiliser)"
         private val SHIFTED = Regex("_\\d{1,6}")
     }

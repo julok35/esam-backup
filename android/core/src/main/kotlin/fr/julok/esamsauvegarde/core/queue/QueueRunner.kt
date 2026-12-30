@@ -391,7 +391,7 @@ class QueueRunner(
             if (wrong.isEmpty()) return null
             val named = wrong.take(MAX_FLIGHTS).joinToString(" ") { (name, item) ->
                 val good = if (item.status == ItemStatus.SENT) " Le bon est « ${item.upload.name} »." else ""
-                "Dans Drive, « $name » est abîmé : ne l'utilisez pas et supprimez-le vous-même dans Drive.$good"
+                "Dans Drive, « $name » est abîmé : ne l'utilisez pas et supprimez-le vous-même.$good"
             }
             val more = wrong.size - MAX_FLIGHTS
             return named + if (more > 0) " Et $more autre(s) fichier(s) abîmé(s)." else ""
