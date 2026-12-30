@@ -378,7 +378,8 @@ class QueueRunner(
     companion object {
         /** Vols DJI dont une partie n'est pas arrivée dans Drive, en une phrase, ou null. */
         fun incompleteFlights(items: List<QueueItem>): String? {
-            val flights = Flights.incomplete(items.filter { it.status == ItemStatus.FAILED }.map { it.name })
+            val replaced = replacedCopies(items)
+            val flights = Flights.incomplete(items.filter { it.status == ItemStatus.FAILED && it.id !in replaced }.map { it.name })
             if (flights.isEmpty()) return null
             val more = flights.size - MAX_FLIGHTS
             return "Dans Drive : " + flights.take(MAX_FLIGHTS).joinToString(". ") +

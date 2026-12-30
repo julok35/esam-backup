@@ -6,10 +6,12 @@ import fr.julok.esamsauvegarde.core.metrics.formatRemaining
 import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.NOT_THE_CARD_COPY
 import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueRunner
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.QueueTotals
+import fr.julok.esamsauvegarde.core.queue.replacedCopies
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
 
@@ -24,21 +26,10 @@ internal data class FailureGroup(
     val settled: Boolean = false,
 )
 
-/** Même début que la phrase du moteur (DriveUpload), dont la file ne garde que le texte. Un test vérifie qu'elle n'a pas changé. */
-private const val NOT_THE_CARD_COPY = "Ce fichier du SSD n'est plus identique à celui de la carte."
-
-/** Le fichier du SSD a changé depuis la copie de la carte : seule la carte a encore le bon. */
-internal val QueueItem.needsRecopy: Boolean
-    get() = status == ItemStatus.FAILED && problem?.startsWith(NOT_THE_CARD_COPY) == true
-
 /** Une ligne par cause : cent fichiers refusés pour la même raison ne demandent qu'un geste. Les fichiers à recopier d'abord. */
 internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
-    // La nouvelle copie porte un autre nom sur le SSD, donc une autre ligne de la file : l'empreinte les relie. Arrivée
-    // d'un envoi plus ancien, elle ne prouverait pas que le SSD a de nouveau le bon fichier.
-    val arrivedAt = items.filter { it.status.isArrived }.groupBy({ it.upload.sha256 }, { it.upload.startedAtMs }).mapValues { it.value.max() }
-    val (replaced, failed) = items.filter { it.status == ItemStatus.FAILED }.partition {
-        it.needsRecopy && it.upload.expectedSha256 != null && (arrivedAt[it.upload.expectedSha256] ?: 0) > it.upload.startedAtMs
-    }
+    val settled = replacedCopies(items)
+    val (replaced, failed) = items.filter { it.status == ItemStatus.FAILED }.partition { it.id in settled }
     // Sans fichier rattaché : le bon peut être arrivé, et figure alors déjà parmi les arrivés.
     val damaged = QueueRunner.damagedInDrive(items)?.let {
         FailureGroup("Un fichier abîmé est resté dans Drive sous un nom normal.", it, canRetry = false, items = emptyList())
