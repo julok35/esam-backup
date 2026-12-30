@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
+import fr.julok.esamsauvegarde.backup.WithdrawnStore
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
@@ -402,6 +403,8 @@ internal object SendModel {
     /** Remet un fichier retiré il y a quelques secondes. L'envoi a pu se terminer sans lui : il repart, sauf en pause. */
     fun restore(context: Context, item: QueueItem) = act("Remise dans la file...", wait = true) {
         val queue = QueueStore.get(context)
+        // Arrivé juste avant son retrait, puis mis à la corbeille : remis dans la file, il rendrait sa copie à la carte.
+        if (item.status.isArrived && item.upload.sha256 in WithdrawnStore(context).hashes) return@act "Ce fichier est à la corbeille de Drive : choisissez-le de nouveau pour le renvoyer."
         if (!queue.restore(item)) return@act "La file a changé entre-temps : ce fichier n'y a pas été remis. Il est sur le SSD, vous pouvez le choisir de nouveau."
         val settings = queue.state.value.settings
         if (item.status != ItemStatus.PENDING || settings.paused || settings.blockedBy != null) null else schedule(context, queue)

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import fr.julok.esamsauvegarde.send.SendModel
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.Delivery
@@ -384,6 +385,27 @@ class DeskScreensTest : PluggedScreens() {
         waitFor("1 fichier mis à la corbeille de Drive.")
         assertCorrectedBeforeGoogle(hashes[1])
         assertFalse(plugged().canFormat)
+    }
+
+    @Test
+    fun `retrait de la file annule apres la corbeille, la copie perdue ne revient pas`() {
+        val (cardId, hashes) = savedTwice()
+        // Arrivé entre l'ouverture du menu de sa ligne et son retrait : « Annuler » le tient encore.
+        val gone = queue.state.value.items.single { it.upload.sha256 == hashes[1] }
+        assertTrue(gone.status.isArrived)
+        runBlocking(Dispatchers.IO) { queue.remove(setOf(gone.id)) }
+        selectSecond()
+        confirmTrash()
+        waitFor("1 fichier mis à la corbeille de Drive.")
+        SendModel.restore(context, gone)
+        screen.waitUntil(WAIT_MS) { SendModel.state.value.let { it.busy == null && it.error != null } }
+        assertTrue(queue.state.value.items.none { it.id == gone.id })
+        val memory = BackupMemory(context)
+        memory.follow(Delivery(cardId, 77, hashes.toSet()))
+        runBlocking(Dispatchers.IO) { memory.conclude(context, queue.state.value) }
+        assertEquals(1, plugged().copies)
+        assertFalse(plugged().canFormat)
+        assertTrue(rawOnDrive().none { hashes[1] in it })
     }
 
     @Test
