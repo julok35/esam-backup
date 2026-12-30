@@ -15,6 +15,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import fr.julok.esamsauvegarde.backup.SsdStore
@@ -229,7 +231,8 @@ class FilesTest {
             FilesModel.refresh(context, ifOld = true)
         }
         open("DCIM", "DJI_001")
-        assertEquals(Signal.ABSENT, ui { it.rows.size == 2 }.signals("a.MP4")[Place.SSD.ordinal])
+        // Cette carte n'a jamais été sauvegardée sur ce SSD-là.
+        assertEquals(Signal.NOT_YET, ui { it.rows.size == 2 }.signals("a.MP4")[Place.SSD.ordinal])
     }
 
     @Test
@@ -271,7 +274,7 @@ class FilesTest {
         waitFor("« Google Drive »")
         shot("$prefix-0-carte")
         screen.onNodeWithText("Fichiers").performClick()
-        for (text in listOf("Source originelle", "« Carte SD Julien »", "Stockage temporaire", "« SSD Julien »", "Stockage définitif", "Pas encore connecté")) waitFor(text)
+        for (text in listOf("Carte", "« Carte SD Julien »", "Disque dur", "« SSD Julien »", "Cloud", "Pas encore connecté")) waitFor(text)
         waitFor("DCIM")
         // L'essai d'avant finit dans « DCIM » : son titre, montré un instant, n'est pas le dossier à ouvrir.
         ui { ui -> ui.path.isEmpty() && ui.folders.any { it.name == "DCIM" } }
@@ -280,7 +283,7 @@ class FilesTest {
         waitFor("DJI_001")
         screen.onNodeWithText("DJI_001").performScrollTo().performClick()
         waitFor("a.MP4")
-        screen.onNodeWithContentDescription("SSD : pas présent", substring = true, useUnmergedTree = true).assertExists()
+        screen.onNodeWithContentDescription("Disque dur : pas présent", substring = true, useUnmergedTree = true).assertExists()
         shot("$prefix-2-voyants")
         screen.onNodeWithText("a.MP4", substring = true).performClick()
         waitFor("SSD Julien : Copie présente et vérifiée.")
@@ -291,6 +294,40 @@ class FilesTest {
         screen.onNodeWithText("Fermer").performClick()
         screen.onNodeWithContentDescription("Retour").performClick()
         waitFor("Emplacement : Carte SD Julien / DCIM")
+    }
+
+    /** Un signe neutre avant la première copie, jamais une coche ni une croix. Décision de Julok du 30 décembre 2026. */
+    private fun neverSaved(name: String) {
+        val system = File(FakeDocuments.volumes.getValue("5678-EF01"), "ESAM/_systeme")
+        checkNotNull(system.listFiles()).forEach { check(it.delete()) }
+        FilesModel.show(Place.CARD)
+        FilesModel.refresh(context)
+        open("DCIM", "DJI_001")
+        assertEquals(listOf(Signal.CONFORM, Signal.NOT_YET, Signal.UNKNOWN), ui { it.rows.size == 2 }.signals("a.MP4"))
+        screen.onNodeWithText("Fichiers").performClick()
+        screen.waitUntil(20_000) { screen.onAllNodes(shows("a.MP4")).fetchSemanticsNodes().isNotEmpty() }
+        screen.onAllNodes(hasContentDescription("Disque dur : pas encore copié"), useUnmergedTree = true).assertCountEquals(2)
+        screen.onNodeWithText("a.MP4", substring = true).performClick()
+        screen.waitUntil(20_000) { screen.onAllNodes(shows("SSD Julien : Pas encore copié sur ce SSD.")).fetchSemanticsNodes().isNotEmpty() }
+        shot(name)
+    }
+
+    @Test
+    fun `carte jamais sauvegardee, signe neutre`() = neverSaved("fichiers-jamais")
+
+    @Test
+    @Config(qualifiers = "+night", fontScale = 1.5f)
+    fun `carte jamais sauvegardee, de nuit et en grands caracteres`() = neverSaved("fichiers-jamais-grands")
+
+    /** Index illisible : il ne prouve pas que rien n'a été copié. */
+    @Test
+    fun `index du SSD abime, la croix rouge reste`() {
+        val system = File(FakeDocuments.volumes.getValue("5678-EF01"), "ESAM/_systeme")
+        checkNotNull(system.listFiles()).forEach { it.writeText("{abîmé") }
+        FilesModel.show(Place.CARD)
+        FilesModel.refresh(context)
+        open("DCIM", "DJI_001")
+        assertEquals(Signal.ABSENT, ui { it.rows.size == 2 }.signals("a.MP4")[Place.SSD.ordinal])
     }
 
     @Test

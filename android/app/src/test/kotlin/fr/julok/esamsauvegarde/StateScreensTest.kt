@@ -147,11 +147,11 @@ class StateScreensTest : PluggedScreens() {
         connectDrive()
         refresh()
         screen.onNodeWithText("Fichiers").performClick()
-        waitFor("Stockage temporaire")
-        screen.onNode(contains("Stockage temporaire")).performClick()
+        waitFor("Disque dur")
+        screen.onNode(contains("Disque dur")).performClick()
         settled()
         shot("$prefix-ssd")
-        screen.onNode(contains("Stockage définitif")).performScrollTo().performClick()
+        screen.onNode(contains("Cloud")).performScrollTo().performClick()
         // L'onglet calcule son état à part : le dossier du SSD disparaît quand Drive prend sa place.
         screen.waitUntil(20_000) { screen.onAllNodes(hasText("ESAM")).fetchSemanticsNodes().isEmpty() }
         shot("$prefix-drive")
@@ -200,9 +200,9 @@ class StateScreensTest : PluggedScreens() {
         showBackup(target, CardSafety(complete = true, saved = 3, toSend = 3, sent = 3))
         waitFor("Carte et SSD branchés")
         screen.onNodeWithText("Carte et SSD branchés").assertIsDisplayed()
-        screen.onAllNodes(contains("Source originelle")).assertCountEquals(0)
+        screen.onAllNodes(contains("Disque dur")).assertCountEquals(0)
         screen.onNodeWithText("Carte et SSD branchés").performClick()
-        waitFor("Source originelle")
+        waitFor("Disque dur")
         screen.waitForIdle()
         shot("etat-supports-ouverts")
     }

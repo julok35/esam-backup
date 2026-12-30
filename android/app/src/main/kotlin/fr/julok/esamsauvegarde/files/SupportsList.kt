@@ -1,4 +1,4 @@
-// Les trois supports, chacun avec son rôle et le nom de celui que l'utilisateur a choisi.
+// Carte, disque dur et cloud, chacun avec le nom de celui que l'utilisateur a choisi.
 package fr.julok.esamsauvegarde.files
 
 import androidx.compose.foundation.background
@@ -28,7 +28,6 @@ import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
-import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.PanelShape
@@ -48,7 +47,7 @@ internal fun supportNames(): Map<Place, String> {
 }
 
 private fun notChosen(place: Place): String = when (place) {
-    Place.CARD -> "Carte pas encore choisie"
+    Place.CARD -> "Pas encore choisie"
     Place.SSD -> "SSD pas encore choisi"
     Place.DRIVE -> "Pas encore connecté"
 }
@@ -77,7 +76,8 @@ internal fun SupportsChoice(selected: Place, note: (Place) -> String?, onSelect:
 
 @Composable
 private fun SupportText(place: Place, name: String?, modifier: Modifier, note: String? = null) = Column(modifier) {
-    Detail(if (note == null) place.role else "${place.role} - $note")
-    if (name == null) Body(notChosen(place))
-    else Text(unbreakable("« $name »"), style = MaterialTheme.typography.titleMedium)
+    Text(place.label, style = MaterialTheme.typography.titleMedium)
+    if (name == null) Detail(notChosen(place))
+    else if (SupportNames.addsToLabel(place, name)) Detail(if (name == SupportNames.fallback(Place.SSD)) name else unbreakable("« $name »"), EsamColors.text)
+    if (note != null) Detail(note)
 }

@@ -100,7 +100,7 @@ internal fun FilesScreen() {
         ListBody(list, gap = 8.dp) {
             // Dans un dossier, l'emplacement suffit : la place va aux fichiers. Le retour ramène au choix du support.
             if (ui.path.isEmpty()) item(key = "supports") {
-                SupportsChoice(ui.place, { if (it in ui.loading) "lecture..." else if (it in ui.problems) "non lu" else null }, FilesModel::show)
+                SupportsChoice(ui.place, { if (it in ui.loading) "Lecture..." else if (it in ui.problems) "Non lu" else null }, FilesModel::show)
             }
             item(key = "messages") { Messages(ui, name) }
             items(ui.folders, key = { "dossier:${it.key}" }) { FolderRow(it.name) { FilesModel.open(it) } }
@@ -125,7 +125,7 @@ private fun Actions(free: Boolean) {
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Title("Voyants SD, SSD et Cloud", MaterialTheme.typography.headlineSmall)
+                Title("Légende des voyants", MaterialTheme.typography.headlineSmall)
                 Legend()
                 SecondaryAction("Fermer") { legend = false }
             }
