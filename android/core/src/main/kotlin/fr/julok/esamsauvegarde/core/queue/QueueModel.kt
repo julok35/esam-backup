@@ -110,6 +110,9 @@ data class QueueSnapshot(
         val under = folders.filter { pathOf(it.id).firstOrNull()?.id == rootId }.mapTo(HashSet()) { it.id }
         return items.filter { !it.status.isArrived && it.folderId in under }
     }
+
+    /** Nombre de fichiers déjà arrivés sous le dossier de Drive désigné [driveId]. */
+    fun arrivedIn(driveId: String): Int = items.count { it.status.isArrived && pathOf(it.folderId).firstOrNull()?.driveId == driveId }
 }
 
 /** Début de [DriveUpload.NOT_THE_CARD_COPY_TEXT], seule trace de la cause dans la file. Un test vérifie qu'il n'a pas changé. */

@@ -385,12 +385,19 @@ class SendScreensTest : PluggedScreens() {
         val elsewhere = "Ou appuyez sur « Choisir un autre dossier » : la liste est gardée."
         val causes = listOf(
             "Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
-            "Le dossier d'arrivée est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Ne formatez pas la carte. Sortez-le de la corbeille, puis reprenez l'envoi.",
+            "Le dossier d'arrivée est dans la corbeille de Drive. Les fichiers déjà arrivés dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte. Sortez ce dossier de la corbeille de Drive, sinon Google les supprime au bout de 30 jours. Ensuite, reprenez l'envoi.",
             "Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi.",
+        )
+        val many = "12 fichiers déjà arrivés"
+        val lost = listOf(
+            "Le dossier d'arrivée est introuvable dans Drive. $many étaient dans ce dossier et ont peut-être disparu. " +
+                "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
+            "Le dossier d'arrivée est dans la corbeille de Drive. $many dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte. Sortez ce dossier de la corbeille de Drive, " +
+                "sinon Google les supprime au bout de 30 jours. Ensuite, reprenez l'envoi.",
         )
         fill("DJI_20261018143205_0001_W.MP4" to null)
         openSend()
-        causes.forEachIndexed { rank, cause ->
+        (causes + lost).forEachIndexed { rank, cause ->
             queue { it.updateSettings { s -> s.copy(blockedBy = "$cause $elsewhere") } }
             waitFor(cause)
             // Le bouton plein suit la phrase, la reprise reste à côté.
@@ -449,6 +456,8 @@ class SendScreensTest : PluggedScreens() {
         screen.onNodeWithText("Choisir un autre dossier").performClick()
         waitFor("Le dossier de l'année a disparu de Drive")
         waitFor("2 fichiers à envoyer : la liste est gardée.")
+        val danger = "1 fichier déjà arrivé dans l'ancien dossier « 2026 » ne compte plus comme copie. Ne formatez pas sa carte. Sortez ce dossier de la corbeille de Drive, sinon Google le supprime au bout de 30 jours."
+        waitFor(danger)
         shot("envoi-autre-dossier-1-annee")
         // Le simulateur n'a pas les écrans de Google : la demande échoue, puis le nouveau dossier est posé à la main.
         val settings = DriveSettingsStore.get(context)
@@ -457,7 +466,7 @@ class SendScreensTest : PluggedScreens() {
         settings.update { it.choosing(DriveFolder("neuf", "2026", null)).copy(consentAtMs = 2) }
 
         waitFor("« $INTERVENTION » sera créé dans « 2026 »")
-        waitFor("Ne formatez pas la carte. L'ancien dossier « 2026 » est à la corbeille de Drive")
+        waitFor("Les fichiers déjà arrivés dans l'ancien dossier « 2026 » ne comptent plus comme copie. Ne formatez pas leur carte.")
         screen.onNode(contains("reste dans l'ancien dossier")).assertDoesNotExist()
         queue { q -> assertEquals("A ne compte plus", listOf("B.MP4", "C.MP4"), q.state.value.items.map { it.name }) }
         screen.onNodeWithText("Utiliser aussi les données mobiles").assertDoesNotExist()
@@ -485,7 +494,7 @@ class SendScreensTest : PluggedScreens() {
         waitFor("Choisir un autre dossier")
         screen.onNodeWithText("Choisir un autre dossier").performClick()
         waitFor("Le fichier déjà arrivé reste dans l'ancien dossier « 2026 » et n'est pas renvoyé.")
-        screen.onNode(contains("Ne formatez pas la carte")).assertDoesNotExist()
+        screen.onNode(contains("Ne formatez pas")).assertDoesNotExist()
         queue { q -> assertEquals(2, q.state.value.items.size) }
     }
 

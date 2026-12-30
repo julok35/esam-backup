@@ -221,7 +221,7 @@ class QueueRunnerTest {
         drive.folders.getValue(ROOT).trashed = true
         add(file("C.MP4", 5_000, "Dolly"))
         val outcome = runner().run()
-        assertTrue(outcome.message, outcome.message.contains("Ne formatez pas la carte"))
+        assertTrue(outcome.message, outcome.message.contains("ne compte plus comme copie. Ne formatez pas sa carte"))
         assertEquals("l'autre dossier garde les siens", listOf("Z.MP4" to ItemStatus.SENT, "C.MP4" to ItemStatus.PENDING), queue.state.value.items.map { it.name to it.status })
 
         // Sorti de la corbeille, puis renvoyé : reconnu à sa place, compté de nouveau sans transfert.
@@ -340,6 +340,42 @@ class QueueRunnerTest {
         assertEquals(ItemStatus.SENT, item.status)
         assertTrue("${remote()}", "ailleurs/Dolly/A.MP4" in remote())
         assertEquals("compté là où il est", ELSEWHERE, drive.folders.getValue(drive.files.getValue(item.upload.fileId!!).parent).parent)
+    }
+
+    @Test
+    fun `ailleurs puis retour au meme dossier pendant un envoi, un seul exemplaire`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2026", "drive-1")
+        add(file("A.MP4", 200_000, "Dolly"))
+        drive.onData += { session, body ->
+            queue.retarget(queue.state.value.folders.first().id, TargetFolder(ELSEWHERE, "2026"))
+            queue.retarget(queue.state.value.folders.first { it.driveId == ELSEWHERE }.id, TargetFolder(ROOT, "2026"))
+            session.received.write(body)
+            drive.finish(session)
+            drive.status(session)
+        }
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(setOf("Dolly/A.MP4"), remote())
+        assertEquals(1, drive.files.size)
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    @Test
+    fun `dossier d'arrivee perdu, le danger des fichiers deja arrives est dit`() {
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000))
+        runner().run()
+        add(file("C.MP4", 7_000))
+        // Introuvable d'abord : à la corbeille, ils quittent la file.
+        drive.lost += ROOT
+        val missing = runner().run().message
+        assertTrue(missing, "2 fichiers déjà arrivés" in missing && "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive." in missing)
+        drive.lost -= ROOT
+        drive.folders.getValue(ROOT).trashed = true
+        val trashed = runner().run().message
+        assertTrue(trashed, "2 fichiers déjà arrivés dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte." in trashed && "au bout de 30 jours" in trashed)
+        // Reprise sans rien changer : ils ne sont plus comptés, mais la consigne reste.
+        val again = runner().run().message
+        assertTrue(again, "Les fichiers déjà arrivés dans ce dossier ne comptent plus comme copie. Ne formatez pas leur carte." in again)
+        listOf(trashed, missing).forEach { assertTrue(it, QueueSettings(blockedBy = it).needsAnotherFolder) }
     }
 
     @Test

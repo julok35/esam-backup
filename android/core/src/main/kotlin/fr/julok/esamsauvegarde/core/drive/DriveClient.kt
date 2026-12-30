@@ -48,6 +48,40 @@ data class DriveItem(
 
 data class DriveAccount(val email: String)
 
+enum class FolderState {
+    OPEN,
+
+    /** Présent, mais il n'accepte pas de fichiers. */
+    REFUSED,
+
+    /** Google supprime le contenu de la corbeille au bout de 30 jours. */
+    TRASHED,
+
+    /** Supprimé, ou accès perdu : Google répond la même chose. */
+    MISSING;
+
+    /**
+     * Ce que risquent les [arrived] fichiers déjà dans ce dossier, et quoi faire. Null s'ils ne risquent rien. À la
+     * corbeille, zéro ne dit pas qu'il n'y en avait pas : l'appli a pu cesser de les compter à un essai précédent.
+     */
+    fun danger(arrived: Int, where: String): String? {
+        val many = arrived > 1
+        return when {
+            this == OPEN || this == REFUSED || this == MISSING && arrived == 0 -> null
+            arrived == 0 -> "Les fichiers déjà arrivés dans $where ne comptent plus comme copie. Ne formatez pas leur carte. " +
+                "Sortez ce dossier de la corbeille de Drive, sinon Google les supprime au bout de 30 jours."
+            this == TRASHED && many -> "$arrived fichiers déjà arrivés dans $where ne comptent plus comme copie. Ne formatez pas leur carte. Sortez ce dossier de la corbeille de Drive, " +
+                "sinon Google les supprime au bout de 30 jours."
+            this == TRASHED -> "1 fichier déjà arrivé dans $where ne compte plus comme copie. Ne formatez pas sa carte. Sortez ce dossier de la corbeille de Drive, " +
+                "sinon Google le supprime au bout de 30 jours."
+            many -> "$arrived fichiers déjà arrivés étaient dans $where et ont peut-être disparu. " +
+                "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive."
+            else -> "1 fichier déjà arrivé était dans $where et a peut-être disparu. " +
+                "Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
+        }
+    }
+}
+
 /**
  * Appels simples à l'API Drive v3. Aucune méthode de suppression ni de mise à la corbeille : [rename] ne
  * change que le nom.
@@ -65,12 +99,17 @@ class DriveClient(
         },
     )
 
-    /** Vrai si ce dossier existe encore, hors de la corbeille, et accepte des fichiers. Une panne lève une erreur : elle ne dit rien du dossier. [onTrashed] : il est à la corbeille. */
-    fun canReceive(id: String, onTrashed: () -> Unit): Boolean = try {
-        getItem(id).also { if (it.trashed) onTrashed() }.let { it.isFolder && !it.trashed && it.canAddChildren != false }
+    /** Ce que Drive dit d'un dossier. Une panne lève une erreur : elle ne dit rien du dossier. */
+    fun folderState(id: String): FolderState = try {
+        val item = getItem(id)
+        when {
+            item.trashed -> FolderState.TRASHED
+            !item.isFolder || item.canAddChildren == false -> FolderState.REFUSED
+            else -> FolderState.OPEN
+        }
     } catch (e: DriveException) {
         if (e.httpCode != 404) throw e
-        false
+        FolderState.MISSING
     }
 
     fun createFolder(parentId: String, name: String): DriveItem {
@@ -137,14 +176,6 @@ class DriveClient(
     fun listMovedFrom(folder: DriveItem): List<DriveItem> {
         require(ITEM_ID.matches(folder.id)) { "Identifiant incorrect" }
         return search("appProperties has { key='$ORIGIN_KEY' and value='${folder.id}' } and trashed = false", folder.driveId)
-    }
-
-    /** Vrai si l'élément est à la corbeille, supprimé ou plus accessible. */
-    fun isGone(id: String): Boolean = try {
-        getItem(id).trashed
-    } catch (e: DriveException) {
-        if (e.httpCode != 404) throw e
-        true
     }
 
     /** Fichier complet déjà créé par l'envoi [attemptId], ou null. Google ne liste que des envois terminés. */

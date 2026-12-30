@@ -10,6 +10,7 @@ import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.FolderState
 import fr.julok.esamsauvegarde.core.naming.ParsedInterventionName
 import fr.julok.esamsauvegarde.core.naming.cleanText
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
@@ -62,8 +63,8 @@ internal data class Moving(
     val bytes: Long,
     /** Fichiers déjà dans l'ancien dossier. */
     val arrived: Int,
-    /** Ancien dossier à la corbeille : ce qui y était arrivé ne compte plus. */
-    val trashed: Boolean,
+    /** État de l'ancien dossier : ses fichiers peuvent être en danger. */
+    val state: FolderState,
     /** Premiers sous-dossiers des fichiers à envoyer, à retrouver ou à créer dans le nouveau. */
     val tops: List<String>,
     val guess: ParsedInterventionName?,
@@ -306,33 +307,29 @@ internal object SendModel {
      * désigner un nouveau avec Google, puis rappelle ceci.
      */
     fun chooseElsewhere(context: Context) = act("Lecture de Drive...") {
-        val queue = QueueStore.get(context)
-        val state = queue.state.value
+        val state = QueueStore.get(context).state.value
         val left = state.items.filter { !it.status.isArrived }.sortedBy { it.status != ItemStatus.PENDING }
         if (left.isEmpty()) return@act null
         val client = client(context)
         val roots = left.map { state.pathOf(it.folderId).first() }.distinct()
         val refused = failureGroups(left).firstOrNull { it.otherFolder }?.items?.first()
-        val trashed = HashSet<String>()
-        fun receives(id: String) = client.canReceive(id) {
-            trashed += id
-            noticeTrashed(context, id)
-        }
         // Tous, même après le premier refus : une corbeille vue retire des copies du bilan.
-        val root = roots.filterNot { receives(checkNotNull(it.driveId)) }.firstOrNull()
+        fun stateOf(id: String) = client.folderState(id).also { if (it == FolderState.TRASHED) noticeTrashed(context, id) }
+        val states = roots.associateWith { stateOf(checkNotNull(it.driveId)) }
+        val root = roots.firstOrNull { states[it] != FolderState.OPEN }
             ?: refused?.let { state.pathOf(it.folderId).first() } ?: roots.first()
         val files = state.leftUnder(root.id)
         val tops = files.mapNotNull { state.pathOf(it.folderId).getOrNull(1)?.name }.distinct()
         val titles = state.batches.filter { batch -> files.any { it.batchId == batch.id } }.map { it.title }
         val moving = Moving(
             root.id, root.name, files.size, files.sumOf { it.size },
-            queue.state.value.items.count { it.status.isArrived && state.pathOf(it.folderId).firstOrNull() == root }, root.driveId in trashed, tops,
+            state.arrivedIn(checkNotNull(root.driveId)), states.getValue(root), tops,
             (tops + root.name + titles).firstNotNullOfOrNull(::parseInterventionName),
         )
         val fresh = SendUi(SendStep.DESTINATION, mutable.value.busy, moving = moving, date = moving.guess?.date ?: LocalDate.now())
         val store = DriveSettingsStore.get(context)
         var year = store.settings.value.folderFor(fresh.interventionYear)
-        while (year != null && !receives(year.id)) {
+        while (year != null && stateOf(year.id) != FolderState.OPEN) {
             val lost = year.id
             // Le dossier actuel se remplace avec Google. Un ancien s'oublie, sinon la prochaine sauvegarde y retournerait.
             if (lost == store.settings.value.folder?.id) {
