@@ -176,7 +176,8 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             val summary: @Composable () -> Unit = {
                 Supports(
                     presence, free, pickCard, pickSsd, summed = true,
-                    otherSsd = (plugged as? PluggedCard.Known)?.onOtherSsd == true,
+                    // Interrompue avant d'avoir rien noté sur le SSD : rien ne dit que c'en est un autre.
+                    otherSsd = safety != null && (plugged as? PluggedCard.Known)?.onOtherSsd == true,
                     done = (plugged as? PluggedCard.Known)?.balance?.canFormat == true,
                 )
             }

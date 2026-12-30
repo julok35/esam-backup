@@ -22,8 +22,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,6 +36,7 @@ import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.BackupUi
 import fr.julok.esamsauvegarde.backup.Operation
+import fr.julok.esamsauvegarde.backup.PluggedCard
 import fr.julok.esamsauvegarde.backup.PreparedScreen
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
@@ -47,6 +48,7 @@ import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.backup.IndexStore
 import fr.julok.esamsauvegarde.core.backup.CardScan
+import fr.julok.esamsauvegarde.core.backup.CardState
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.ScannedFile
 import fr.julok.esamsauvegarde.core.card.CardFingerprint
@@ -265,6 +267,14 @@ abstract class PluggedScreens {
         if (outcome != null) checkNotNull(RunHub.start(context, RunKind.BACKUP, "Carte")).finish(outcome, message)
         refresh()
         waitForSsd()
+        // Le bilan de la carte s'affiche au-dessus du reste et le pousse : un appui pendant ce temps tomberait à côté.
+        screen.waitUntil(20_000) {
+            when (val plugged = BackupModel.state.value.plugged) {
+                PluggedCard.Unchecked -> false
+                is PluggedCard.Known -> plugged.isLast && (safety == null || plugged.balance.state != CardState.NEVER_SAVED)
+                else -> true
+            }
+        }
     }
 
 }
