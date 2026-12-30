@@ -54,6 +54,19 @@ data class UploadState(
     /** Même fichier, déjà lu, à envoyer dans un autre dossier : plus rien ne doit suivre l'envoi d'avant. */
     fun redirected() = restarted().copy(sha256 = sha256)
 
+    /**
+     * L'avancement de [sending], sans rien perdre de ce que la file sait par ailleurs : l'empreinte de la carte, les
+     * exemplaires abîmés, la date. Elle a pu l'apprendre après le départ de cet envoi, qui ne le connaît pas.
+     */
+    fun withProgressOf(sending: UploadState) = copy(
+        parentId = sending.parentId, name = sending.name, size = sending.size, lastModified = sending.lastModified,
+        sha256 = sending.sha256, attemptId = sending.attemptId, sessionUri = sending.sessionUri,
+        confirmedBytes = sending.confirmedBytes, fileId = sending.fileId,
+    )
+
+    /** Vrai si le contenu lu sur le SSD n'est pas celui de la carte. */
+    val differsFromCard: Boolean get() = expectedSha256 != null && sha256 != null && expectedSha256 != sha256
+
     override fun toString() =
         "UploadState(taille=$size, confirmé=$confirmedBytes, session=${sessionUri != null}, terminé=${fileId != null})"
 

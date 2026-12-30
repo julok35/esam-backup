@@ -120,8 +120,11 @@ internal data class SendUi(
 /** Parcours d'envoi : choisir sur le SSD, vérifier, choisir le dossier de Drive, lancer. */
 internal object SendModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** Nombre de pauses demandées. Une action commencée avant ne doit pas relancer l'envoi après elles. */
+    /** Nombre de pauses demandées : chaque pause a son numéro. */
     private val pauses = AtomicInteger()
+
+    /** Numéro de la dernière pause retenue, sans les périmées. Une action demandée avant elle ne doit pas relancer l'envoi. */
+    private val kept = AtomicInteger()
     private val mutable = MutableStateFlow(SendUi())
     private val openedQueue = MutableStateFlow<UploadQueue?>(null)
     private const val NOT_OPENED = "$QUEUE_CLOSED Libérez de la place dans le téléphone, puis rouvrez l'onglet Envoi."
@@ -383,12 +386,14 @@ internal object SendModel {
     }
 
     fun pause(context: Context) {
-        pauses.incrementAndGet()
+        keep(pauses.incrementAndGet())
         act(context, "Mise en pause...") {
             hold(context, QueueStore.get(context))
             null
         }
     }
+
+    private fun keep(pause: Int) = kept.updateAndGet { maxOf(it, pause) }
 
     private fun hold(context: Context, queue: UploadQueue) {
         try {
@@ -414,13 +419,17 @@ internal object SendModel {
      * attendre Google une minute. [done] est toujours appelé, une fois l'ordre exécuté ou écarté.
      */
     fun pauseFromNotification(context: Context, done: () -> Unit) {
-        pauses.incrementAndGet()
+        val pause = pauses.incrementAndGet()
         scope.launch {
             val problem = try {
                 problemOf {
                     val queue = QueueStore.get(context)
                     // Dernier fichier arrivé entre-temps : la pause resterait posée sur le prochain envoi, que personne n'a voulu arrêter.
-                    if (expectsWork(context, queue)) hold(context, queue)
+                    if (expectsWork(context, queue)) {
+                        // Avant de la poser : une action qui la lèverait au même instant la remettra en finissant.
+                        keep(pause)
+                        hold(context, queue)
+                    }
                     null
                 }
             } finally {
@@ -560,7 +569,13 @@ internal object SendModel {
         try {
             problem = problemOf(action)
             // Une pause demandée depuis a pu être levée par cette action, commencée avant elle : la plus récente gagne.
-            if (pauses.get() != asked) problemOf { hold(context, QueueStore.get(context)); null }?.let { problem = it }
+            if (kept.get() > asked) {
+                problemOf {
+                    val queue = QueueStore.get(context)
+                    if (expectsWork(context, queue)) hold(context, queue)
+                    null
+                }?.let { problem = it }
+            }
         } finally {
             mutable.update { it.copy(busy = null, error = problem) }
         }

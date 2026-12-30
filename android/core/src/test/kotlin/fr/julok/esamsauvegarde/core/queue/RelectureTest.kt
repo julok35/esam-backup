@@ -1,0 +1,153 @@
+package fr.julok.esamsauvegarde.core.queue
+
+import fr.julok.esamsauvegarde.core.drive.DriveClient
+import fr.julok.esamsauvegarde.core.drive.FakeDrive
+import fr.julok.esamsauvegarde.core.drive.FakeDrive.Companion.error
+import fr.julok.esamsauvegarde.core.drive.FakeTokens
+import fr.julok.esamsauvegarde.core.drive.MemoryJournal
+import fr.julok.esamsauvegarde.core.drive.MemorySource
+import fr.julok.esamsauvegarde.core.drive.UploadConfig
+import fr.julok.esamsauvegarde.core.drive.UploadSource
+import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.core.storage.StorageProblem
+import fr.julok.esamsauvegarde.core.storage.StorageSide
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** Essais écrits par une relecture indépendante, délais proches de ceux de l'appli : avec un contrôle toutes les 5 ms, ces défauts se cachent. */
+class RelectureTest {
+    private val drive = FakeDrive()
+    private val tokens = FakeTokens(drive)
+    private val journal = MemoryJournal()
+    private val http = DriveClient.newHttpClient()
+    private val persistence = MemoryPersistence()
+    private var queue = UploadQueue(persistence)
+    private val sources = ConcurrentHashMap<String, MemorySource>()
+    @Volatile private var hook: ((QueueItem) -> Unit)? = null
+    @Volatile private var ssdPresent = true
+    private val target = TargetFolder(ROOT, "2026")
+
+    /** Fichiers dans l'ordre où leur envoi a commencé. */
+    private val started: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    private val support = object : QueueSupport {
+        override fun source(item: QueueItem): UploadSource {
+            started += item.name
+            hook?.invoke(item)
+            val parts = item.parts.map {
+                sources[it.uri] ?: throw StorageException(StorageSide.SOURCE, StorageProblem.DISCONNECTED, "absent")
+            }
+            val one = parts.singleOrNull() ?: return JoinedSource(item.name, parts)
+            if (item.parts.single().uri !in slowUris) return one
+            return object : UploadSource by one { override fun open(): fr.julok.esamsauvegarde.core.storage.ReadChannel { Thread.sleep(900); return one.open() } }
+        }
+
+        override fun isReachable(item: QueueItem) = ssdPresent
+    }
+    private var waitMs = 60L
+    private val slowUris = Collections.synchronizedSet(mutableSetOf<String>())
+    private val config get() = QueueConfig(
+        maxAttempts = 3, retryBaseMs = 1, retryMaxMs = 5, maxOfflineMs = 300, bigFileBytes = 50_000, pollMs = 500,
+        upload = UploadConfig(
+            backoffBaseMs = 1, backoffMaxMs = 5, maxStallMs = 60, checksumWaitMs = waitMs, checksumPollMs = 5,
+            searchAttempts = 1, searchPauseMs = 1, bufferSize = 16 * 1024, finalAnswerTimeoutMs = 5_000,
+        ),
+    )
+
+    @Before
+    fun prepare() {
+        drive.folders[ROOT] = FakeDrive.Folder(ROOT, "2026", "drive-1")
+    }
+
+    @After
+    fun close() {
+        http.dispatcher.executorService.shutdown()
+        drive.close()
+    }
+
+    private fun add(vararg files: PlannedFile) = queue.add(SendPlan("Dolly", files.toList()), target, 1)
+
+    private fun runner(coming: () -> Coming? = { null }) = QueueRunner(
+        queue, support, tokens, { _, _, _ -> }, journal, config, drive.url, coming = coming,
+    ) { http }
+
+    private fun hashed(uri: String, name: String, content: ByteArray, vararg path: String): PlannedFile {
+        sources[uri] = MemorySource(content)
+        return PlannedFile(path.toList(), name, listOf(SourcePart(uri, content.size.toLong())), content.size.toLong(), 1_000, "video/mp4", FakeDrive.sha256(content))
+    }
+    private fun dump(t: String) {
+        println("== $t")
+        queue.state.value.items.forEach { println("  file ${it.id} ${it.name} ${it.status} dossier=${it.folderId} fileId=${it.upload.fileId} sha=${it.upload.sha256?.take(6)} pb=${it.problem}") }
+        drive.files.values.forEach { println("  drive ${it.id} ${it.name} parent=${it.parent} ${FakeDrive.sha256(it.content).take(6)}") }
+    }
+    private fun noDouble() = assertTrue(drive.files.values.groupBy { it.parent to FakeDrive.sha256(it.content) }.values.all { it.size == 1 })
+
+    private val elsewhere get() = TargetFolder(ELSEWHERE, "2026").also { drive.folders.getOrPut(ELSEWHERE) { FakeDrive.Folder(ELSEWHERE, "2026", "drive-1") } }
+    private fun plain(uri: String, name: String, c: ByteArray, vararg path: String) = hashed(uri, name, c, *path).copy(sha256 = null)
+    private fun root() = queue.state.value.folders.first { it.driveId == ROOT }.id
+
+    /** T4 : la ligne qui part apporte un fichier abîmé à une ligne en cours d'envoi. */
+    @Test fun t04AbimeOublieParLaLigneRejointe() {
+        val f = hashed("ssd:A", "A.MP4", Random(1).nextBytes(20_000))
+        add(f)
+        lateinit var running: QueueRunner
+        drive.renameFailure = { running.stop(); error(403, "insufficientFilePermissions") }
+        drive.onData += { s, b -> s.received.write(b.copyOf().also { it[0]++ }); drive.finish(s); drive.status(s) }
+        running = runner(); println(running.run())
+        println("abime connu : " + queue.state.value.items.map { it.upload.damaged.size })
+        queue.add(SendPlan("Dolly", listOf(f)), elsewhere, 2)
+        val once = java.util.concurrent.atomic.AtomicBoolean()
+        hook = { item -> if (item.id == 2L && once.compareAndSet(false, true)) queue.retarget(root(), elsewhere) }
+        val out = runner().run(); println(out); dump("t04")
+        assertTrue(out.message, "abîmé" in out.message || drive.files.values.none { it.parent == ROOT && "abîmé" !in it.name })
+    }
+
+    /** Témoin de T4 : même histoire, changement de dossier avant l'envoi. */
+    @Test fun t04TemoinSansEnvoiEnCours() {
+        val f = hashed("ssd:A", "A.MP4", Random(1).nextBytes(20_000))
+        add(f)
+        lateinit var running: QueueRunner
+        drive.renameFailure = { running.stop(); error(403, "insufficientFilePermissions") }
+        drive.onData += { s, b -> s.received.write(b.copyOf().also { it[0]++ }); drive.finish(s); drive.status(s) }
+        running = runner(); running.run()
+        queue.add(SendPlan("Dolly", listOf(f)), elsewhere, 2)
+        queue.retarget(root(), elsewhere)
+        val out = runner().run(); println(out)
+        assertTrue(out.message, "abîmé" in out.message)
+    }
+
+    /** T8 : chaque exemplaire est mis à la corbeille avant sa vérification. */
+    @Test fun t08CorbeilleSansFin() {
+        add(hashed("ssd:A", "A.MP4", Random(1).nextBytes(20_000)))
+        val normal = drive.describe
+        drive.describe = { f -> normal(f).replace("\"trashed\":false", "\"trashed\":true") }
+        val out = runner().run(); println(out); dump("t08"); println("exemplaires envoyes : ${drive.files.size}")
+        assertEquals(ItemStatus.FAILED, queue.state.value.items.single().status)
+    }
+
+    /** T10 : la ligne rejointe est déjà partie sans empreinte de carte ; celle qui la rejoint en a une, différente. */
+    @Test fun t10EmpreinteDeCartePerdue() {
+        val c = Random(1).nextBytes(20_000)
+        val card = hashed("ssd:A", "A.MP4", c)
+        add(card)
+        sources["ssd:A"] = MemorySource(c.copyOf().also { it[5]++ })
+        queue.add(SendPlan("x", listOf(card.copy(sha256 = null))), elsewhere, 2)
+        val once = java.util.concurrent.atomic.AtomicBoolean()
+        hook = { item -> if (item.id == 2L && once.compareAndSet(false, true)) queue.retarget(root(), elsewhere) }
+        val out = runner().run(); println(out); dump("t10")
+        val item = queue.state.value.items.single()
+        println("attendue=${item.upload.expectedSha256?.take(6)}")
+        assertTrue(out.message, item.status == ItemStatus.FAILED)
+    }
+
+    private companion object {
+        const val ROOT = "dossier-annee"
+        const val ELSEWHERE = "ailleurs"
+    }
+}
