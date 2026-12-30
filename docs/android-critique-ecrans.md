@@ -511,3 +511,120 @@ Aucun essai sur téléphone : soleil, gants, une main, TalkBack, chaleur, notifi
 Android et la liste réelle de Drive ne sont sur aucune image. Ces deux notes valent pour des images de test et du code.
 
 **Ordre proposé :** S-1, S-3, S-2, puis T-1 et T-4. Décider ensuite de S-4 avec Julien.
+
+# Troisième passe
+
+- **Date :** 30 décembre 2026, sur le commit `aa4193d`. Même rôle indépendant, même grille, skill `impeccable` réellement lancé
+  (`critique`, puis `audit` pour appli native). `Method: design review only (detector not applicable, native platform)`.
+- **Preuves :** 163 images refaites, tests de l'appli et du moteur réussis. 57 images ont changé : toutes regardées, avant et après côte
+  à côte. Les 106 autres sont identiques à moins de 0,4 % près (écart calculé) : une vingtaine revues, pas les autres.
+- **Toujours rien de vu sur un téléphone. Rien n'a été corrigé dans l'appli.**
+
+| | Première | Seconde | Troisième | Niveau |
+|---|---|---|---|---|
+| Critique | 29/40 | 32/40 | **34/40** | Bon |
+| Audit technique | 16/20 | 17/20 | **17/20** | Bon |
+
+**Aucun P0. Il reste 2 P1 :** le bouton « Changer de SSD » quand le SSD est plein (U-1, court à corriger) et le dossier Drive
+perdu (S-4, à décider par Julien).
+
+## Contre-vérification
+
+| Constat | Verdict | Ce qui le montre |
+|---|---|---|
+| S-1 | **En partie** | Les deux champs sont entiers dans `carte-2-analysee`, `raccord-13-annee`, `raccord-7-analyse`, `raccord-6-remplace-interrompue`, `clair-3-analysee` et `dur-ssd-plein`. Toujours sous le bord dans `carte-file-fermee`, `raccord-20-fiches-illisibles` **et `grands-caracteres`**. Reste en P2 (U-2) |
+| S-2 | Corrigé | `carte-autre-ssd` : « Changer de SSD » plein, « Analyser quand même » en contour, « Carte branchée, autre SSD » avec le triangle. Dans le code, le bouton ouvre bien le choix du SSD |
+| S-3 | Corrigé | `envoi-echecs-1-haut`, `double-police-3-file`, `envoi-echecs-paysage` : « Ne pas formater la carte » en premier, partout. Un coût en police doublée (U-3) |
+| S-4 | **Pas corrigé** | Le texte est plus court et « Vider la file » est visible. Le détour reste entier : proposition écrite, rien de codé |
+| T-1 | Corrigé | `essais`, `etat-essais-clair` : « Copier et vérifier » entier, avec « Il manque la vidéo : voir le point 3. » |
+| T-2 | Corrigé | `raccord-1-police-2`, `raccord-1-clair-grand`, `double-police-1-bilan` : la dernière sauvegarde remonte |
+| T-3 | **En partie** | Corrigé dans `envoi-recopier` et `envoi-ligne-illisible`. Deux triangles orange et un signe rouge restent dans `envoi-bilan-2-fin` et `etat-envoi-fini-echec` (U-4) |
+| T-4 | **Remède** | `dur-ssd-plein` : texte et bouton d'accord, mais le bouton n'ouvre pas le choix du SSD (U-1) |
+| T-5 | Corrigé | Lu dans `BackupJob.kt` et `BackupRunner.kt`, pas sur une image. « Relancez » reste dans l'onglet Envoi, où le bouton « Relancer » existe |
+| T-6 | Corrigé | `dur-question-ssd` : « un support sans nom (9999-0000) » |
+| T-7 | En partie | `etat-fichiers-drive` est clair. L'autre message, « Google ne reconnaît pas cette appli », montre encore « SHA-1 ». Acceptable : le bon geste vient d'abord |
+| T-8 | Corrigé | `carte-8-deux-copies`, `etat-large-carte` : « 34,4 Go libres » seulement |
+| T-9 | Corrigé | `dur-dossier-vide` : « Revenir en arrière » |
+| T-10 | Inchangé | Conforme au conseil : à juger sur le téléphone |
+
+**Les cinq « remèdes » de la seconde passe :**
+
+| Constat | Verdict | Pourquoi |
+|---|---|---|
+| P0-3 | Corrigé | Le bouton suit maintenant le conseil (S-2) |
+| P1-9 | **Remède** | Champs revenus, texte juste, mais bouton trompeur (U-1) |
+| P2-5, P2-6 | Corrigés | Lus d'un trait, champs revenus dans le cas courant |
+| P2-12 | Corrigé | Bouton entier et raison visible (T-1) |
+
+**Régressions de la seconde passe :** R-2, R-3 et R-4 ont disparu. R-1 et R-5 restent dans les cas de S-1 et de T-3.
+
+## Régressions de ce tour
+
+- **SSD plein sans bouton éteint :** la raison est claire. « Pas assez de place sur le SSD », en rouge juste au-dessus du bouton, se lit
+  mieux que l'ancien bouton gris. Le problème est ce que fait le bouton (U-1).
+- **Police doublée, envoi en échec :** la consigne repousse le geste à faire sous le bord (U-3).
+- **`envoi-recopier`, `envoi-ouvrir-carte` :** « Vider la file » est coupé, sans conséquence : aucune phrase n'y renvoie.
+- **Vérifié, rien à signaler :** le « 61 % » n'est pas rogné, aucun verdict de la carte n'est descendu, et sur les images
+  regardées aucun autre bouton plein ne contredit sa phrase.
+
+## P1 restants
+
+### U-1. SSD plein : « Changer de SSD » ne propose pas de SSD
+
+- **Image :** `dur-ssd-plein`. La suite est **lue dans le code, aucune image ne la montre**.
+- **Problème :** le bouton ferme seulement l'analyse (`BackupModel.leave()`). On revient à l'accueil, où le bouton plein est
+  « Analyser la carte », sur le même SSD plein. Si une sauvegarde a déjà été faite, « Changer » est en plus caché dans la ligne pliée
+  « Carte et SSD branchés ». On peut donc tourner en rond. Dans `carte-autre-ssd`, le même bouton ouvre bien le choix du SSD.
+- **Pas un P0 :** rien n'est perdu ni écrit. Mais c'est le seul geste proposé, à un moment où la carte n'a pas encore été copiée.
+- **Correction :** garder le texte « Changer de SSD » et ouvrir tout de suite le choix du SSD. Une fois le SSD choisi, revenir à
+  l'accueil, où s'affichent la question ou le refus éventuels, puis « Analyser la carte ». Si l'on annule le choix, rester sur cet écran.
+  Ajouter un essai qui appuie sur le bouton : l'actuel vérifie seulement qu'il est actif.
+- **Si ce n'est pas fait :** nommer ce qui se passe vraiment, « Revenir à l'accueil », et écrire « Le SSD n'a plus assez de place :
+  120 Go libres. À l'accueil, ouvrez « Carte et SSD branchés », puis « Changer ». »
+- **Fichiers :** `backup/PreparedScreen.kt`, `copy/SupportLines.kt` (`rememberSsdPicker`).
+
+### S-4. Dossier Drive perdu : vider la file et tout choisir de nouveau
+
+- **Images :** `envoi-dossier-perdu-1` à `-3`.
+- **Correction :** un bouton « Choisir un autre dossier » qui garde la liste. La phrase devient : « Le dossier d'arrivée est introuvable
+  dans Drive. Rétablissez-le, ou choisissez un autre dossier. »
+- **À décider par Julien, pas dans l'urgence :** cela touche la logique de la file, surtout pour un fichier déjà commencé. Le texte
+  actuel suffit pour s'en sortir sans perte.
+- **Fichiers :** `send/SendScreen.kt`, `android/core/.../core/queue/Destination.kt` et `UploadQueue`.
+
+## P2 restants
+
+Les gains de place sont estimés, à contrôler sur l'image.
+
+| # | Image | Problème | Correction | Fichier |
+|---|---|---|---|---|
+| U-2 | `carte-file-fermee`, `raccord-20-fiches-illisibles`, `grands-caracteres` | Champs du dossier sous le bord. Cas rares ou grande police, et l'alerte du bas prévient | Raccourcir les alertes : « La file d'envoi ne s'ouvre pas : rien ne part vers Drive. Gardez les cartes. » et « Fiches des cartes illisibles sur ce SSD. Vos fichiers copiés sont toujours là. » Cela ne suffira pas seul | `backup/PreparedScreen.kt` et l'endroit où ces textes sont écrits |
+| U-3 | `envoi-echecs-police-2` | « Refaites la sauvegarde de cette carte » passe sous le bord | Cause plus courte : « Contenu différent sur le SSD. Rien n'est envoyé. » | `send/SendStatus.kt` |
+| U-4 | `envoi-bilan-2-fin`, `etat-envoi-fini-echec` | Trois alertes pour un problème, alors que l'écran rouvert n'en a plus que deux | Même présentation dans les deux cas : consigne en tête, titre sans triangle | `send/SendScreen.kt` (`Finished`) |
+| U-5 | `carte-2-analysee` | « Sans animal ni lieu : « à renommer ». » est devenu trop court : on ne sait plus que c'est le nom du dossier | « Sans nom, dossier « à renommer ». » | `backup/PreparedScreen.kt` |
+
+T-7 et T-10 restent comme dit plus haut. P2-1 et P2-10 attendent toujours une décision sur le cahier des charges.
+
+## Notes
+
+| # | Critère | Seconde | Troisième | Pourquoi |
+|---|---|---|---|---|
+| 1 | État visible | 4 | 4 | « Autre SSD » est maintenant dit aussi |
+| 2 | Langage de l'utilisateur | 3 | 3 | Plus simple, mais « Source originelle » reste par choix |
+| 3 | Contrôle et retour | 3 | 3 | S-4 inchangé |
+| 4 | Cohérence | 3 | 3 | Le même bouton « Changer de SSD » fait deux choses différentes (U-1) |
+| 5 | Prévention des erreurs | 3 | **4** | Champs du dossier visibles dans le cas courant, bouton prudent devant sur un autre SSD |
+| 6 | Reconnaître plutôt que se souvenir | 3 | **4** | « Ne pas formater » en tête de l'envoi, même après réouverture |
+| 7 | Rapidité d'usage | 3 | 3 | Défilement en moins, mais l'appareil reste sous le bord quand un dossier du même jour existe |
+| 8 | Sobriété | 3 | 3 | Textes raccourcis ; l'envoi fini garde trois alertes (U-4) |
+| 9 | Sortir d'une erreur | 3 | 3 | Mauvais SSD réglé ; SSD plein et dossier perdu non |
+| 10 | Aide | 4 | 4 | Inchangé |
+| | **Total** | **32** | **34/40** | **Bon** (28 à 35) |
+
+**Audit, 17/20, inchangé :** accessibilité 3, performance 3, couleurs 4, conformité Android 4, adaptation 3. La grande police progresse
+sur l'accueil (T-2), mais U-2 et U-3 empêchent de monter. L'accessibilité et la performance ne monteront qu'avec un vrai téléphone.
+
+**J'avais annoncé 35** avec S-1, S-2 et T-4. Le point manquant vient de T-4 : U-1 corrigé, la cohérence passerait à 4.
+
+**Conseil :** corriger U-1, puis s'arrêter là pour les images. La suite utile est l'essai sur le téléphone : soleil, gants, TalkBack,
+notifications et vrai Drive.
