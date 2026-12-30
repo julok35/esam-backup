@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
+import android.database.SQLException
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
@@ -26,6 +27,8 @@ import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.GoogleAuth
+import fr.julok.esamsauvegarde.run.RunKind
+import fr.julok.esamsauvegarde.run.RunNotifications
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -90,6 +93,8 @@ internal object SendModel {
     private val turn = Mutex()
     private val mutable = MutableStateFlow(SendUi())
     private val openedQueue = MutableStateFlow<UploadQueue?>(null)
+    private const val NOT_OPENED = "Impossible d'ouvrir la file d'envoi : rien ne part vers le Drive. Libérez de la place dans le " +
+        "téléphone, puis fermez et rouvrez l'appli. Gardez les cartes en attendant."
     private val http by lazy { DriveClient.newHttpClient() }
 
     val state: StateFlow<SendUi> = mutable.asStateFlow()
@@ -99,7 +104,15 @@ internal object SendModel {
 
     fun open(context: Context) {
         scope.launch {
-            val queue = QueueStore.get(context)
+            val queue = try {
+                QueueStore.get(context)
+            } catch (_: SQLException) {
+                // Téléphone plein, le plus souvent. Sans ceci l'appli se fermerait, et une copie avec elle. L'écran attend
+                // la file sans rien montrer d'autre : la notification le dit aussi.
+                mutable.update { it.copy(error = NOT_OPENED) }
+                RunNotifications.ensureChannels(context)
+                return@launch RunNotifications.actionNeeded(context, RunKind.QUEUE, NOT_OPENED)
+            }
             openedQueue.value = queue
             // Appli visible, donc Android accepte : sans attendre l'essai suivant, qui peut être lointain.
             val item = queue.state.value.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return@launch

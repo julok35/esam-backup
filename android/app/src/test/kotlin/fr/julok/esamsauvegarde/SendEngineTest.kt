@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -42,6 +43,7 @@ import fr.julok.esamsauvegarde.send.QueueFeed
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendCheck
 import fr.julok.esamsauvegarde.send.SendJobService
+import fr.julok.esamsauvegarde.send.SendModel
 import fr.julok.esamsauvegarde.send.failureGroups
 import fr.julok.esamsauvegarde.send.openPersistence
 import java.io.File
@@ -158,6 +160,46 @@ class SendEngineTest {
         waitUntil { !SendJobService.running.value }
         QueueFeed.set(null)
         onWorker { queue.clear() }
+    }
+
+    @Test
+    fun `ligne de la file illisible, gardee en echec avec quoi faire`() = onWorker {
+        val file = File(temporary.root, "envoi.db")
+        val queue = UploadQueue(openPersistence(context, file))
+        val target = TargetFolder("annee", "2026")
+        queue.add(plan("A.MP4", "B.MP4", "C.MP4", "D.MP4"), target, 1)
+        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { base ->
+            base.execSQL("UPDATE items SET upload = '{' WHERE name = 'B.MP4'")
+            base.execSQL("UPDATE items SET parts = '[' WHERE name = 'C.MP4'")
+            base.execSQL("UPDATE items SET status = 'AUTRE' WHERE name = 'D.MP4'")
+        }
+
+        val reopened = UploadQueue(openPersistence(context, file))
+        val items = reopened.state.value.items
+        assertEquals(listOf("A.MP4", "B.MP4", "C.MP4", "D.MP4"), items.map { it.name })
+        assertEquals(listOf(ItemStatus.PENDING) + List(3) { ItemStatus.FAILED }, items.map { it.status })
+        assertTrue("Le dernier passage ne les relance pas", items.drop(1).all { it.lastPassDone && it.parts.isNotEmpty() })
+        val group = failureGroups(items).single()
+        assertEquals(3, group.items.size)
+        assertFalse(group.canRetry)
+        assertTrue(group.advice, group.advice.contains("Gardez la carte"))
+
+        // Remis dans l'envoi : le fichier repart, et la suite de la file s'enregistre toujours.
+        reopened.add(plan("B.MP4", "E.MP4"), target, 2)
+        val after = UploadQueue(openPersistence(context, file)).state.value
+        assertEquals(reopened.state.value, after)
+        assertEquals(ItemStatus.PENDING, after.items.single { it.name == "B.MP4" }.status)
+        assertEquals("ab".repeat(32), after.items.single { it.name == "B.MP4" }.upload.expectedSha256)
+        assertEquals(5, after.items.size)
+    }
+
+    @Test
+    fun `file impossible a ouvrir, l'appli reste ouverte et le dit`() {
+        File(context.noBackupFilesDir, "envoi.db").mkdirs()
+        SendModel.open(context)
+        waitUntil { SendModel.state.value.error != null }
+        val shown = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.single()
+        assertTrue("${shown.extras.getCharSequence(Notification.EXTRA_TEXT)}".contains("file d'envoi"))
     }
 
     @Test

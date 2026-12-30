@@ -61,6 +61,12 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
             "Relancez : il sera renvoyé en entier. Si Drive montre un fichier marqué « (abîmé, ne pas utiliser) », ne vous en servez pas.",
         )
         problem.startsWith("Fichier introuvable sur le SSD") -> group(
+        problem == UNREADABLE_LINE -> group(
+            problem,
+            "Gardez la carte. Ajoutez de nouveau ce fichier à l'envoi : s'il est déjà arrivé, il ne sera pas envoyé en double. " +
+                "Retirez ensuite cette ligne si elle est encore là.",
+            canRetry = false,
+        )
             "Fichier introuvable sur le SSD.",
             "Il a été déplacé, renommé ou supprimé. Remettez-le à sa place, puis relancez. Gardez la carte en attendant.",
         )
