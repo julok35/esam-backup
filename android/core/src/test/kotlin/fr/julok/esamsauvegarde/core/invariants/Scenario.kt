@@ -45,6 +45,7 @@ import fr.julok.esamsauvegarde.core.storage.ReadChannel
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.core.storage.StorageSide
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.Random
@@ -522,13 +523,15 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         }
         val runner = QueueRunner(queue, support, tokens!!, { _, _, _ -> }, listener, CONFIG, drive.url, now = { clock += 1; clock }) { http!! }
         if (withFaults) upset(drive, runner)
+        val undo = if (!everywhere && chance(30)) hesitate(drive) else null
         val outcome = runner.run()
         tell("  ${outcome.status} : ${outcome.message}")
         // L'appli tuée ou non, la file repart de ce qui était enregistré.
         persistence.writesLeft = null
-        if (withFaults) queue = UploadQueue(persistence) { clock }
         calm(drive)
         disks.forEach { it.store.plugged = true }
+        undo?.invoke()
+        if (withFaults) queue = UploadQueue(persistence) { clock }
         settle()
         promise?.let { promise ->
             val arrived = arrivedHashes(queue.state.value, promise.batchAtMs)
@@ -538,6 +541,48 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             }
         }
         checkDisks()
+    }
+
+    /**
+     * Un fichier retiré de la file puis remis, à des moments tirés au sort de l'envoi. Retourne de quoi l'annuler après
+     * l'envoi, si ce n'est pas déjà fait. Entre les deux, il n'est compté nulle part.
+     */
+    private fun hesitate(drive: FakeDrive): (() -> Unit)? {
+        val item = queue.state.value.items.filter { !it.status.isArrived }.ifEmpty { return null }.let(::pick)
+        val removeAt = drive.requests.size + if (chance(40)) 0 else random.nextInt(30)
+        val undoAt = removeAt + random.nextInt(20)
+        val late = chance(40)
+        tell("  ${item.name} retiré de la file, puis remis ${if (late) "après" else "pendant"} l'envoi")
+        var gone: QueueItem? = null
+        var done = false
+        // Constaté dans le fil du faux Drive, dit dans celui de l'histoire.
+        var lost: String? = null
+        fun remove() {
+            done = true
+            // Arrivé entre-temps : l'appli ne propose plus de le retirer.
+            if (queue.item(item.id)?.status?.isArrived != false) return
+            gone = try { queue.remove(setOf(item.id)).singleOrNull() } catch (_: IOException) { null }
+        }
+        fun undo() {
+            val back = gone ?: return
+            gone = null
+            if (queue.item(back.id) != null) lost = "${back.name} encore dans la file après son retrait"
+            val restored = try { queue.restore(back) } catch (_: IOException) { return }
+            if (!restored) lost = "${back.name} n'a pas pu être remis dans la file"
+        }
+        if (removeAt == drive.requests.size) remove()
+        val normal = drive.describe
+        drive.describe = { file ->
+            if (!done && drive.requests.size > removeAt) remove()
+            if (done && !late && drive.requests.size > undoAt) undo()
+            normal(file)
+        }
+        return {
+            val waiting = gone != null
+            if (waiting) { settle(); check() }
+            undo()
+            lost?.let { broken(6, it) }
+        }
     }
 
     /** Le dossier d'arrivée disparaît ou refuse les fichiers, puis « Choisir un autre dossier » : parfois pendant que l'envoi s'arrête encore. */

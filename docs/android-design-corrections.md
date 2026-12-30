@@ -144,10 +144,11 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 - Dossier de l'année perdu : l'appli mène d'abord au choix de Google, et les sauvegardes suivantes vont dans le nouveau.
 - Images : `envoi-dossier-perdu-1` à `-3`, `envoi-autre-dossier-1` à `-5` (à produire avec les essais d'écran).
 
-**Annuler un retrait de la file**
-- Aujourd'hui : « Retiré de la file » sans retour ; le fichier reste sur le SSD.
-- Il faudrait : garder la ligne retirée quelques secondes et la remettre à sa place.
-- Coût : la file doit savoir réinsérer une ligne avec son avancement, sans doublon dans Drive.
+**Annuler un retrait de la file : fait**
+- « Annuler » reste une dizaine de secondes et remet la ligne à sa place, avec son avancement (`UploadQueue.restore`).
+- Le retrait est enregistré tout de suite : pendant le délai, le fichier ne compte nulle part. Onglet quitté, appli fermée ou
+  second retrait : il est acquis.
+- Images : `envoi-retrait-1-annuler`, `envoi-retrait-2-annule` (à produire avec les essais d'écran).
 
 **Boutons dans les notifications**
 - Aujourd'hui : un appui ouvre l'appli, où se trouve le geste.

@@ -21,7 +21,9 @@ class MemoryPersistence(@Volatile var saved: QueueSnapshot = QueueSnapshot()) : 
         write { old ->
             old.copy(
                 batches = old.batches + listOfNotNull(batch), folders = old.folders + folders,
-                items = old.items.map { item -> changed.firstOrNull { it.id == item.id } ?: item } + items,
+                // Relu dans l'ordre des numéros, comme la vraie base, qui refuse aussi deux fois le même.
+                items = (old.items.map { item -> changed.firstOrNull { it.id == item.id } ?: item } + items).sortedBy { it.id }
+                    .also { all -> check(all.distinctBy { it.id }.size == all.size) { "numéro en double" } },
             )
         }
 

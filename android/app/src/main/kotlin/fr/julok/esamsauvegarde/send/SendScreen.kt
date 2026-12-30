@@ -16,6 +16,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.SideEffect
@@ -131,7 +133,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
     // L'accord redonné, il n'y a plus rien à décider : l'envoi repart sans un appui de plus.
     val reconnect = rememberReconnect { SendModel.reconnected(context) }
     val pickSsd = rememberSsdPicker()
-    val remove = rememberRemoval(queue)
+    val remove = rememberRemoval()
     val free = ui.busy == null
     val connected = drive.folder != null
     val around = rememberSurroundings(ui.busy, running)
@@ -208,23 +210,21 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
     }
 }
 
-/** Retire un fichier de la file, puis le confirme une fois la ligne vraiment partie, jamais à l'appui. */
+/** Retire un fichier de la file, puis le confirme une fois le retrait enregistré, jamais à l'appui, avec de quoi l'annuler. */
 @Composable
-private fun rememberRemoval(queue: QueueSnapshot?): (Long) -> Unit {
+private fun rememberRemoval(): (Long) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
-    var removing by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(queue?.items, removing) {
-        if (removing != null && queue != null && queue.items.none { it.id == removing }) {
-            removing = null
-            // Dans son propre temps : la file change sans cesse pendant un envoi.
-            scope.launch { snackbar.showSnackbar("Retiré de la file. Le fichier reste sur le SSD.") }
+    return { id ->
+        SendModel.remove(context, id) { item ->
+            scope.launch {
+                // Un second retrait rend le premier définitif : un seul « Annuler » à la fois, sans doute possible.
+                snackbar.currentSnackbarData?.dismiss()
+                val answer = snackbar.showSnackbar("Retiré de la file. Le fichier reste sur le SSD.", "Annuler", duration = SnackbarDuration.Long)
+                if (answer == SnackbarResult.ActionPerformed) SendModel.restore(context, item)
+            }
         }
-    }
-    return {
-        removing = it
-        SendModel.remove(context, it)
     }
 }
 
