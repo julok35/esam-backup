@@ -27,6 +27,8 @@ import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageSide
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.GoogleAuth
+import fr.julok.esamsauvegarde.run.RunHub
+import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendJobService
 import fr.julok.esamsauvegarde.send.SendModel
@@ -41,7 +43,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
@@ -86,6 +90,7 @@ internal object FilesModel {
 
     private data class Moves(
         val queue: QueueSnapshot, val sending: Map<Long, FileProgress>, val copy: CopyLive, val arrivedBefore: Set<String>?,
+        val backupRunning: Boolean,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -106,7 +111,7 @@ internal object FilesModel {
     val state: StateFlow<FilesUi> = combine(
         combine(card, ssd, drive, ::Sources),
         position,
-        combine(queue(), SendJobService.live, BackupJob.live, arrivedBefore, ::Moves),
+        combine(queue(), SendJobService.live, BackupJob.live, arrivedBefore, backupRunning(), ::Moves),
         ::Triple,
     ).conflate().transform { (sources, position, moves) ->
         emit(compute(sources, position, moves))
@@ -116,6 +121,8 @@ internal object FilesModel {
 
     /** La file s'ouvre après coup : ne pas l'attendre pour montrer les fichiers. */
     private fun queue(): Flow<QueueSnapshot> = SendModel.queue.onStart { emit(QueueSnapshot()) }
+
+    private fun backupRunning(): Flow<Boolean> = RunHub.runs.map { it.active(RunKind.BACKUP) != null }.distinctUntilChanged()
 
     fun show(place: Place) = position.update { it.copy(place = place) }
 
@@ -255,7 +262,7 @@ internal object FilesModel {
         }
         val book = PresenceBook(
             Inventory(sources.card.content?.files, sources.ssd.content?.files(moves.copy.saved), sources.drive.content?.files),
-            Activity(moves.copy.current, moves.queue.items, moves.sending, moves.arrivedBefore),
+            Activity(moves.copy.current, moves.queue.items, moves.sending, moves.arrivedBefore, moves.backupRunning),
         )
         return ui.copy(folders = level.folders, rows = level.files.map { SeenRow(it, book.of(it)) })
     }

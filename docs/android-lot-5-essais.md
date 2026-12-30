@@ -30,6 +30,7 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 | R8 | Pendant une copie ou un envoi, ouvrir le rangement | Renommer, déplacer et corbeille impossibles, avec l'explication | |
 | R9 | **Ajouter un dossier existant** : choisir dans Google un dossier créé par un autre bénévole | Il apparaît dans les favoris. Le dossier de l'année n'a pas changé | |
 | R10 | Après R9, envoyer un fichier d'essai dans ce favori | Il arrive dans ce dossier | |
+| R10b | Mettre à la corbeille de Drive un dossier d'essai pendant qu'un envoi en pause y va, reprendre, puis **Choisir un autre dossier** et toucher un favori | La liste arrive dans le favori. S'il porte le nom de l'intervention, il est complété sans second dossier dedans | |
 | R11 | **Ouvrir dans Google Drive** | Le bon dossier s'ouvre dans l'appli Google Drive | |
 
 ## Batterie, historique, année

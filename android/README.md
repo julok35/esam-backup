@@ -91,6 +91,9 @@ Les tests d'écran partent d'une appli remise à neuf par la règle `FreshApp`
 
 - Le vert exige une empreinte identique (`core/presence/PresenceBook.kt`). « Même nom, même taille » reste orange
   fixe, et un support qui ne répond pas donne un voyant gris, jamais rouge.
+- Rouge ou neutre : neutre si la carte n'a aucune copie dans l'index de ce SSD, ou si sa sauvegarde est en cours. Dans
+  Drive, neutre si ni la file, ni les fiches des cartes, ni un homonyme dans Drive ne parlent d'un envoi. Index ou
+  fiches illisibles : la croix rouge reste.
 - Drive est lu en une seule recherche : avec `drive.file`, elle ne rend que les fichiers de l'appli. Le SSD est lu
   dossier par dossier, avec son index ; la carte, en entier.
 - Le nom des supports est celui du volume donné par Android, gardé sur le téléphone pour l'afficher débranché.

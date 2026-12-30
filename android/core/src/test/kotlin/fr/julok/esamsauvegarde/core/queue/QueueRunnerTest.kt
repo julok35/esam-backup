@@ -95,7 +95,7 @@ class QueueRunnerTest {
     /** Contenu de Drive sous forme « dossier/fichier ». */
     private fun remote(): Set<String> {
         fun path(id: String): String =
-            if (id == ROOT) "" else drive.folders.getValue(id).let { path(it.parent) + it.name + "/" }
+            if (id == ROOT) "" else if (id == ELSEWHERE) "ailleurs/" else drive.folders.getValue(id).let { path(it.parent) + it.name + "/" }
         return drive.files.values.map { path(it.parent) + it.name }.toSet()
     }
 
@@ -211,6 +211,109 @@ class QueueRunnerTest {
         // Un autre dossier ne servirait qu'aux envois suivants : ceux-ci garderaient l'ancien.
         assertFalse(outcome.message, outcome.message.contains("hoisissez-en un autre"))
         assertTrue(statuses().all { it == ItemStatus.PENDING })
+    }
+
+    private fun sourceOf(name: String) = sources.entries.single { it.key.endsWith("/$name") }.value
+
+    @Test
+    fun `dossier d'arrivee perdu puis change, la file continue dans le nouveau sans doublon`() {
+        // Un ancien envoi a déjà créé la même intervention dans le nouveau dossier.
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2026", "drive-1")
+        drive.folders["deja"] = FakeDrive.Folder("deja", "Dolly", ELSEWHERE)
+        val files = arrayOf(file("A.MP4", 5_000, "Dolly", "Drone"), file("B.MP4", 200_000, "Dolly", "Drone"), file("C.JPG", 700, "Dolly"))
+        val batch = add(files[0])
+        runner().run()
+        queue.add(SendPlan("Dolly", listOf(files[1])), target, 1, batch)
+        lateinit var running: QueueRunner
+        drive.onData += { session, body ->
+            // Une partie arrive, puis tout s'arrête.
+            session.received.write(body, 0, 100_000)
+            running.stop()
+            drive.status(session)
+        }
+        running = runner()
+        running.run()
+        queue.add(SendPlan("Dolly", listOf(files[2])), target, 1, batch)
+        drive.folders.getValue(ROOT).trashed = true
+        assertEquals(QueueStatus.BLOCKED, runner().run().status)
+        queue.updateSettings { it.copy(blockedBy = "Le dossier d'arrivée est introuvable") }
+        assertTrue(queue.state.value.settings.needsAnotherFolder)
+
+        val before = queue.state.value
+        val left = before.items.filter { !it.status.isArrived }
+        val root = before.folders.single { it.parentId == null }
+        assertEquals(left, before.leftUnder(root.id))
+        assertEquals("même dossier, rétabli : rien ne change", emptySet<Long>(), queue.retarget(root.id, target))
+        assertEquals(before, queue.state.value)
+        assertEquals(left.map { it.id }.toSet(), queue.retarget(root.id, TargetFolder(ELSEWHERE, "2026")))
+        assertEquals("enregistré en entier", queue.state.value, persistence.saved)
+        queue.state.value.items.filter { it.id in left.map { l -> l.id } }.forEach {
+            assertEquals(0L, it.confirmedBytes)
+            assertEquals(null, it.upload.sessionUri)
+        }
+        assertEquals("l'arrivé ne bouge pas", before.items.first(), queue.state.value.items.first())
+        val opens = sourceOf("B.MP4").opens
+        queue = UploadQueue(persistence)
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals("lu pour l'envoi, sans nouvelle empreinte", opens + 1, sourceOf("B.MP4").opens)
+        // La session ouverte de B a fini dans l'ancien dossier, à la corbeille : invérifiable, donc jamais comptée.
+        assertEquals(setOf("Dolly/Drone/A.MP4", "Dolly/Drone/B.MP4", "ailleurs/Dolly/Drone/B.MP4", "ailleurs/Dolly/C.JPG"), remote())
+        assertEquals("deja", drive.folders.getValue(drive.files.getValue(queue.state.value.items[1].upload.fileId!!).parent).parent)
+        assertEquals(1, drive.folders.values.count { it.parent == ELSEWHERE })
+        assertTrue(statuses().all { it == ItemStatus.SENT })
+        assertEquals(listOf(batch!!.id), queue.state.value.items.map { it.batchId }.distinct())
+        assertTrue(drive.requests.none { it.method == "DELETE" })
+    }
+
+    @Test
+    fun `dossier change pendant un envoi, l'ancienne session n'est jamais reprise`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2026", "drive-1")
+        add(file("A.MP4", 200_000, "Dolly"))
+        drive.onData += { session, body ->
+            queue.retarget(queue.state.value.folders.first().id, TargetFolder(ELSEWHERE, "2026"))
+            session.received.write(body)
+            drive.finish(session)
+            drive.status(session)
+        }
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        val item = queue.state.value.items.single()
+        assertEquals(ItemStatus.SENT, item.status)
+        assertTrue("${remote()}", "ailleurs/Dolly/A.MP4" in remote())
+        assertEquals("compté là où il est", ELSEWHERE, drive.folders.getValue(drive.files.getValue(item.upload.fileId!!).parent).parent)
+    }
+
+    @Test
+    fun `droit d'ecriture retire apres un premier envoi, tout s'arrete au lieu d'echouer fichier par fichier`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        drive.folders.getValue(ROOT).open = false
+        add(file("B.MP4", 6_000, "Dolly"), file("C.MP4", 7_000, "Dolly"))
+        val outcome = runner().run()
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, QueueSettings(blockedBy = outcome.message).needsAnotherFolder)
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.PENDING, ItemStatus.PENDING), statuses())
+    }
+
+    @Test
+    fun `deux dossiers designes, seul celui qui bloque change`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2026", "drive-1")
+        drive.folders["2025"] = FakeDrive.Folder("2025", "2025", "drive-1")
+        add(file("A.MP4", 5_000, "Dolly"))
+        queue.add(SendPlan("Max", listOf(file("B.MP4", 6_000, "Max"))), TargetFolder("2025", "2025"), 2)
+        queue.retarget(queue.state.value.folders.first { it.driveId == ROOT }.id, TargetFolder(ELSEWHERE, "2026"))
+        assertEquals(listOf("2026 / Dolly", "2025 / Max"), queue.state.value.items.map { it.location })
+        assertEquals(listOf(ELSEWHERE, "2025"), queue.state.value.items.map { queue.state.value.pathOf(it.folderId).first().driveId })
+    }
+
+    /** Un favori peut être l'intervention elle-même, ailleurs que dans le dossier de l'année. */
+    @Test
+    fun `nouvelle arrivee dans l'intervention elle-meme, elle n'est pas recreee dedans`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "Dolly", "drive-1")
+        add(file("A.MP4", 5_000, "Dolly", "Drone"), file("B.MP4", 6_000, "Dolly"))
+        queue.retarget(queue.state.value.folders.first().id, TargetFolder(ELSEWHERE, "Dolly"), withoutTop = true)
+        assertEquals(listOf("Dolly / Drone", "Dolly"), queue.state.value.items.map { it.location })
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(setOf("ailleurs/Drone/A.MP4", "ailleurs/B.MP4"), remote())
     }
 
     @Test
@@ -830,5 +933,6 @@ class QueueRunnerTest {
 
     private companion object {
         const val ROOT = "dossier-annee"
+        const val ELSEWHERE = "ailleurs"
     }
 }

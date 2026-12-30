@@ -27,6 +27,7 @@ SSD et Drive). Formater dans l'appareil. Au moindre doute, garder la carte.
 | Sauvegarde incomplète | Garder la carte, régler le problème, relancer |
 | Carte vide | Si l'appareil montre des fichiers, rebrancher, ne pas formater |
 | Fichier « abîmé, ne pas utiliser » | Ne pas s'en servir. Le supprimer dans Drive si l'appli le demande |
+| Fichiers : trois points gris | Pas encore copié. Une croix rouge : il devrait être là |
 | Nom en `_2` | Même nom, contenu différent : les deux sont gardés (après une copie abîmée, le `_2` est le bon) |
 
 ## Si ça coince : un geste

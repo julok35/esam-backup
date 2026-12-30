@@ -102,6 +102,9 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
     private var queue = UploadQueue(persistence) { clock }
     private var driveCount = 0
 
+    /** Dossier de Drive désigné en ce moment. */
+    private var root = ROOT
+
     /** Copie des notes que l'appli garde sur le téléphone, `Delivery` dans `BackupMemory`. */
     private data class Delivery(val cardId: String, val batchAtMs: Long, val hashes: Set<String>, val arrived: Set<String> = emptySet())
     private var deliveries = emptyList<Delivery>()
@@ -131,6 +134,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         disks.forEach(::fillDisk)
         repeat(2 + random.nextInt(6)) {
             clock += pick(listOf(1_000L, 60_000L, 86_400_000L))
+            if (withDrive && chance(20)) loseFolder()
             when (random.nextInt(12)) {
                 0, 1, 2, 3, 4 -> backup(pick(cards), withFaults = chance(55))
                 5, 6, 7 -> if (withDrive) send(withFaults = chance(60)) else backup(pick(cards), withFaults = chance(40))
@@ -450,7 +454,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         val entries = report.saved.distinctBy { it.path }.filterNot { it.sha256 in report.onDrive.orEmpty() }
         if (entries.isEmpty()) return
         val plan = SendPlan("essai", entries.map(::planned))
-        queue.add(plan, TargetFolder(ROOT, "2026"), batchAtMs) ?: return tell("  rien à mettre en file")
+        queue.add(plan, TargetFolder(root, "2026"), batchAtMs) ?: return tell("  rien à mettre en file")
         val hashes = entries.mapTo(HashSet()) { it.sha256 }
         val known = CardBook(ssd).load().orEmpty().firstOrNull { it.fingerprint.id == prepared.fingerprint.id }?.id
         deliveries = deliveries + Delivery(known ?: prepared.known?.id ?: prepared.fingerprint.id, batchAtMs, hashes)
@@ -534,6 +538,54 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             }
         }
         checkDisks()
+    }
+
+    /** Le dossier d'arrivée disparaît ou refuse les fichiers, puis « Choisir un autre dossier » : parfois pendant que l'envoi s'arrête encore. */
+    private fun loseFolder() {
+        val drive = drive ?: return
+        val old = root
+        val hurry = chance(30)
+        val refuses = chance(40)
+        if (!hurry) drive.folders.getValue(old).let { if (refuses) it.open = false else it.trashed = true }
+        tell("dossier « $old » ${if (hurry) "remplacé pendant l'envoi" else if (refuses) "refuse les fichiers" else "à la corbeille"}")
+        val before = queue.state.value
+        // Un ancien dossier rétabli peut être choisi de nouveau : ce qui y est déjà ne doit pas y revenir.
+        val next = drive.folders.values.filter { it.parent == "drive-1" && it.id != old }.map { it.id }.firstOrNull { chance(40) }
+            ?: "racine-${drive.folders.size}".also { drive.folders[it] = FakeDrive.Folder(it, "2026", "drive-1") }
+        drive.folders.getValue(next).let { it.open = true; it.trashed = false }
+        if (hurry) {
+            val after = drive.requests.size + random.nextInt(30)
+            var done = false
+            val normal = drive.describe
+            drive.describe = { file ->
+                if (!done && drive.requests.size > after) { done = true; moveTo(old, next) }
+                normal(file)
+            }
+            send(withFaults = false)
+        } else if (chance(70)) {
+            send(withFaults = false)
+        }
+        moveTo(old, next)
+        root = next
+        val now = queue.state.value.items.associateBy { it.id }
+        before.items.filter { it.status.isArrived }.forEach {
+            // Seule différence permise : un ancien fichier abîmé que Drive a enfin laissé renommer.
+            val after = now[it.id] ?: broken(3, "${it.name}, arrivé avant le changement de dossier, n'est plus dans la file")
+            val same = after.copy(upload = after.upload.copy(damaged = it.upload.damaged)) == it
+            if (!same || !it.upload.damaged.containsAll(after.upload.damaged)) {
+                broken(3, "${it.name}, arrivé avant le changement de dossier, n'est plus compté pareil")
+            }
+        }
+        queue.state.value.let { state ->
+            state.items.filter { !it.status.isArrived && state.pathOf(it.folderId).first().driveId == old }
+                .forEach { broken(6, "${it.name} irait encore dans le dossier perdu") }
+        }
+    }
+
+    private fun moveTo(old: String, next: String) {
+        val from = queue.state.value.folders.firstOrNull { it.parentId == null && it.driveId == old } ?: return
+        val moved = queue.retarget(from.id, TargetFolder(next, "2026"))
+        tell("  ${moved.size} fichiers iront dans « $next »")
     }
 
     private fun upset(drive: FakeDrive, runner: QueueRunner) {

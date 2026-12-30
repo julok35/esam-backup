@@ -14,7 +14,7 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | P0-1 Rouge et vert l'un sous l'autre dans Envoi | Un seul bloc orange : les fichiers sont arrivés, un autre est à supprimer | **envoi-abime** |
 | P0-2 « Réussi et vérifié » en vert avec une seule copie | « Copiée sur le SSD et vérifiée », neutre ; la notification dit s'il ne faut pas formater | **etat-historique-ouvert** ; test « titre de la notification de fin » |
 | P0-3 « Carte jamais sauvegardée » au-dessus de sa sauvegarde | Dit que ses fichiers ne sont pas sur le SSD branché, et lequel brancher | **carte-7-bilan** ; `carte-autre-ssd` |
-| P1-1 « Carte pas encore lue » ressemble à un verdict | « Lecture de la carte en cours. » avec un signe d'attente. « Ne pas formater » reste | **carte-1-prete** |
+| P1-1 « Carte pas encore lue » ressemble à un verdict | « Lecture de la carte en cours. » avec un signe d'attente. « Ne pas formater » reste | `carte-1-prete`, si l'image est prise avant la fin de la lecture (ce n'est plus le cas de celle du dépôt) |
 | P1-2 Le bouton plein fait écrire sur un support douteux, deux alertes de même poids | « Choisir un autre support » devient le bouton plein. « Ne pas formater » reste, sur une ligne sous la question | **dur-question-ssd** |
 | P1-3 « Vous pouvez partir » en alerte | Neutre, « sans envoi pour l'instant » ; « Départ possible, envoi non garanti » si Drive n'a pas répondu | **raccord-10-depart-avertissement** |
 | P1-4 Le bouton ne suit pas le conseil | « Ouvrir l'onglet Carte » en bouton plein | **envoi-recopier** |
@@ -23,9 +23,9 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | P1-7 Il manque une copie, seul « Fermer » est proposé | « Se connecter à Drive » ou « Ouvrir l'onglet Envoi » | `dur-deja-sauvegardee` |
 | P1-8 « Puis relancez » sans bouton de ce nom | Le texte nomme le bouton « Analyser la carte », ou dit « reprenez » | `dur-incomplete` |
 | P1-9 SSD plein, bouton éteint sans raison | « Pas assez de place sur le SSD » et « Changer de SSD » | **dur-ssd-plein** |
-| P1-10 Dossier Drive disparu | **Textes seulement** : la suite est dite, et « Vider la file » n'efface aucun fichier. Refonte décrite plus bas | `envoi-dossier-perdu-1` |
+| P1-10 Dossier Drive disparu | « Choisir un autre dossier » garde la liste, décrit plus bas | `envoi-dossier-perdu-1` |
 | P1-11 Coches vertes sans relecture | Vert seulement si la carte et le SSD branchés le confirment ; sinon « Au dernier contrôle » | **raccord-1-autre-carte**, **carte-8-deux-copies** |
-| P2-1 Trois noms de plus pour les supports | **Écarté** : fixé par le cahier des charges | - |
+| P2-1 Trois noms de plus pour les supports | **Fait, décision de Julien** du 30 décembre 2026 : « Carte », « Disque dur », « Cloud » en titre, le nom du support dessous | **carte-1-prete**, **etat-fichiers-ssd** |
 | P2-2 Bouton plein alors que tout est fini | Contour, « Analyser de nouveau » | **carte-8-deux-copies** |
 | P2-3 La ligne Drive ne se touche pas | Elle ouvre l'onglet Envoi | **premier-1-carte** |
 | P2-4 « 5678-EF00 » incompréhensible | « sans nom (5678-EF00) », dans la réponse et dans la ligne de la carte | **raccord-1-autre-carte** |
@@ -34,7 +34,7 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | P2-7 « En pause » pour un SSD débranché | « SSD débranché » | **envoi-cours-3-ssd** |
 | P2-8 Bouton commun après toutes les causes | « Relancer tous les échecs » en tête, plus de bouton sur chaque ligne | **envoi-dix-mille** |
 | P2-9 Guillemet seul, « Vider la file » décalé | Même bord gauche, noms coupés après un tiret bas | **envoi-abime** |
-| P2-10 Croix rouge avant toute sauvegarde | **Écarté** : fixé par le cahier des charges | - |
+| P2-10 Croix rouge avant toute sauvegarde | **Fait, décision de Julien** du 30 décembre 2026 : trois points gris « pas encore copié ». Rouge si le fichier devrait être là, ou au moindre doute | `fichiers-jamais`, `fichiers-4-legende` ; test « neutre avant toute sauvegarde de la carte » |
 | P2-11 Choix du support dans les sous-dossiers | Caché dans un sous-dossier | `fichiers-2-voyants` |
 | P2-12 Essais techniques | A avant B, une phrase par essai, un bouton plein, raison sous un bouton éteint | **essais** |
 | P2-13 Rien sur les notifications ni la batterie | Sections Notifications et Batterie | **reglages** ; `reglages-notifications-coupees`, `etat-batterie-faible` |
@@ -142,15 +142,15 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 
 | Constat | Ce qui s'y oppose |
 |---|---|
-| P2-1 Noms des supports, P2-10 croix rouge | Le cahier des charges les fixe. À Julien de trancher |
 | P1-2 Cacher « Ne pas formater » pendant la question | Interdit de changer le moment d'un verdict. Réduit à une ligne |
 
 ## Propositions qui demandent de la logique, non codées
 
-**Dossier Drive disparu (P1-10)**
-- Aujourd'hui : vider la file, puis tout choisir de nouveau.
-- Il faudrait : un bouton « Choisir un autre dossier » qui garde la liste et change son arrivée dans `UploadQueue`.
-- Coût : une opération nouvelle et ses tests, surtout pour un fichier déjà commencé dans l'ancien dossier.
+**Dossier Drive disparu (P1-10) : fait**
+- « Choisir un autre dossier » garde la liste et change son arrivée (`UploadQueue.retarget`). « Vider la file » reste disponible.
+- Un fichier commencé repart de zéro. Un fichier arrivé reste dans l'ancien dossier, compté, jamais renvoyé.
+- Dossier de l'année perdu : l'appli mène d'abord au choix de Google, et les sauvegardes suivantes vont dans le nouveau.
+- Images : `envoi-dossier-perdu-1` à `-3`, `envoi-autre-dossier-1` à `-5` (à produire avec les essais d'écran).
 
 **Annuler un retrait de la file**
 - Aujourd'hui : « Retiré de la file » sans retour ; le fichier reste sur le SSD.
@@ -164,7 +164,7 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 
 ## Le concept tient-il ?
 
-Oui : une réponse en grand, un geste en bas, des supports nommés. Seul le parcours du dossier disparu mérite une refonte.
+Oui : une réponse en grand, un geste en bas, des supports nommés. Le parcours du dossier disparu a été refait depuis.
 
 ## Les images
 

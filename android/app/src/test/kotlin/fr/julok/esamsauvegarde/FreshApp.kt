@@ -7,10 +7,12 @@ import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.UnplugWatcher
+import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.queue.SendReadiness
 import fr.julok.esamsauvegarde.desk.DeskModel
 import fr.julok.esamsauvegarde.drive.DriveEssay
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.drive.GoogleAuth
 import fr.julok.esamsauvegarde.drive.UploadJobService
 import fr.julok.esamsauvegarde.drive.UploadStateFile
 import fr.julok.esamsauvegarde.files.FilesModel
@@ -61,6 +63,7 @@ class FreshApp : ExternalResource() {
         (field(BackupModel::class.java, "ready").get(null) as AtomicReference<*>).set(null)
         // Le vrai contrôle interrogerait Google.
         BackupModel.askDrive = { _, _, _ -> SendReadiness(SendReadiness.Level.READY, "") }
+        SendModel.askDrive = { DriveClient(GoogleAuth(it)) { DriveClient.newHttpClient() } }
         restart(CopyModel::class.java, "mutable")
         restart(SendModel::class.java, "mutable")
         restart(DeskModel::class.java, "mutable")

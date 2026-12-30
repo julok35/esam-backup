@@ -20,6 +20,8 @@ internal enum class Sign(data: String) {
     UP("M12 17V7.4M8 11.2l4-4 4 4"),
     MAGNIFIER("M10.9 7a3.9 3.9 0 1 0 0 7.8a3.9 3.9 0 1 0 0-7.8M13.8 13.8l3 3"),
     ALERT("M12 6.8v5.8M12 16.8h.01"),
+    /** Trois points, comme une suite qui vient : ni la coche ni la croix, et pas le « ? » d'un support non lu. */
+    DOTS("M6.9 12a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0M11.5 12a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0M16.1 12a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0"),
     QUESTION("M9.4 9.4a2.6 2.6 0 1 1 3.8 2.3c-.8.4-1.2.9-1.2 1.7M12 17h.01"),
     ;
 

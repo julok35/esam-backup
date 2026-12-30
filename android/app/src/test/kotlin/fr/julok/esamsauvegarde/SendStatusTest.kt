@@ -89,7 +89,8 @@ class SendStatusTest {
             assertTrue(problem, group.cause.isNotBlank() && "elancez" in group.advice)
             assertFalse("Rien n'est renvoyé tout seul", "Il est renvoyé" in group.cause)
         }
-        assertFalse(failureGroups(listOf(item("Ce dossier contient trop de fichiers. Choisissez un autre dossier."))).single().canRetry)
+        val full = failureGroups(listOf(item("Ce dossier contient trop de fichiers. Choisissez un autre dossier."))).single()
+        assertTrue(full.advice, !full.canRetry && full.otherFolder && "« Choisir un autre dossier »" in full.advice)
     }
 
     @Test

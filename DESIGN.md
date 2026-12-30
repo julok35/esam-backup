@@ -102,6 +102,9 @@ components:
 
 # Design System: ESAM Sauvegarde
 
+> Règles d'interface de Julok, à appliquer avec cette charte : `REGLES-INTERFACE.md`. En cas de conflit,
+> le cahier des charges passe d'abord, puis cette charte, puis le skill impeccable, puis ces règles.
+
 Tiré du code Android (`android/app/src/main/kotlin/fr/julok/esamsauvegarde/ui`, surtout `Theme.kt`, `Components.kt` et `ScreenFrame.kt`). Le code fait foi : changer une valeur là-bas, puis ici.
 
 ## Overview
@@ -123,7 +126,7 @@ Les couleurs ont un rôle, pas une place. `EsamColors` donne la bonne valeur sel
 | Bleu nuit `#24384F` | bandeau du thème sombre, souligné d'un trait glacier ; ligne choisie | en thème clair |
 | Vert | réussite **prouvée et complète** : deux copies vérifiées, ou ce qu'un contrôle vient de confirmer | pour « copié », « envoyé » ou « branché » sans vérification, ni pour une sauvegarde sur le SSD seul, un réglage ou une connexion |
 | Orange | quelque chose à faire ou à ne pas faire : rebrancher, « Ne pas formater » | pour décorer ou mettre en valeur |
-| Rouge | échec, ou fichier absent d'un support | pour un simple avertissement |
+| Rouge | échec, ou fichier absent d'un support où il devrait être | pour un simple avertissement |
 | Jaune `#FFD400` | logo, repère du clavier | pour un état : trop proche de l'orange |
 | Gris | précision, support non lu, travail en attente | pour un texte qu'il faut lire |
 
@@ -212,7 +215,7 @@ Le mouvement montre ce qui change, il ne décore pas.
 - **Panneau** (`Panel`) : regroupe ce qui va ensemble. Jamais un panneau dans un autre.
 - **Ligne à choisir** (`RadioLine`), **puce** (`ChoiceChip`) : le choix se voit au fond, au trait et au signe.
 - **Confirmation** (`ConfirmDialog`) : seulement avant un geste sans retour. Le bouton plein est celui qui ne fait rien perdre (« Garder », « Continuer »).
-- **Voyants** SD, SSD et Cloud : signe et nom sous la couleur. Le clignotement s'arrête si les animations sont coupées dans Android.
+- **Voyants** Carte, Disque et Cloud : signe et nom avec la couleur. Creux et gris quand il n'y a ni résultat ni copie : « ? » support non lu, trois points « pas encore copié ». Le clignotement s'arrête si les animations sont coupées dans Android.
 - **Icônes** : lancement, logo ESAM sur glacier ; notification, patte seule, lisible à 24 dp.
 
 ## Vocabulaire
@@ -231,7 +234,7 @@ Un mot par chose, le même sur le texte et sur le bouton.
 | Se connecter, Se reconnecter à Drive | première autorisation, autorisation à refaire |
 | appuyez sur « ... » | le geste, suivi du nom exact du bouton |
 
-Source originelle, Stockage temporaire, Stockage définitif et les voyants SD, SSD et Cloud viennent du cahier des charges : ils nomment le rôle d'un support, pas une action.
+Carte, Disque dur et Cloud titrent les trois supports dans les listes (« Disque » à côté d'un voyant, faute de place). Le nom du support choisi se lit dessous, sauf s'il répète le titre. Messages et boutons disent toujours « SSD » et « Drive ».
 
 ## Do's and Don'ts
 

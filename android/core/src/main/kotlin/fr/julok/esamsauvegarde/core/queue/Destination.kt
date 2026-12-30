@@ -132,7 +132,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
 
     private fun find(folder: QueueFolder): DriveItem {
         val parentId = folder.parentId ?: return chosenFolder(checkNotNull(folder.driveId))
-        folder.driveId?.let { id -> existing(id)?.let { return it } }
+        folder.driveId?.let { id -> existing(id)?.let { return writable(it) } }
         val parent = contentOf(parentId)
         // Déjà créé par un envoi précédent, ou par une demande dont la réponse s'est perdue.
         val found = parent.items.firstOrNull { it.isFolder && it.name == folder.name }
@@ -163,6 +163,11 @@ internal class Destination(private val queue: UploadQueue, private val client: D
             throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $ELSEWHERE")
         }
         if (item.trashed) throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi. $ELSEWHERE")
+        return writable(item)
+    }
+
+    /** Un droit retiré arrête tout de suite, avec sa cause, au lieu de mettre chaque fichier en échec. */
+    private fun writable(item: DriveItem): DriveItem {
         if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi. $ELSEWHERE")
         return item
     }
@@ -172,8 +177,8 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     companion object {
         const val TARGET_UNAVAILABLE = "targetUnavailable"
 
-        /** La file garde le dossier choisi au départ : en choisir un autre ailleurs ne change rien pour elle. */
-        private const val ELSEWHERE = "Pour un autre dossier : « Vider la file » (rien n'est effacé), puis choisissez de nouveau."
+        /** Le bouton est sur l'écran de l'envoi arrêté, reconnu par [QueueSettings.needsAnotherFolder]. */
+        private const val ELSEWHERE = "Ou appuyez sur « Choisir un autre dossier » : la liste est gardée."
         private val SHIFTED = Regex("_\\d{1,6}")
     }
 }

@@ -131,6 +131,9 @@ Convention du Drive existant : `AAAA-MM-JJ Animal(aux) - Lieu`
   navigateur, pour rester testable sous Node.
 - Interface : une action principale par écran, boutons de 56 px minimum, fort
   contraste, thème sombre (`src/ui/base.css`).
+- **Avant de toucher à un écran** (web ou Android) : lire `REGLES-INTERFACE.md` (règles d'interface
+  de Julok, qui complètent le skill impeccable), puis `DESIGN.md` et `PRODUCT.md`. Ordre en cas de
+  conflit : le brief et le cahier des charges, puis `DESIGN.md`, puis impeccable, puis ces règles.
 - Pour chaque lot, une liste de tests manuels sur le S24 Ultra avec critères de
   réussite dans `docs/`.
 

@@ -107,6 +107,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | File en base locale, survit à la fermeture et au redémarrage | Fait et testé (relecture) ; le redémarrage réel reste à voir | `app:send/QueueDatabase.kt` ; `AppSmokeTest`, « file relue a l'identique apres fermeture » | E6, A6 |
 | États : attente, cours, pause, vérification, terminé, échec | Fait et testé ; la pause vaut pour toute la file, pas par fichier | `core:queue` ; `QueueRunnerTest` | E8 |
 | Actions : pause, reprise, annulation, relance | Fait, sans test pour les boutons | `app:send/SendModel.kt` | E8, P6, P7, T5 |
+| Dossier d'arrivée perdu ou refusé : la liste continue ailleurs | Fait et testé, histoires aléatoires comprises ; le choix de Google reste à voir | `core:queue` (`retarget`), `app:send/SendModel.kt` ; `QueueRunnerTest`, `SendScreensTest` | R15 |
 | Coupure réseau : reprise automatique | Fait et testé | `DriveUploadTest`, « changement de reseau reprend aussitot » ; `QueueRunnerTest`, « sans reseau, aucun fichier n'est declare en echec » | E4, A4 |
 | SSD débranché : pause, notification, reprise au rebranchement | Fait et testé pour la pause ; reprise seule jusqu'à 30 minutes, puis un appui | `app:send/SendJobService.kt` ; « SSD debranche... » | fiche P7, P8 |
 | Un échec ne bloque pas les suivants | Fait et testé | `QueueRunnerTest` | aucun essai prévu |
@@ -128,7 +129,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | Exigence | État | Où | Reste à prouver sur le téléphone |
 |---|---|---|---|
 | Dossier de l'année désigné une fois par an, puis proposé | Fait, sans test sur le vrai Drive : un rappel s'affiche au changement d'année, et un envoi va dans le dossier de l'année de l'intervention s'il a déjà été désigné | `app:drive/DriveStore.kt` (`folderFor`), `core:drive/YearFolder.kt`, `app:copy/SupportLines.kt` | A1, fiche R4 |
-| Intervention d'un autre bénévole : choisie dans le sélecteur, gardée en favori | Fait, sans test : passe par les écrans de Google | `app:desk/DeskModel.kt` (`addFavorite`) | lot 5 R9, R10 |
+| Intervention d'un autre bénévole : choisie dans le sélecteur, gardée en favori | Fait. Choix chez Google sans test ; favori comme nouvelle arrivée testé | `app:desk/DeskModel.kt` (`addFavorite`), `app:send/SendModel.kt` (`openFavorite`, `moveHere`) ; `SendScreensTest` | lot 5 R9, R10, R10b |
 | « Nouveau dossier » utilisable hors d'un envoi | Fait et testé : dans « Ranger dans Drive », avec « Nouvelle intervention » dans le dossier de l'année | `app:desk` ; `DeskScreensTest` | lot 5 R1b, R4 |
 | Sous-dossier créé dans Google Drive : à désigner une fois | Fait, sans test : « Ajouter un dossier existant » | `app:desk/DeskModel.kt` (`addFavorite`) | lot 5 R9 |
 | Sous-dossier créé dans l'appli visible tout de suite | Fait, sans test sur le vrai Drive | `core:drive/DriveClient.kt` ; `DriveClientTest`, « dossier cree dans un Drive partage » | E2 |
@@ -260,7 +261,8 @@ lot 1 : B4, B6, B7, A2 (point 2) et A3 à A9. Les autres essais du lot 1 semblen
 ## Hors tableaux
 
 La section 5.9 (voir les fichiers et leurs copies), ajoutée le 29 décembre, et la section 3.3 (lire les anciens
-fichiers découpés) n'étaient pas dans la demande : elles ne sont pas évaluées ligne par ligne ici. Essais F1 à F8.
+fichiers découpés) n'étaient pas dans la demande : elles ne sont pas évaluées ligne par ligne ici. Essais F1 à F8. Noms « Carte, Disque
+dur, Cloud » et signe neutre avant la première copie (décisions de Julok du 30 décembre 2026) : écrits et testés, essai R22.
 
 ## Risques connus et soupçons non prouvés
 
@@ -295,5 +297,5 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Pas de règles d'extraction de données : un transfert vers un nouveau téléphone pourrait emporter les réglages sans la file | Non essayé | Fiche R14 |
 | Base de la file corrompue : Android la supprimerait | File vidée sans message ; la carte reste à une copie | Non essayé |
 | Fichier abîmé que Drive refuse de renommer | Il reste sous un nom normal ; l'appli le nomme (bilan et onglet Envoi) | Le supprimer soi-même dans Drive |
-| Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | Le message dit quoi faire, ou vider la file |
+| Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | « Choisir un autre dossier » garde la liste. Si l'ancien est à la corbeille, les fichiers déjà arrivés y sont aussi : sortez-les-en, ils comptent toujours comme envoyés |
 | Écrans jamais vus sur le téléphone : la mise en page est vérifiée sur des images de test, pas sur un S24 Ultra, ni avec TalkBack | Texte coupé ou bouton sous le bord possibles | Fiches P22 à P24 et R9 |

@@ -82,7 +82,10 @@ data class QueueSettings(
     val runId: String? = null,
     /** Ce qui empêche toute la file d'avancer, en français simple. */
     val blockedBy: String? = null,
-)
+) {
+    /** Le dossier d'arrivée a disparu ou refuse les fichiers. Les trois phrases de [Destination] le nomment, aucune autre. */
+    val needsAnotherFolder: Boolean get() = blockedBy?.contains("dossier d'arrivée") == true
+}
 
 data class QueueSnapshot(
     val batches: List<QueueBatch> = emptyList(),
@@ -91,6 +94,16 @@ data class QueueSnapshot(
     val settings: QueueSettings = QueueSettings(),
 ) {
     val hasWork: Boolean get() = items.any { it.status == ItemStatus.PENDING }
+
+    /** Dossiers qui mènent à [folderId], celui désigné par Julok en premier. */
+    fun pathOf(folderId: Long): List<QueueFolder> =
+        generateSequence(folders.firstOrNull { it.id == folderId }) { child -> folders.firstOrNull { it.id == child.parentId } }.toList().reversed()
+
+    /** Fichiers pas encore arrivés, dont le dossier désigné est [rootId]. */
+    fun leftUnder(rootId: Long): List<QueueItem> {
+        val under = folders.filter { pathOf(it.id).firstOrNull()?.id == rootId }.mapTo(HashSet()) { it.id }
+        return items.filter { !it.status.isArrived && it.folderId in under }
+    }
 }
 
 /** Début de [DriveUpload.NOT_THE_CARD_COPY_TEXT], seule trace de la cause dans la file. Un test vérifie qu'il n'a pas changé. */

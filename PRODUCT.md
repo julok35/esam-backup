@@ -38,7 +38,7 @@ D'après le cahier des charges : l'appli dit combien de copies vérifiées exist
 - L'appli ne formate jamais une carte : elle dit seulement si c'est possible.
 - Un écran n'affirme rien que le moteur n'a pas prouvé. « Vérifié » veut dire empreinte comparée ; « deux copies » veut dire SSD et Drive, toutes deux vérifiées.
 - L'appli ne voit dans Drive que ce qu'elle a créé ou ce qui lui a été désigné.
-- Vocabulaire établi : intervention, rushs, carte, SSD, Drive, appareil, file d'envoi ; Source originelle, Stockage temporaire, Stockage définitif.
+- Vocabulaire établi : intervention, rushs, carte, SSD, Drive, appareil, file d'envoi ; les trois supports se nomment Carte, Disque dur, Cloud dans les listes et les voyants (décision de Julien, 30 décembre 2026).
 - Android 14 au minimum, Kotlin, Jetpack Compose, Material 3.
 
 À décider :

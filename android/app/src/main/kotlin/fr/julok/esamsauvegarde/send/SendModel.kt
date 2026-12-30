@@ -48,6 +48,20 @@ import kotlinx.coroutines.sync.Mutex
 
 internal enum class SendStep { QUEUE, BROWSE, REVIEW, DESTINATION }
 
+/** Envoi arrêté par son dossier d'arrivée, à continuer dans un autre. */
+internal data class Moving(
+    /** Dossier désigné au départ, voir `QueueFolder`. */
+    val rootId: Long,
+    val from: String,
+    val files: Int,
+    val bytes: Long,
+    /** Fichiers déjà dans l'ancien dossier. */
+    val arrived: Int,
+    /** Premiers sous-dossiers des fichiers à envoyer, à retrouver ou à créer dans le nouveau. */
+    val tops: List<String>,
+    val guess: ParsedInterventionName?,
+)
+
 internal data class SendUi(
     val step: SendStep = SendStep.QUEUE,
     /** Phrase décrivant l'action en cours, ou null. */
@@ -64,16 +78,32 @@ internal data class SendUi(
     val drivePath: List<DriveItem> = emptyList(),
     val driveFolders: List<DriveItem> = emptyList(),
     val date: LocalDate = LocalDate.now(),
+    val moving: Moving? = null,
+    /** Dernier favori ouvert : il peut être ailleurs que dans le dossier de l'année. */
+    val favorite: String? = null,
 ) {
     val finalPlan: SendPlan? get() = plan?.without(unticked)
     val hasFolders: Boolean get() = entries.any { it.id in chosen && it.isFolder }
 
     /** Intervention d'où viennent les fichiers, lue dans les noms de dossiers du SSD : évite de la ressaisir. */
     val interventionGuess: ParsedInterventionName?
-        get() = (entries.filter { it.id in chosen } + path.reversed()).firstNotNullOfOrNull { parseInterventionName(it.name) }
+        get() = if (moving != null) moving.guess else (entries.filter { it.id in chosen } + path.reversed()).firstNotNullOfOrNull { parseInterventionName(it.name) }
 
     /** Sert à choisir le dossier de l'année, qui n'est pas toujours l'année en cours. */
     val interventionYear: Int get() = (interventionGuess?.date ?: date).year
+
+    /**
+     * Dossier où iront les fichiers. Pour un changement d'arrivée, ouvrir l'intervention elle-même revient à choisir
+     * celui qui la contient : ses sous-dossiers y sont retrouvés, jamais une intervention dans une intervention.
+     */
+    val landing: DriveItem?
+        get() = drivePath.lastOrNull().let { here ->
+            if (drivePath.size > 1 && !completesFavorite && moving?.tops?.singleOrNull() == here?.name) drivePath[drivePath.size - 2] else here
+        }
+
+    /** Un favori qui est déjà l'intervention à envoyer : elle est complétée sur place, son dossier parent peut être inconnu de l'appli. */
+    val completesFavorite: Boolean
+        get() = drivePath.lastOrNull().let { here -> here != null && here.id == favorite && moving?.tops?.singleOrNull() == here.name }
 
     /** Interventions de la même date ou des trois jours précédents d'abord, puis les plus récentes. */
     val sortedDriveFolders: List<DriveItem>
@@ -94,6 +124,9 @@ internal object SendModel {
     private val openedQueue = MutableStateFlow<UploadQueue?>(null)
     private const val NOT_OPENED = "$QUEUE_CLOSED Libérez de la place dans le téléphone, puis rouvrez l'onglet Envoi."
     private val http by lazy { DriveClient.newHttpClient() }
+
+    /** Remplacé dans les tests : le vrai interroge Google. */
+    internal var askDrive: (Context) -> DriveClient = ::google
 
     val state: StateFlow<SendUi> = mutable.asStateFlow()
 
@@ -208,8 +241,9 @@ internal object SendModel {
         val client = client(context)
         val folder = client.getItem(id)
         if (folder.trashed) return@act "Le dossier « ${folder.name} » est dans la corbeille de Drive."
+        if (folder.canAddChildren == false) return@act "Votre compte n'a pas le droit d'ajouter des fichiers dans « ${folder.name} »."
         val folders = client.listChildren(folder).filter { it.isFolder }
-        mutable.update { it.copy(drivePath = it.drivePath.take(1) + folder, driveFolders = folders) }
+        mutable.update { it.copy(drivePath = it.drivePath.take(1) + folder, driveFolders = folders, favorite = folder.id) }
         null
     }
 
@@ -249,6 +283,67 @@ internal object SendModel {
         val queue = QueueStore.get(context)
         queue.add(plan, TargetFolder(target.id, target.name), System.currentTimeMillis())
         queue.updateSettings { it.copy(allowMobileData = allowMobileData, paused = false, blockedBy = null) }
+        mutable.update { SendUi(busy = it.busy) }
+        schedule(context, queue)
+    }
+
+    /**
+     * « Choisir un autre dossier » : la liste est gardée, seule son arrivée change. Ouvre le dossier de l'année de
+     * l'intervention. S'il est perdu lui aussi, le plus souvent parce que c'est lui, l'écran demande d'abord d'en
+     * désigner un nouveau avec Google, puis rappelle ceci.
+     */
+    fun chooseElsewhere(context: Context) = act("Lecture de Drive...") {
+        val state = QueueStore.get(context).state.value
+        val left = state.items.filter { !it.status.isArrived }.sortedBy { it.status != ItemStatus.PENDING }
+        if (left.isEmpty()) return@act null
+        val client = client(context)
+        val roots = left.map { state.pathOf(it.folderId).first() }.distinct()
+        val refused = failureGroups(left).firstOrNull { it.otherFolder }?.items?.first()
+        val root = roots.firstOrNull { !client.canReceive(checkNotNull(it.driveId)) }
+            ?: refused?.let { state.pathOf(it.folderId).first() } ?: roots.first()
+        val files = state.leftUnder(root.id)
+        val tops = files.mapNotNull { state.pathOf(it.folderId).getOrNull(1)?.name }.distinct()
+        val titles = state.batches.filter { batch -> files.any { it.batchId == batch.id } }.map { it.title }
+        val moving = Moving(
+            root.id, root.name, files.size, files.sumOf { it.size },
+            state.items.count { it.status.isArrived && state.pathOf(it.folderId).first() == root }, tops,
+            (tops + root.name + titles).firstNotNullOfOrNull(::parseInterventionName),
+        )
+        val fresh = SendUi(SendStep.DESTINATION, mutable.value.busy, moving = moving, date = moving.guess?.date ?: LocalDate.now())
+        val store = DriveSettingsStore.get(context)
+        var year = store.settings.value.folderFor(fresh.interventionYear)
+        while (year != null && !client.canReceive(year.id)) {
+            val lost = year.id
+            // Le dossier actuel se remplace avec Google. Un ancien s'oublie, sinon la prochaine sauvegarde y retournerait.
+            if (lost == store.settings.value.folder?.id) {
+                year = null
+            } else {
+                store.update { it.forgetting(lost) }
+                year = store.settings.value.folderFor(fresh.interventionYear)
+            }
+        }
+        if (year == null) {
+            mutable.value = fresh
+            return@act null
+        }
+        val item = client.getItem(year.id)
+        val folders = client.listChildren(item).filter { it.isFolder }
+        mutable.value = fresh.copy(drivePath = listOf(item), driveFolders = folders)
+        null
+    }
+
+    /** Continue la même liste dans le dossier de Drive ouvert. Rien n'est supprimé, ni renvoyé si c'est déjà arrivé. */
+    fun moveHere(context: Context) = act("Changement de dossier...") {
+        val ui = mutable.value
+        val moving = ui.moving ?: return@act null
+        val target = ui.landing ?: return@act null
+        val queue = QueueStore.get(context)
+        SendJobService.pause(context)
+        val refused = failureGroups(queue.state.value.leftUnder(moving.rootId)).filter { it.otherFolder }.flatMap { it.items }
+        queue.retarget(moving.rootId, TargetFolder(target.id, target.name), withoutTop = ui.completesFavorite)
+        refused.forEach { queue.retry(it.id) }
+        queue.updateSettings { it.copy(paused = false, blockedBy = null) }
+        queue.retryNow()
         mutable.update { SendUi(busy = it.busy) }
         schedule(context, queue)
     }
@@ -319,7 +414,9 @@ internal object SendModel {
 
     private fun ssd(context: Context) = CopyMemory(context).ssd?.let { SsdTree(context.contentResolver, it) }
 
-    private fun client(context: Context) = DriveClient(GoogleAuth(context)) { http }
+    private fun client(context: Context) = askDrive(context)
+
+    private fun google(context: Context) = DriveClient(GoogleAuth(context)) { http }
 
     /** Une action à la fois. [action] retourne un message d'erreur, ou null. */
     private fun act(label: String, action: suspend () -> String?) {

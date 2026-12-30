@@ -131,6 +131,9 @@ data class DriveSettings(
 
     fun withoutFavorite(id: String) = copy(favorites = favorites.filter { it.id != id })
 
+    /** Oublie un ancien dossier qui ne reçoit plus rien : il reviendrait sinon pour les interventions de son année. */
+    fun forgetting(id: String): DriveSettings = copy(olderFolders = olderFolders.filter { it.id != id })
+
     override fun toString() = "DriveSettings(connecté=${email != null})"
 }
 

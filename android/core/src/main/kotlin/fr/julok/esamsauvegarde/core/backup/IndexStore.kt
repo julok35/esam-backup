@@ -35,7 +35,10 @@ class IndexStore(private val ssd: BackupStore) {
     }
 
     /** Index lisible, ou vide. N'écrit rien : à utiliser pour consulter seulement. */
-    fun peek(): MediaIndex = read().first ?: MediaIndex()
+    fun peek(): MediaIndex = peekOrNull() ?: MediaIndex()
+
+    /** Comme [peek], mais null si l'index existe et qu'aucun exemplaire ne se lit. */
+    fun peekOrNull(): MediaIndex? = read().let { (index, damaged) -> index ?: if (damaged == null) MediaIndex() else null }
 
     /**
      * Réunion des exemplaires lisibles, ou null, et texte du premier exemplaire abîmé. Une coupure entre les

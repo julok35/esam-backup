@@ -32,7 +32,7 @@ data class DriveItem(
     val size: Long?,
     /** En minuscules. Peut manquer juste après l'envoi. */
     val sha256: String?,
-    /** Lu seulement : l'appli ne met jamais rien à la corbeille. */
+    /** Lui-même, ou un dossier qui le contient. */
     val trashed: Boolean,
     /** Dossiers qui le contiennent, parmi ceux que l'appli peut voir. */
     val parents: List<String> = emptyList(),
@@ -64,6 +64,14 @@ class DriveClient(
             url(files().addPathSegment(id).addQueryParameter("fields", ITEM_FIELDS).build())
         },
     )
+
+    /** Vrai si ce dossier existe encore, hors de la corbeille, et accepte des fichiers. Une panne lève une erreur : elle ne dit rien du dossier. */
+    fun canReceive(id: String): Boolean = try {
+        getItem(id).let { it.isFolder && !it.trashed && it.canAddChildren != false }
+    } catch (e: DriveException) {
+        if (e.httpCode != 404) throw e
+        false
+    }
 
     fun createFolder(parentId: String, name: String): DriveItem {
         val metadata = buildJsonObject {

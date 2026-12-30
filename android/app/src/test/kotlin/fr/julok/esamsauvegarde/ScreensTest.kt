@@ -400,6 +400,8 @@ class ScreensTest : PluggedScreens() {
         refresh()
         waitForSsd()
         waitFor("Dernière sauvegarde")
+        // La carte vient d'être sauvegardée : l'image montre son bilan relu, pas celui d'avant.
+        waitFor("n'ont qu'une copie")
         shot("carte-7-bilan")
         // L'envoi terminé, l'ancien « Ne pas formater » ne doit plus contredire le bilan.
         recordCard(onDrive = true)

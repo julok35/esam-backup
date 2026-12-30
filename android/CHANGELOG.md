@@ -10,6 +10,7 @@ compris ses consignes de mise à jour. Essais : [lot 5](../docs/android-lot-5-es
 - **Ranger dans Drive**, depuis l'onglet Envoi : ouvrir, chercher, favoris et récents, créer un dossier ou une
   intervention, renommer, déplacer, mettre à la corbeille. Seulement les fichiers envoyés par l'appli.
 - **Ajouter un dossier existant** : garder en favori le dossier d'un autre bénévole, choisi dans l'écran de Google.
+- Un favori peut aussi remplacer un dossier d'arrivée perdu, avec « Choisir un autre dossier ».
 - « Ranger dans Drive » remplace le bouton « Créer un dossier dans Drive » de la version précédente.
 - Historique : durée, courbe, réseau et matériel de chaque travail, et **Comparer les vitesses**.
 
@@ -61,6 +62,8 @@ le téléphone.
 - Nouvelle présentation aux couleurs de l'ESAM, thèmes clair et sombre (bandeau bleu nuit la nuit), grandes polices.
 - La réponse en grand, la raison dessous : « Vous pouvez partir », « Ne pas formater », « La carte peut être
   formatée dans l'appareil ».
+- Dossier d'arrivée disparu, plein ou refusé : « Choisir un autre dossier » garde la liste et la continue ailleurs. Ce qui
+  est déjà arrivé reste où il est et n'est pas renvoyé.
 - Après « Se reconnecter à Drive », l'envoi reprend seul.
 - Mots communs : « Reprendre » pour ce qui est arrêté ou en pause, « Relancer » pour ce qui a échoué.
 - Historique : le nom de l'intervention et de l'appareil en titre, les travaux rangés par jour.
@@ -73,6 +76,9 @@ le téléphone.
 - Un seul fichier en échec se relance depuis son menu (trois points) quand il y en a plusieurs.
 - Mauvais SSD branché : le bouton principal est « Changer de SSD », et non plus « Analyser la carte ».
 - SSD plein : « Changer de SSD » est le bouton principal, et ouvre tout de suite le choix.
+- Les trois supports s'appellent « Carte », « Disque dur » et « Cloud ».
+- Onglet Fichiers : avant la première copie, trois points gris « pas encore copié » au lieu d'une croix rouge. La croix
+  reste pour un fichier qui devrait être là.
 - Envoi incomplet : « Ne pas formater la carte » est en haut, même après avoir fermé l'appli.
 - Réglages : niveau de la batterie, et ce qu'il faut faire quand elle est faible.
 - Corrigé : à la fin d'un envoi avec plusieurs échecs, le bilan et son « Ne pas formater » restaient cachés au-dessus de l'écran.
@@ -82,6 +88,7 @@ le téléphone.
 - **Grave** : un fichier jamais copié pouvait être écarté parce qu'il avait le même nom, la même taille et presque
   la même date qu'une copie connue, alors que l'appli disait « Sauvegarde terminée ». Un fichier n'est plus écarté
   sans lecture que s'il a déjà été contrôlé sur cette carte.
+- Droit d'écriture retiré sur un dossier déjà utilisé : l'envoi s'arrête et l'explique, au lieu d'échouer fichier par fichier.
 - Un fichier marqué « abîmé, ne pas utiliser » ne compte plus comme copie dans Drive : il est renvoyé.
 - Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double.
 - « Se reconnecter à Drive » ne lève plus une pause demandée ; l'appli ne se ferme plus quand la file ne

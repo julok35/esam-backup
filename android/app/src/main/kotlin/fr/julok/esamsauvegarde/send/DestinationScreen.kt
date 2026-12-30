@@ -20,7 +20,10 @@ import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.core.queue.FolderMode
+import fr.julok.esamsauvegarde.drive.DriveEssay
+import fr.julok.esamsauvegarde.drive.DriveFeedback
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.drive.rememberReconnect
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
@@ -49,6 +52,7 @@ internal fun DestinationScreen(ui: SendUi, mobileByDefault: Boolean) {
     var creating by rememberSaveable { mutableStateOf<Creation?>(null) }
     val cancel = { creating = null }
     BackHandler(enabled = creating != null, onBack = cancel)
+    if (ui.moving != null && ui.drivePath.isEmpty()) return NewYearFolder(ui, ui.moving)
     when (creating) {
         Creation.INTERVENTION -> NewIntervention(ui, cancel)
         Creation.FOLDER -> NewFolder(ui, cancel)
@@ -59,12 +63,14 @@ internal fun DestinationScreen(ui: SendUi, mobileByDefault: Boolean) {
 @Composable
 private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, onCreate: (Creation) -> Unit) {
     val context = LocalContext.current
-    val plan = ui.finalPlan ?: return
+    val plan = ui.finalPlan
+    val moving = ui.moving
+    if (plan == null && moving == null) return
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
     val favorites = drive.favorites.filter { favorite -> ui.driveFolders.none { it.id == favorite.id } }
     val here = ui.drivePath.lastOrNull()?.name.orEmpty()
     val free = ui.busy == null
-    val recreated = plan.files.firstOrNull()?.path?.firstOrNull()?.takeIf { ui.mode == FolderMode.KEEP_FOLDER && ui.hasFolders }
+    val recreated = plan?.files?.firstOrNull()?.path?.firstOrNull()?.takeIf { ui.mode == FolderMode.KEEP_FOLDER && ui.hasFolders }
     val root = ui.drivePath.firstOrNull()?.name.orEmpty()
     val year = yearFolderMismatch(root, ui.interventionYear)?.let { it to Tone.WARNING }
         ?: otherYearNote(root, ui.interventionYear, LocalDate.now().year)?.let { it to Tone.INFO }
@@ -76,6 +82,12 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
         "Où l'envoyer ?",
         onBack = { SendModel.back(context) },
         action = {
+            if (moving != null) {
+                Detail(landingText(moving, ui.landing?.name.orEmpty(), ui.completesFavorite), EsamColors.text)
+                MainAction("Envoyer ici, ${formatBytes(moving.bytes)}", free, ui.busy) { SendModel.moveHere(context) }
+                return@ScreenFrame
+            }
+            if (plan == null) return@ScreenFrame
             Detail(
                 (if (recreated != null) "« $recreated » sera créé dans « $here », ou complété s'il existe déjà."
                 else "${files(plan.files.size)} directement dans « $here ».") +
@@ -89,6 +101,14 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
         ListBody(gap = 8.dp) {
             ui.error?.let { item { Notice(it) } }
             year?.let { (text, tone) -> item(key = "annee") { Notice(text, tone) } }
+            if (moving != null && moving.arrived > 0) {
+                item(key = "arrives") {
+                    Detail(
+                        if (moving.arrived > 1) "Les ${files(moving.arrived)} déjà arrivés restent dans l'ancien dossier « ${moving.from} » et ne sont pas renvoyés."
+                        else "Le fichier déjà arrivé reste dans l'ancien dossier « ${moving.from} » et n'est pas renvoyé.",
+                    )
+                }
+            }
             item { Text((listOf("Google Drive") + ui.drivePath.map { it.name }).joinToString(" / "), style = MaterialTheme.typography.titleLarge) }
             if (ui.drivePath.size == 1) {
                 items(favorites, key = { "favori ${it.id}" }) { folder ->
@@ -104,13 +124,45 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
                 item(key = "suite") { FoldLine("Voir les ${all.size - shown.size} autres dossiers", false) { showAll = true } }
             }
             item { Detail("Seuls les dossiers créés par l'appli et vos favoris apparaissent ici. Les favoris se choisissent dans « Ranger dans Drive ».") }
-            item(key = "reseau") {
-                SwitchLine(
-                    "Utiliser aussi les données mobiles",
-                    if (mobile) "Jusqu'à ${formatBytes(plan.bytes)} sur votre forfait, un peu plus en cas de coupure." else "Sinon, l'envoi attend le Wi-Fi.",
-                    mobile, onChange = onMobile,
-                )
+            if (plan != null) {
+                item(key = "reseau") {
+                    SwitchLine(
+                        "Utiliser aussi les données mobiles",
+                        if (mobile) "Jusqu'à ${formatBytes(plan.bytes)} sur votre forfait, un peu plus en cas de coupure." else "Sinon, l'envoi attend le Wi-Fi.",
+                        mobile, onChange = onMobile,
+                    )
+                }
             }
+        }
+    }
+}
+
+/** Où iront les fichiers, avec leurs sous-dossiers. */
+internal fun landingText(moving: Moving, here: String, completes: Boolean = false): String = when {
+    completes -> "« $here » sera complété, là où il est."
+    moving.tops.isEmpty() -> "${files(moving.files)} directement dans « $here »."
+    moving.tops.size == 1 -> "« ${moving.tops.single()} » sera créé dans « $here », ou complété s'il existe déjà."
+    else -> "${moving.tops.size} dossiers seront créés dans « $here », ou complétés s'ils existent déjà."
+}
+
+/** Le dossier de l'année est perdu lui aussi : seul Google peut en désigner un nouveau. La liste attend. */
+@Composable
+private fun NewYearFolder(ui: SendUi, moving: Moving) {
+    val context = LocalContext.current
+    val connecting by DriveEssay.busy.collectAsStateWithLifecycle()
+    val choose = rememberReconnect { SendModel.chooseElsewhere(context) }
+    val year = ui.interventionYear
+    ScreenFrame(
+        "Où l'envoyer ?",
+        onBack = { SendModel.back(context) },
+        action = { MainAction("Choisir le dossier de l'année", ui.busy == null && connecting == null, connecting ?: ui.busy, choose) },
+    ) {
+        ScrollBody {
+            ui.error?.let { Notice(it) }
+            DriveFeedback()
+            Notice("Le dossier de l'année a disparu de Drive, ou refuse les fichiers. Choisissez celui qui le remplace, par exemple « $year ».", Tone.WARNING)
+            Body("${files(moving.files)} à envoyer : la liste est gardée.")
+            Detail("S'il n'existe pas encore, créez-le d'abord avec l'appli Google Drive. Les prochaines sauvegardes iront aussi dans ce dossier.")
         }
     }
 }
