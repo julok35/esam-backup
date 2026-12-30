@@ -61,8 +61,8 @@ class DriveUpload(
     config: UploadConfig = UploadConfig(),
     baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
     /**
-     * Appelé une fois l'empreinte connue, avant d'ouvrir un envoi neuf. Peut changer le nom à donner au
-     * fichier, ou retourner null si le même contenu est déjà arrivé.
+     * Appelé une fois l'empreinte connue, avant d'ouvrir un envoi ou d'en reprendre un. Peut changer le nom à donner à
+     * un envoi neuf, ou retourner null si le même contenu est déjà arrivé.
      */
     private val arrange: (UploadState) -> UploadState? = { it },
     /** Prévenu quand Google refuse pour l'instant, par exemple pour demander de ralentir. */
@@ -112,7 +112,10 @@ class DriveUpload(
         return result
     }
 
-    /** Un envoi déjà commencé garde son nom et sa session, sauf si son dossier a quitté Drive : la suite irait dans la corbeille. */
+    /**
+     * Un envoi déjà commencé garde son nom et sa session, sauf si son dossier a quitté Drive : la suite irait dans la
+     * corbeille. Pendant qu'il attendait, un autre a pu apporter le même contenu : [arrange] est donc toujours consulté.
+     */
     private fun arrangeRetrying(initial: UploadState): UploadState? {
         var state = initial
         val backoff = Backoff(context)
@@ -120,9 +123,10 @@ class DriveUpload(
             context.control.throwIfCancelled()
             try {
                 if (state.sessionUri != null) {
-                    if (!context.client.folderState(state.parentId).isLost) return state
-                    journal.log("folder_gone", mapOf("confirmed_bytes" to state.confirmedBytes))
-                    state = context.save(state.redirected())
+                    if (context.client.folderState(state.parentId).isLost) {
+                        journal.log("folder_gone", mapOf("confirmed_bytes" to state.confirmedBytes))
+                        state = context.save(state.redirected())
+                    }
                 }
                 val arranged = arrange(state) ?: return null
                 return if (arranged == state) state else context.save(arranged)

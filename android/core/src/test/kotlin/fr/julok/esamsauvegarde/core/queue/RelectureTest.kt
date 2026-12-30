@@ -92,6 +92,38 @@ class RelectureTest {
     private fun plain(uri: String, name: String, c: ByteArray, vararg path: String) = hashed(uri, name, c, *path).copy(sha256 = null)
     private fun root() = queue.state.value.folders.first { it.driveId == ROOT }.id
 
+    /** T1 : A coupé à moitié, session gardée ; pendant son attente, B (même contenu, empreinte connue) part. */
+    @Test fun t01SessionEnAttenteEtJumeau() {
+        val c = Random(1).nextBytes(200_000)
+        add(hashed("ssd:A", "A.MP4", c), hashed("ssd:B", "B.MP4", c))
+        fun bStarted() = "B.MP4" in started
+        drive.onData += { s, b -> s.received.write(b, 0, 50_000); error(503, "backendError") }
+        repeat(400) { drive.onQuestion += { _ -> if (bStarted()) null else error(503, "backendError") } }
+        println(runner().run()); dump("t01"); noDouble()
+    }
+
+    /** T2 : A arrivé, vérification sans réponse ; B part. */
+    @Test fun t02VerificationEnAttenteEtJumeau() {
+        val c = Random(1).nextBytes(20_000)
+        add(hashed("ssd:A", "A.MP4", c), hashed("ssd:B", "B.MP4", c))
+        drive.onData += { s, b -> s.received.write(b); drive.finish(s); drive.getFailure = { error(503, "backendError") }; drive.status(s) }
+        val t = Thread { while ("B.MP4" !in started) Thread.sleep(1); drive.getFailure = null }.apply { isDaemon = true; start() }
+        println(runner().run()); dump("t02"); noDouble(); t.interrupt()
+    }
+
+    /** T3 : A reprend sa session après un redémarrage ; B, même contenu, empreinte encore inconnue. */
+    @Test fun t03RepriseEtJumeauInconnu() {
+        val c = Random(1).nextBytes(40_000)
+        add(hashed("ssd:A", "A.MP4", c), plain("ssd:B", "B.MP4", c))
+        queue.remove(setOf(2L)).single().let { b ->
+            lateinit var running: QueueRunner
+            drive.onData += { s, x -> s.received.write(x, 0, 10_000); running.stop(); drive.status(s) }
+            running = runner(); running.run(); queue.restore(b)
+        }
+        slowUris += "ssd:A"
+        println(runner().run()); dump("t03"); noDouble()
+    }
+
     /** T4 : la ligne qui part apporte un fichier abîmé à une ligne en cours d'envoi. */
     @Test fun t04AbimeOublieParLaLigneRejointe() {
         val f = hashed("ssd:A", "A.MP4", Random(1).nextBytes(20_000))
@@ -178,6 +210,7 @@ class RelectureTest {
         drive.describe = { f -> normal(f).replace("\"trashed\":false", "\"trashed\":true") }
         val out = runner().run(); println(out); dump("t08"); println("exemplaires envoyes : ${drive.files.size}")
         assertEquals(ItemStatus.FAILED, queue.state.value.items.single().status)
+        assertEquals("un seul nouvel essai", 2, drive.files.size)
     }
 
     /** T10 : la ligne rejointe est déjà partie sans empreinte de carte ; celle qui la rejoint en a une, différente. */

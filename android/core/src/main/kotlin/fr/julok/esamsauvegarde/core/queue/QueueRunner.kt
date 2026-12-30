@@ -345,14 +345,16 @@ class QueueRunner(
             UploadStatus.ALREADY_THERE ->
                 // Le fichier de Drive n'est pas à cet envoi : il garde son nom.
                 if (!arrive(item, upload, ItemStatus.ALREADY_THERE)) fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
-            UploadStatus.CANCELLED -> Unit
+            // Drive a pu tout recevoir juste avant l'arrêt : le prochain envoi relit la liste au lieu d'envoyer un double.
+            UploadStatus.CANCELLED -> destination.forget(item.folderId)
             UploadStatus.AUTHORIZATION_REQUIRED -> end(QueueStatus.BLOCKED, result.message)
             UploadStatus.SOURCE_LOST -> sourceLost(item, result)
             UploadStatus.STALLED -> when (result.reason) {
                 DriveUpload.NETWORK -> offline(item)
                 DriveUpload.FOLDER_GONE -> {
                     destination.forgetAll()
-                    retryLater(item, "Mis à la corbeille ou supprimé dans Drive pendant l'envoi.")
+                    // Une seconde fois de suite : quelqu'un le retire de Drive. Insister renverrait tout, peut-être en données mobiles.
+                    if (queue.item(item.id)?.problem == GONE) fail(item, GONE, lastPassDone = true) else retryLater(item, GONE)
                 }
                 else -> retryLater(item, SLOW_DRIVE)
             }
@@ -411,6 +413,8 @@ class QueueRunner(
     }
 
     private fun retryLater(item: QueueItem, problem: String) {
+        // Reçu mais pas confirmé : un autre envoi du même contenu doit relire la liste pour le voir.
+        if (queue.item(item.id)?.upload?.fileId != null) destination.forget(item.folderId)
         change(item) {
             // Drive a gardé de nouveaux octets : le fichier avance, ses essais ratés d'avant ne comptent plus.
             val before = if (it.upload.confirmedBytes > item.upload.confirmedBytes) 0 else it.attempts
@@ -422,9 +426,9 @@ class QueueRunner(
     }
 
     /** Réessayer tout de suite ne servirait à rien. */
-    private fun fail(item: QueueItem, problem: String) {
+    private fun fail(item: QueueItem, problem: String, lastPassDone: Boolean = item.lastPassDone) {
         destination.forget(item.folderId)
-        change(item) { it.copy(status = ItemStatus.FAILED, attempts = it.attempts + 1, problem = problem) }
+        change(item) { it.copy(status = ItemStatus.FAILED, attempts = it.attempts + 1, problem = problem, lastPassDone = lastPassDone) }
     }
 
     /** La file ne s'enregistre plus : continuer empêcherait une reprise sûre. */
@@ -494,6 +498,7 @@ class QueueRunner(
         private const val MAX_FLIGHTS = 3
 
         const val SSD_LOST = "SSD débranché. Rebranchez-le : l'envoi reprendra où il en était."
+        private const val GONE = "Mis à la corbeille ou supprimé dans Drive pendant l'envoi."
         private const val SLOW_DRIVE = "Google ne répond pas correctement pour ce fichier."
 
         /** Causes qui toucheraient tous les fichiers suivants. */

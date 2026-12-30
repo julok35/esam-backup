@@ -842,7 +842,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         checkWrongNames(drive)
         // Un envoi arrêté peut encore recevoir sa réponse : le faux Drive écrit pendant ce contrôle.
         synchronized(drive.requests) { drive.requests.firstOrNull { it.method !in setOf("GET", "POST", "PUT", "PATCH") } }?.let { broken(4, "demande ${it.method} à Drive") }
-        if (!resendsAllowed && !duplicatesAllowed) {
+        if (!resendsAllowed) {
             synchronized(drive.files) { drive.files.values.filter { it.content.isNotEmpty() } }.groupBy { it.parent to sha256(it.content) }.values.firstOrNull { it.size > 1 }
                 ?.let { same -> broken(5, "même contenu envoyé ${same.size} fois : ${same.map { it.name }}") }
         }

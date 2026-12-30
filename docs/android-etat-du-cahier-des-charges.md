@@ -250,7 +250,7 @@ lot 1 : B4, B6, B7, A2 (point 2) et A3 à A9. Les autres essais du lot 1 semblen
 | Mode avion 5 minutes : reprise seule | Fait et testé | `DriveUploadTest` | E4, A4 |
 | SSD débranché en plein fichier puis rebranché | Fait et testé | `QueueRunnerTest`, « SSD debranche... » | E5, A5 |
 | Téléphone redémarré : file intacte | Fait et testé (relecture de la file) | `AppSmokeTest` | E6, A6 |
-| Même dossier relancé : aucun doublon | Fait et testé | `QueueRunnerTest` | E7 |
+| Même dossier relancé : aucun doublon | Fait et testé. Limite : un fichier que Drive a reçu sans jamais le confirmer (en échec) peut être renvoyé en double par un autre fichier de même contenu et de nom différent ; aucun bilan n'en est faussé | `QueueRunnerTest`, `RelectureTest` | E7 |
 | Échec temporaire réessayé seul | Fait et testé | `QueueRunnerTest`, `DriveUploadTest` | aucun essai prévu (E4 en partie) |
 | Fichier en échec relancé en un appui | Fait et testé (logique) | `app:send`, `QueueRunnerTest` | aucun essai prévu |
 | Dossier avec sous-dossiers, en un choix, identique sur Drive | Fait et testé | `SendPlanTest`, `QueueRunnerTest` | E1 |

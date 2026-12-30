@@ -109,8 +109,7 @@ internal class LooseCheck(
         } catch (_: IOException) {
             return Answer.UNKNOWN
         }
-        // Il disparaîtra avec la corbeille : personne ne le prendra pour le vrai.
-        if (item.trashed) return Answer.SETTLED
+        // Même à la corbeille : l'appli conseille d'en sortir un dossier d'arrivée, et ce fichier reviendrait avec lui.
         val wanted = upload.expectedSha256 ?: upload.sha256
         val differs = item.size != null && item.size != upload.size || item.sha256 != null && item.sha256 != wanted
         if (!differs) return if (item.sha256 == null) Answer.UNKNOWN else Answer.SETTLED
