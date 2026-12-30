@@ -42,7 +42,6 @@ import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
-import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.SwitchLine
