@@ -45,6 +45,9 @@ l'appareil », avec « Deux copies vérifiées, SSD et Drive ». Formater dans l
 | Google redemande l'accord | **Se reconnecter à Drive** : l'envoi reprend seul |
 | Échec marqué « ancienne copie » | Rien à refaire |
 | Des fichiers en échec à l'envoi | Onglet **Envoi**, lire la cause, **Relancer** |
+| « Un fichier abîmé est resté dans Drive sous un nom normal » | Le supprimer vous-même dans Drive, garder le bon nommé par l'appli |
+| « Cette ligne de la file ne se lit plus » | Garder la carte, ajouter de nouveau ce fichier à l'envoi |
+| Dossier d'arrivée introuvable | Suivre la phrase affichée ; pour changer de dossier : **Vider la file**, puis renvoyer |
 | « N'est plus identique à celui de la carte » | Garder la carte. Refaire sa sauvegarde dans l'onglet **Carte** |
 | SSD plein | Brancher un autre SSD, ne rien formater |
 | Batterie faible | Alimentation sur le hub |
