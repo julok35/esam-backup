@@ -216,7 +216,8 @@ private val BUTTON_PADDING = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
 @Composable
 internal fun QuietAction(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) =
     TextButton(onClick, modifier.heightIn(min = 56.dp), enabled = enabled, shape = ButtonShape, contentPadding = PaddingValues(horizontal = QUIET_PADDING)) {
-        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        // Calé à gauche, il le reste sur deux lignes, en police agrandie.
+        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = if (modifier == FlushStart) TextAlign.Start else TextAlign.Center)
     }
 
 private val QUIET_PADDING = 12.dp
