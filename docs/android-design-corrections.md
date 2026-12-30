@@ -65,7 +65,8 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 
 Contrôle de hauteur : les 110 images de même nom qui ont changé, avant et après côte à côte, taille normale. Restent
 deux cas où une alerte en tête repousse les champs « Animal » et « Lieu » : `carte-file-fermee` et `raccord-20-fiches-illisibles`.
-Le choix sélectionné et le bouton y restent visibles.
+Le choix sélectionné et le bouton y restent visibles. Laissé tel quel : il manque environ 118 et 186 points, et descendre
+« Comparez avec l'appareil » n'en rendrait que 52. Il faudrait raccourcir l'alerte ou cacher ce qui va être copié.
 
 ## Seconde critique indépendante (32/40, audit 17/20)
 
