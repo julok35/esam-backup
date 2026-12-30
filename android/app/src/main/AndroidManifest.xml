@@ -30,6 +30,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Écran de panne, dans son propre processus : il s'ouvre même si l'appli ne démarre plus. -->
+        <activity
+            android:name=".crash.CrashActivity"
+            android:exported="false"
+            android:process=":panne" />
+
         <service
             android:name=".copy.CopyService"
             android:exported="false"
