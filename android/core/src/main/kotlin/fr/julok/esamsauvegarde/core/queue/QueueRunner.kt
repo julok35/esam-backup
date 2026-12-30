@@ -328,11 +328,16 @@ class QueueRunner(
     private fun settle(item: QueueItem, upload: UploadState, result: UploadResult) {
         when (result.status) {
             UploadStatus.VERIFIED -> {
-                change(item) { it.copy(status = ItemStatus.SENT, problem = null, upload = upload.copy(damaged = it.upload.damaged)) }
+                if (!arrive(item, upload, ItemStatus.SENT)) {
+                    // Drive a bien reçu ce que le SSD contient, mais ce n'est plus le fichier de la carte.
+                    setAside(item, upload)
+                    return fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
+                }
                 destination.arrived(item.folderId, item.id, upload)
             }
             UploadStatus.ALREADY_THERE ->
-                change(item) { it.copy(status = ItemStatus.ALREADY_THERE, problem = null) }
+                // Le fichier de Drive n'est pas à cet envoi : il garde son nom.
+                if (!arrive(item, upload, ItemStatus.ALREADY_THERE)) fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
             UploadStatus.CANCELLED -> Unit
             UploadStatus.AUTHORIZATION_REQUIRED -> end(QueueStatus.BLOCKED, result.message)
             UploadStatus.SOURCE_LOST -> sourceLost(item, result)
@@ -352,14 +357,7 @@ class QueueRunner(
                 retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
             }
             UploadStatus.MISMATCH -> {
-                // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera. C'est l'exemplaire de
-                // Drive qui est faux : il perd son nom même si la ligne n'est plus là.
-                val wrong = upload.fileId?.let { DamagedCopy(it, upload.name) }
-                val renamed = wrong != null && destination.setAside(item.folderId, wrong)
-                journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
-                val left = wrong.takeUnless { renamed }
-                change(item) { it.copy(upload = it.upload.restarted()) }
-                if (left != null && queue.modify(item.id) { it.withDamaged(left) } == null) strays += left
+                setAside(item, upload)
                 retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
             }
             UploadStatus.ACTION_REQUIRED -> when (result.reason) {
@@ -368,6 +366,29 @@ class QueueRunner(
                 else -> fail(item, result.message)
             }
         }
+    }
+
+    /** Faux si l'empreinte de la carte, apprise par la file pendant l'envoi, en dément le contenu : la ligne ne change pas. */
+    private fun arrive(item: QueueItem, upload: UploadState, status: ItemStatus): Boolean {
+        val line = change(item) {
+            val known = it.upload.withProgressOf(upload)
+            if (known.differsFromCard) it else it.copy(status = status, problem = null, upload = known)
+        } ?: return true
+        if (line.status != status) journal.log("source_differs_from_card", mapOf("item" to item.id))
+        return line.status == status
+    }
+
+    /**
+     * D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera. C'est l'exemplaire de Drive
+     * qui est faux : il perd son nom même si la ligne n'est plus là.
+     */
+    private fun setAside(item: QueueItem, upload: UploadState) {
+        val wrong = upload.fileId?.let { DamagedCopy(it, upload.name) }
+        val renamed = wrong != null && destination.setAside(item.folderId, wrong)
+        journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
+        val left = wrong.takeUnless { renamed }
+        change(item) { it.copy(upload = it.upload.restarted()) }
+        if (left != null && queue.modify(item.id) { it.withDamaged(left) } == null) strays += left
     }
 
     private fun QueueItem.withDamaged(copy: DamagedCopy) = copy(upload = upload.copy(damaged = (upload.damaged + copy).distinct()))
@@ -423,7 +444,7 @@ class QueueRunner(
         override fun save(state: UploadState) {
             flight.upload = state
             // La taille suit le fichier, qui a pu changer depuis la mise en file : le total reste exact.
-            change(item) { it.copy(upload = state, size = state.size ?: it.size) }
+            change(item) { it.copy(upload = it.upload.withProgressOf(state), size = state.size ?: it.size) }
         }
 
         /** L'état du fichier dans la file est décidé par [settle]. */
