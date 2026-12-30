@@ -63,8 +63,9 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | D18 Essai B : bouton principal coupé | Fixe en bas, avec ce qui manque ; « Chercher les vidéos » reste visible | **essais** ; test « essai B, son bouton est fixe en bas » |
 | D19 Dossier refusé : « Vider la file », cité dans la phrase, passait sous le bord | Phrase plus courte | `envoi-dossier-perdu-3` |
 
-Contrôle de hauteur : les 110 images de même nom qui ont changé, avant et après côte à côte, taille normale. Aucun
-champ, bouton ni verdict nécessaire ne reste sous le bord.
+Contrôle de hauteur : les 110 images de même nom qui ont changé, avant et après côte à côte, taille normale. Restent
+deux cas où une alerte en tête repousse les champs « Animal » et « Lieu » : `carte-file-fermee` et `raccord-20-fiches-illisibles`.
+Le choix sélectionné et le bouton y restent visibles.
 
 ## Seconde critique indépendante (32/40, audit 17/20)
 
