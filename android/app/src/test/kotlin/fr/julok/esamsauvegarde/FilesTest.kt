@@ -31,7 +31,6 @@ import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -57,6 +56,9 @@ class FilesTest {
 
     // Règle « v2 » : l'état de l'onglet est publié depuis un autre fil, et l'ancienne redessinait sur ce fil-là.
     @get:Rule(order = 1)
+    val fresh = FreshApp()
+
+    @get:Rule(order = 2)
     val screen = createAndroidComposeRule<MainActivity>()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
@@ -89,16 +91,6 @@ class FilesTest {
         CopyMemory(context).apply {
             this.card = FakeDocuments.tree("1234-ABCD")
             this.ssd = tree
-        }
-        closeFolders()
-    }
-
-    /** L'état de l'onglet survit d'un essai à l'autre, et aux autres classes de tests : le remettre à la racine. */
-    @After
-    fun closeFolders() {
-        for (place in Place.entries.reversed()) {
-            FilesModel.show(place)
-            repeat(10) { FilesModel.back() }
         }
     }
 

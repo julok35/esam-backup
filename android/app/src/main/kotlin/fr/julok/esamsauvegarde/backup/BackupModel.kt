@@ -309,12 +309,16 @@ internal object BackupModel {
         .takeIf { it.size > 4 && it.first() == RESCUE_FOLDER }?.let { (_, year, intervention, source) -> BackupTarget(year, intervention, source) }
 
     /** La dernière carte choisie, ou une autre déjà autorisée en lecture seule si c'est elle qui est branchée. */
-    internal fun presentCard(context: Context, memory: CopyMemory) =
-        (listOfNotNull(memory.card) + context.contentResolver.persistedUriPermissions
+    internal fun presentCard(context: Context, memory: CopyMemory): Uri? {
+        val chosen = memory.card
+        val found = (listOfNotNull(chosen) + context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission && !it.isWritePermission }.map { it.uri })
             .distinct()
             .firstOrNull { SdCard(context, it).isReachable() }
-            ?.also { if (it != memory.card) memory.card = it }
+        // Interroger les cartes prend du temps : l'utilisateur a pu en choisir une autre pendant ce temps.
+        if (found != null && found != chosen) memory.replaceCard(chosen, found)
+        return found
+    }
 
     fun leave() = mutable.update { it.copy(prepared = null, error = null) }
 

@@ -16,6 +16,7 @@ import android.provider.DocumentsProvider
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import org.robolectric.Robolectric
 
 /**
@@ -25,8 +26,10 @@ import org.robolectric.Robolectric
 class FakeDocuments : DocumentsProvider() {
     companion object {
         const val AUTHORITY = "com.android.externalstorage.documents"
-        val volumes = HashMap<String, File>()
-        val unplugged = HashSet<String>()
+
+        /** Changés par le test pendant que l'appli lit depuis d'autres fils. */
+        val volumes = ConcurrentHashMap<String, File>()
+        val unplugged: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         /** Mouchard : toute demande autre qu'une consultation, « action identifiant », dans l'ordre. */
         val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -39,11 +42,15 @@ class FakeDocuments : DocumentsProvider() {
             if (action != "consulter") log += "$action $id"
         }
 
-        fun install() {
+        fun forget() {
             log.clear()
             before = { _, _ -> }
             volumes.clear()
             unplugged.clear()
+        }
+
+        fun install() {
+            forget()
             val info = ProviderInfo().apply {
                 authority = AUTHORITY
                 exported = true

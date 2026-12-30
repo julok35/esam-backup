@@ -43,8 +43,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [ShadowFileCalls::class])
 class SsdStoreTest {
-    @get:Rule
+    @get:Rule(order = 0)
     val temporary = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val fresh = FreshApp()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private lateinit var disk: File

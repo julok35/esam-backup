@@ -73,8 +73,11 @@ import org.robolectric.shadows.StorageVolumeBuilder
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [ShadowFileCalls::class])
 class EngineSafetyTest {
-    @get:Rule
+    @get:Rule(order = 0)
     val temporary = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val fresh = FreshApp()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val target = BackupTarget("2026", "2026-10-18 Dolly - Mont Granier", "Drone")
@@ -384,6 +387,17 @@ class EngineSafetyTest {
     }
 
     private fun hashesOf(cardId: String) = CardBook(SsdStore(context, FakeDocuments.tree(SSD))).load()!!.single { it.id == cardId }.contents!!.toTypedArray()
+
+    /** Deux lecteurs branchés : le contrôle régulier de la carte tombe pendant que l'utilisateur en choisit une autre. */
+    @Test
+    fun `carte choisie pendant un controle, le choix n'est pas ecrase`() {
+        FakeDocuments.volumes[OTHER] = temporary.newFolder().also { File(it, "GOPR0001.MP4").writeBytes(bytes(700, 8)) }
+        chooseSupports()
+        val memory = CopyMemory(context)
+        FakeDocuments.before = { _, id -> if (id.startsWith("$CARD:")) memory.card = FakeDocuments.tree(OTHER) }
+        BackupModel.presentCard(context, memory)
+        assertEquals(FakeDocuments.tree(OTHER), memory.card)
+    }
 
     @Test
     fun `carte branchee reconnue, le bilan d'une autre carte ne vaut pas pour elle`() {
