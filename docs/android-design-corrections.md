@@ -225,22 +225,29 @@ Même nom dans `avant/`, `apres/` et `apres-regles/`.
 
 | Image | Avant | Après impeccable | Après règles |
 |---|---|---|---|
-| `carte-1-prete` | Aucune réponse sur la carte | « Ne pas formater » en tête, supports encadrés | Supports sans cadre, nom et état sur une ligne |
-| `carte-2-analysee` | Quatre cadres empilés | Conseil sur l'intervention existante | Plus de cadre, un seul fond : l'intervention choisie |
-| `carte-4-en-cours` | Consignes dispersées | Consigne sous l'avancement | Points médians, bloc sans cadre |
-| `carte-6-interrompue` | Deux triangles, supports sur dix lignes | Supports repliés | Un seul triangle, « Sauvegarde interrompue » en titre |
-| `carte-7-bilan`, `carte-8-deux-copies` | Réponse noyée dans les blocs | Réponse en grand | Seule la réponse est encadrée ; un filet finit la dernière sauvegarde |
-| `dur-question-ssd`, `dur-ssd-plein` | Texte long | Question, puis deux réponses | Boutons de même hauteur |
-| `envoi-abime`, `envoi-cours-3-ssd` | État loin du pourcentage | État à côté du pourcentage | Bandeau sans fond, icône à 8 dp |
-| `envoi-dix-mille`, `envoi-echecs-1-haut` | Causes hors de l'écran | Cause et conseil visibles d'emblée | Compte à points médians, signe des actions au bord droit |
-| `envoi-recopier` | Relance inutile proposée | « Ouvrir l'onglet Carte » | « incomplet » dit une fois, manque sans cadre |
-| `essais` | Étapes sans explication | Ce qui manque est écrit | Choix sans cadre |
-| `etat-fichiers-ssd` | Source, temporaire, définitif | Carte, Disque dur, Cloud | Choix et dossiers sur la même verticale, sans cadre |
-| `etat-historique-ouvert` | Vert pour une seule copie | Neutre, rangé par jour | Filets, plus de cadre |
-| `premier-1-carte`, `premier-2-envoi` | Pas de premier geste clair | Ce qu'il faut faire d'abord | Même hauteur de boutons, textes à gauche |
-| `raccord-1-autre-carte`, `raccord-9-rien-deux-copies` | Doute sur la carte concernée | Carte nommée | Un seul signe par carte |
-| `raccord-10-depart-avertissement`, `raccord-16-police-2` | Texte coupé en grande police | Titre court, raison dessous | Information neutre sans trait |
-| `reglages` | Une icône seule, « Autres » | Notifications ajoutées | Quatre rubriques sans cadre, noms des supports en titre |
+| `carte-1-prete` | « Carte pas encore lue », supports sur trois lignes chacun | La raison : aucun fichier sur ce SSD (image prise une fois la carte lue) | Supports sans cadre, nom et état sur une ligne |
+| `carte-2-analysee` | Résumé et choix encadrés | Conseil sur l'intervention existante | Plus de cadre, un seul fond : l'intervention choisie |
+| `carte-4-en-cours` | Consigne en gris, sous le dossier | Consigne lisible, avant le dossier | « Laissez la carte et le SSD branchés. » seule en clair |
+| `carte-6-interrompue` | Deux triangles, supports jusque sous le bouton | Supports repliés | Un seul triangle, « Sauvegarde interrompue » en titre |
+| `carte-7-bilan` | « Carte jamais sauvegardée » | Trois fichiers à une seule copie, supports repliés | Seule la réponse est encadrée ; un filet finit la dernière sauvegarde |
+| `carte-8-deux-copies` | Bouton plein pour analyser de nouveau | Bouton secondaire, contrôle de Drive daté | Comme `carte-7-bilan` |
+| `dur-question-ssd` | « Oui » en bouton principal, deux alertes de même poids | Le choix prudent en premier | Boutons de même hauteur, « Se connecter » au bord droit |
+| `dur-ssd-plein` | Bouton grisé | « Changer de SSD » | Résumé sans cadre |
+| `envoi-abime` | Un message rouge et un vert | Un seul message orange | Icône à 8 dp, texte plus large |
+| `envoi-cours-3-ssd` | « En pause » | « SSD débranché » | Bandeau sans fond, points médians |
+| `envoi-dix-mille` | « Relancer » sous le premier fichier | « Relancer tous les échecs » | Points médians, trois points au bord droit |
+| `envoi-echecs-1-haut` | Rien sur le formatage | « Ne pas formater la carte » en tête | Comme `envoi-dix-mille` |
+| `envoi-recopier` | « Choisir quoi envoyer » | « Ouvrir l'onglet Carte » | « incomplet » dit une fois, manque sans cadre |
+| `essais` | Bouton grisé sans explication | Ce qui manque est écrit | Choix sans cadre |
+| `etat-fichiers-ssd` | Source originelle, stockage temporaire, définitif | Carte, Disque dur, Cloud | Choix et dossiers sur la même verticale, sans cadre |
+| `etat-historique-ouvert` | Vert pour une seule copie | Neutre, rangé par jour | Plus de cadre |
+| `premier-1-carte` | Trois supports, sans explication | « Pour commencer » | « À choisir » retiré : le bouton le dit |
+| `premier-2-envoi` | Une phrase | Un titre et un signe | Inchangé |
+| `raccord-1-autre-carte` | Supports entre le bilan et la suite | Supports repliés, « Au dernier contrôle » | Dernière sauvegarde sans cadre, finie par un filet |
+| `raccord-9-rien-deux-copies` | Titre en capitales étroites | Titre en minuscules, contrôle de Drive daté | Compte rendu sans cadre |
+| `raccord-10-depart-avertissement` | Orange pour « Vous pouvez partir » | Neutre, « sans envoi pour l'instant » | Information neutre sans trait |
+| `raccord-16-police-2` | La raison pousse tout le reste hors de l'écran | Texte raccourci | Interlignes réguliers |
+| `reglages` | Trois rubriques, dont « Autres » | Notifications ajoutées | Sans cadre, « Disque dur » et « Cloud » en titres |
 
 Ajoutées dans `apres-regles/` : détail et légende des fichiers, historique, cartes connues, fenêtre « Abandonner ? »,
 choix des fichiers, dossier d'arrivée, retrait annulable, thème clair, très grands caractères, téléphone couché et
