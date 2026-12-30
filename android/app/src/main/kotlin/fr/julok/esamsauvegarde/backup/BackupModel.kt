@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.backup
 
 import android.content.Context
+import android.database.SQLException
 import android.net.Uri
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
@@ -89,6 +90,7 @@ internal data class BackupUi(
 internal const val EMPTY_CARD = "Rien à sauvegarder : cette carte est vide. " +
     "Si l'appareil y montre des fichiers, ne la formatez pas : rebranchez-la et analysez de nouveau."
 internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
+private const val NOT_SAVED = "La copie continue, mais le téléphone n'a pas pu enregistrer ce choix pour l'envoi. Libérez de la place, puis réessayez."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
 
 /** Dossier de Drive où ira cette sauvegarde. Un nom de dossier qui n'est pas une année compte pour l'année en cours. */
@@ -452,8 +454,8 @@ internal object BackupModel {
 
     /** Depuis l'avertissement de départ : l'onglet Envoi ne propose ce choix qu'une fois des fichiers en file. */
     fun allowMobileData(context: Context) {
-        scope.launch {
-            val operation = BackupMemory(context).operation?.takeIf { it.send } ?: return@launch
+        launchSafely {
+            val operation = BackupMemory(context).operation?.takeIf { it.send } ?: return@launchSafely
             val queue = QueueStore.get(context)
             queue.updateSettings { it.copy(allowMobileData = true) }
             // Android ne change pas le réseau d'un travail déjà posé : il faut le reposer.
@@ -462,7 +464,7 @@ internal object BackupModel {
                 SendJobService.pause(context)
                 if (!scheduleSend(context, queue)) {
                     mutable.update { it.copy(error = SEND_REFUSED) }
-                    return@launch
+                    return@launchSafely
                 }
             }
             checkDeparture(context, operation.target.yearNumber, allowMobileData = true)
@@ -471,8 +473,8 @@ internal object BackupModel {
 
     /** Le Drive vient d'être reconnecté : contrôle refait, et envoi reposé s'il avait été refusé. */
     fun reconnected(context: Context) {
-        scope.launch {
-            val operation = BackupMemory(context).operation?.takeIf { it.send } ?: return@launch
+        launchSafely {
+            val operation = BackupMemory(context).operation?.takeIf { it.send } ?: return@launchSafely
             RunNotifications.clearFinished(context, Lane.SEND)
             val queue = QueueStore.get(context)
             queue.updateSettings { it.copy(blockedBy = null) }
@@ -487,6 +489,19 @@ internal object BackupModel {
         checking?.cancel()
         mutable.update { it.copy(departure = null) }
         refresh(context)
+    }
+
+    /** Pendant la copie : un téléphone plein ou une file d'envoi illisible fermerait l'appli, et la copie avec elle. */
+    private fun launchSafely(action: () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (_: IOException) {
+                mutable.update { it.copy(error = NOT_SAVED) }
+            } catch (_: SQLException) {
+                mutable.update { it.copy(error = NOT_SAVED) }
+            }
+        }
     }
 
     /** Une action à la fois. [action] retourne un message d'erreur, ou null. */

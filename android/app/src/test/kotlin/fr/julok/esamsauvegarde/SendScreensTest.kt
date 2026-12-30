@@ -311,6 +311,23 @@ class SendScreensTest : PluggedScreens() {
     }
 
     @Test
+    fun `Drive reconnecte, un envoi mis en pause a la main reste en pause`() {
+        fill("DJI_20261018143205_0001_W.MP4" to null, settings = login)
+        openSend()
+        waitFor("l'envoi reprendra ensuite tout seul")
+        val settings = DriveSettingsStore.get(context)
+        screen.onNodeWithText("Se reconnecter à Drive").performClick()
+        screen.waitUntil(20_000) { settings.settings.value.consentAtMs == null && DriveEssay.busy.value == null }
+        // Google abandonné, puis l'envoi mis en pause. L'accord ne revient que plus tard, depuis les réglages.
+        queue { it.updateSettings { s -> s.copy(paused = true) } }
+        waitFor("puis sur « Reprendre l'envoi »")
+        settings.update { it.copy(consentAtMs = 2) }
+        waitFor("à votre demande")
+        assertNull(scheduler.getPendingJob(SendJobService.JOB_ID))
+        queue { assertTrue(it.state.value.settings.paused) }
+    }
+
+    @Test
     @Config(fontScale = 2f)
     fun `accord a redonner, police doublee, l'action reste visible`() {
         fill("DJI_20261018143205_0001_W.MP4" to null, settings = login)

@@ -139,7 +139,7 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
 private fun Summary(prepared: PreparedBackup) = Panel {
     val summary = prepared.plan.summary
     val toCopy = summary.copy + summary.hashThenDecide
-    Text("${files(toCopy.count)} à copier, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
+    Text("${files(toCopy.count)} ${if (summary.hashThenDecide.count > 0) "à copier ou à contrôler" else "à copier"}, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
     if (summary.skipQuick.count > 0) Detail("Déjà sur le SSD : ${number(summary.skipQuick.count)}.")
     CardContent(prepared)
 }

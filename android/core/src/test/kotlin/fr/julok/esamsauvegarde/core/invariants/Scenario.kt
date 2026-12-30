@@ -310,6 +310,8 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
 
     private fun swap() {
         disk = disks.first { it !== disk }
+        // Interrompue sur l'un, reprise sur l'autre : les copies que le premier n'a pas eu le temps de noter y restent inconnues.
+        if (interrupted) duplicatesAllowed = true
         tell("SSD ${disk.number} branché")
     }
 

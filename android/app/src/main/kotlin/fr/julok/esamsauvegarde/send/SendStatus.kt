@@ -130,7 +130,8 @@ internal fun standingOf(
     val blocked = queue.settings.blockedBy
     return when {
         blocked != null && "reconnectez-vous" in blocked.lowercase() -> Standing(
-            "Google demande de nouveau votre accord. Appuyez sur « Se reconnecter à Drive » : l'envoi reprendra ensuite tout seul.",
+            "Google demande de nouveau votre accord. Appuyez sur « Se reconnecter à Drive »" +
+                if (queue.settings.paused) ", puis sur « Reprendre l'envoi »." else " : l'envoi reprendra ensuite tout seul.",
             Tone.WARNING, "Envoi arrêté : reconnectez-vous à Drive. $left", needsResume = true, needsLogin = true,
         )
         blocked != null -> Standing(blocked, Tone.WARNING, "Envoi arrêté, action nécessaire. $left", needsResume = true)
