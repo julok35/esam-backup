@@ -50,7 +50,9 @@ import fr.julok.esamsauvegarde.send.openPersistence
 import java.io.File
 import java.net.UnknownHostException
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -351,6 +353,44 @@ class SendEngineTest {
         FakeDocuments.unplugged.clear()
         service.onStartJob(jobParameters())
         waitUntil { !SendJobService.running.value }
+        assertTrue(queue.state.value.settings.blockedBy.orEmpty().contains("reconnectez-vous"))
+        onWorker { queue.clear() }
+    }
+
+    @Test
+    @Config(sdk = [34], shadows = [ShadowFileCalls::class])
+    fun `nouvel envoi demande avant la fin du precedent, il attend son tour`() {
+        FakeDocuments.install()
+        val disk = temporary.newFolder("ssd")
+        File(disk, "A.MP4").writeText("contenu")
+        FakeDocuments.volumes["SSD1-0001"] = disk
+        val address = DocumentsContract.buildDocumentUriUsingTree(FakeDocuments.tree("SSD1-0001"), "SSD1-0001:A.MP4").toString()
+        val queue = onWorker {
+            QueueStore.get(context).also {
+                it.clear()
+                val file = PlannedFile(emptyList(), "A.MP4", listOf(SourcePart(address, 7)), 7, null, "video/mp4")
+                it.add(SendPlan("Dolly", listOf(file)), TargetFolder("annee", "2026"), 1)
+            }
+        }
+        // Le premier envoi est retenu en pleine lecture du SSD, là où un arrêt ne peut pas le couper.
+        val reading = AtomicInteger()
+        val release = CountDownLatch(1)
+        FakeDocuments.before = { action, _ -> if (action.startsWith("ouvrir")) { reading.incrementAndGet(); release.await() } }
+        val service = Robolectric.buildService(SendJobService::class.java).create().get()
+        service.onBind(null)
+        service.onStartJob(jobParameters())
+        waitUntil { reading.get() == 1 }
+        val first = RunHub.runs.value.send!!.runId
+        service.onStopJob(jobParameters())
+        service.onStartJob(jobParameters())
+        try {
+            Thread.sleep(1_500)
+            assertEquals("un seul envoi lit le fichier", 1, reading.get())
+            assertEquals(first, RunHub.runs.value.send!!.runId)
+        } finally {
+            release.countDown()
+        }
+        waitUntil { reading.get() > 1 && !SendJobService.running.value }
         assertTrue(queue.state.value.settings.blockedBy.orEmpty().contains("reconnectez-vous"))
         onWorker { queue.clear() }
     }

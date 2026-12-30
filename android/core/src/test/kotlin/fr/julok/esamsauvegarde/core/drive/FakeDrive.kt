@@ -62,6 +62,9 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
     val onQuestion = ArrayDeque<(Session) -> MockResponse?>()
     val onOpen = ArrayDeque<() -> MockResponse>()
 
+    /** Dossiers supprimés pour de bon, ou dont l'accès est perdu. */
+    val lost: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
     /** Coupe la connexion au milieu du corps des prochaines requêtes d'envoi. */
     @Volatile var cutsInsideBody = 0
 
@@ -193,6 +196,7 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
     private fun isTrashed(id: String) = above(id).any { it.trashed }
 
     private fun get(id: String): MockResponse {
+        if (id in lost) return error(404, "notFound")
         folders[id]?.let { return json(describe(it)) }
         if (id in setOf("dossier-1", "dossier") || sessions.values.any { it.parent == id }) {
             return json("""{"id":"$id","name":"Dossier","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1"}""")

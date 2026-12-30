@@ -298,9 +298,9 @@ class QueueRunner(
         }
     }
 
-    /** Ce que cet envoi a fait ne concerne plus un fichier qui part maintenant vers un autre dossier. */
+    /** Ce que cet envoi a fait ne concerne plus un fichier qui part maintenant vers un autre dossier : null, et rien ne change. */
     private fun change(item: QueueItem, change: (QueueItem) -> QueueItem): QueueItem? =
-        queue.modify(item.id) { if (it.folderId == item.folderId) change(it) else it }
+        queue.modify(item.id) { if (it.folderId == item.folderId) change(it) else it }?.takeIf { it.folderId == item.folderId }
 
     private fun settle(item: QueueItem, result: UploadResult) {
         when (result.status) {

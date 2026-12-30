@@ -387,9 +387,16 @@ class SendScreensTest : PluggedScreens() {
             "Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi.",
             "Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi.",
         )
+        val many = "12 fichiers déjà arrivés"
+        val lost = listOf(
+            "Le dossier d'arrivée est introuvable dans Drive. $many étaient dans ce dossier et ont peut-être disparu. " +
+                "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
+            "Le dossier d'arrivée est dans la corbeille de Drive. $many sont dans ce dossier : sortez ce dossier de la corbeille de Drive, " +
+                "sinon Google les supprime au bout de 30 jours. Ensuite, reprenez l'envoi.",
+        )
         fill("DJI_20261018143205_0001_W.MP4" to null)
         openSend()
-        causes.forEachIndexed { rank, cause ->
+        (causes + lost).forEachIndexed { rank, cause ->
             queue { it.updateSettings { s -> s.copy(blockedBy = "$cause $elsewhere") } }
             waitFor(cause)
             // Le bouton plein suit la phrase, la reprise reste à côté.
@@ -447,6 +454,8 @@ class SendScreensTest : PluggedScreens() {
         screen.onNodeWithText("Choisir un autre dossier").performClick()
         waitFor("Le dossier de l'année a disparu de Drive")
         waitFor("2 fichiers à envoyer : la liste est gardée.")
+        val danger = "1 fichier déjà arrivé est dans l'ancien dossier « 2026 » : sortez ce dossier de la corbeille de Drive, sinon Google le supprime au bout de 30 jours."
+        waitFor(danger)
         shot("envoi-autre-dossier-1-annee")
         // Le simulateur n'a pas les écrans de Google : la demande échoue, puis le nouveau dossier est posé à la main.
         val settings = DriveSettingsStore.get(context)
@@ -455,7 +464,7 @@ class SendScreensTest : PluggedScreens() {
         settings.update { it.choosing(DriveFolder("neuf", "2026", null)).copy(consentAtMs = 2) }
 
         waitFor("« $INTERVENTION » sera créé dans « 2026 »")
-        waitFor("Le fichier déjà arrivé reste dans l'ancien dossier « 2026 » et n'est pas renvoyé.")
+        waitFor(danger)
         screen.onNodeWithText("Utiliser aussi les données mobiles").assertDoesNotExist()
         shot("envoi-autre-dossier-2-choix")
         screen.onNode(contains("Envoyer ici")).performClick()

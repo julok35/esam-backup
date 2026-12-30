@@ -8,6 +8,7 @@ import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.FolderState
 import fr.julok.esamsauvegarde.core.naming.ParsedInterventionName
 import fr.julok.esamsauvegarde.core.naming.cleanText
 import fr.julok.esamsauvegarde.core.naming.findNearbyInterventions
@@ -60,6 +61,8 @@ internal data class Moving(
     val bytes: Long,
     /** Fichiers déjà dans l'ancien dossier. */
     val arrived: Int,
+    /** État de l'ancien dossier : ses fichiers peuvent être en danger. */
+    val state: FolderState,
     /** Premiers sous-dossiers des fichiers à envoyer, à retrouver ou à créer dans le nouveau. */
     val tops: List<String>,
     val guess: ParsedInterventionName?,
@@ -297,14 +300,15 @@ internal object SendModel {
         val client = client(context)
         val roots = left.map { state.pathOf(it.folderId).first() }.distinct()
         val refused = failureGroups(left).firstOrNull { it.otherFolder }?.items?.first()
-        val root = roots.firstOrNull { !client.canReceive(checkNotNull(it.driveId)) }
+        val states = roots.associateWith { client.folderState(checkNotNull(it.driveId)) }
+        val root = roots.firstOrNull { states[it] != FolderState.OPEN }
             ?: refused?.let { state.pathOf(it.folderId).first() } ?: roots.first()
         val files = state.leftUnder(root.id)
         val tops = files.mapNotNull { state.pathOf(it.folderId).getOrNull(1)?.name }.distinct()
         val titles = state.batches.filter { batch -> files.any { it.batchId == batch.id } }.map { it.title }
         val moving = Moving(
             root.id, root.name, files.size, files.sumOf { it.size },
-            state.items.count { it.status.isArrived && state.pathOf(it.folderId).first() == root }, tops,
+            state.arrivedIn(checkNotNull(root.driveId)), states.getValue(root), tops,
             (tops + root.name + titles).firstNotNullOfOrNull(::parseInterventionName),
         )
         val fresh = SendUi(SendStep.DESTINATION, mutable.value.busy, moving = moving, date = moving.guess?.date ?: LocalDate.now())
