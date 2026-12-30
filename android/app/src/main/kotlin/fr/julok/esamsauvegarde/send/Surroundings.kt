@@ -30,7 +30,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import fr.julok.esamsauvegarde.R
-import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.run.Lane
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
@@ -87,7 +86,8 @@ internal fun SendReminder(onOpen: () -> Unit) {
     val running by SendJobService.running.collectAsStateWithLifecycle()
     val runs by RunHub.runs.collectAsStateWithLifecycle()
     if (runs.active(RunKind.QUEUE) != null) return
-    val failures = queue.items.count { it.status == ItemStatus.FAILED }
+    // Une copie abîmée déjà refaite et arrivée ne demande plus rien.
+    val failures = remember(queue.items) { failureGroups(queue.items).filter { !it.settled }.sumOf { it.items.size } }
     if (!queue.hasWork && failures == 0) return
     val around = rememberSurroundings(ui.busy, running)
     val standing = if (!queue.hasWork) null

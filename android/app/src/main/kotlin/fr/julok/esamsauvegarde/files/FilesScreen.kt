@@ -129,7 +129,7 @@ private fun Messages(ui: FilesUi, name: String) = Column(verticalArrangement = A
     val problem = ui.problems[ui.place]
     if (problem == null) Detail("Emplacement : ${(listOf(name) + ui.path.map { it.name }).joinToString(" / ")}") else Notice(problem, Tone.WARNING)
     if (ui.unreadable.isNotEmpty()) {
-        Notice("Illisible sur la carte : ${ui.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis touchez « Actualiser ».")
+        Notice("Illisible sur la carte : ${ui.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis appuyez sur « Actualiser ».")
     }
     if (ui.place == Place.DRIVE && problem == null) {
         Detail("Google ne montre ici que ce que l'appli a envoyé ou créé. Un fichier envoyé autrement n'apparaît pas.")

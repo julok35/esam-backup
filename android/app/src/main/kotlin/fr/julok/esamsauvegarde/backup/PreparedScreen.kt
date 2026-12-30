@@ -69,7 +69,7 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
         cardTitle(prepared),
         onBack = { BackupModel.leave() },
         action = {
-            if (folder == null) StatusLine("Sans animal ni commune, le dossier sera nommé « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+            if (folder == null) StatusLine("Sans animal ni lieu, le dossier sera nommé « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
             else Text(
                 unbreakable("Dossier : $folder"), color = EsamColors.text,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -116,9 +116,9 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
                 val year = drive.folderFor(interventionYear)
                 if (year == null) {
                     Body("Sauvegarde sur le SSD seulement.")
-                    Detail("Pour envoyer aussi, connectez d'abord le Drive dans l'onglet Envoi.")
+                    Detail("Pour envoyer aussi, connectez-vous d'abord à Drive dans l'onglet Envoi.")
                 } else {
-                    SwitchLine("Envoyer aussi vers le Drive", "Dans « ${year.name} », même téléphone verrouillé.", sendWanted) { sendWanted = it }
+                    SwitchLine("Envoyer aussi vers Drive", "Dans « ${year.name} », même téléphone verrouillé.", sendWanted) { sendWanted = it }
                     if (sendWanted) {
                         SwitchLine(
                             "Envoyer chaque fichier dès qu'il est copié",

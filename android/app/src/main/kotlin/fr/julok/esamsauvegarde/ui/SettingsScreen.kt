@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.BuildConfig
 import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.copy.CopyModel
+import fr.julok.esamsauvegarde.copy.SsdAnswers
 import fr.julok.esamsauvegarde.copy.SsdLine
 import fr.julok.esamsauvegarde.copy.SupportQuestion
 import fr.julok.esamsauvegarde.copy.rememberPresence
@@ -28,12 +30,14 @@ internal fun SettingsScreen(onBack: () -> Unit, onEssays: () -> Unit) {
     val free = runs.active.isEmpty()
     val pickSsd = rememberSsdPicker()
     val presence = rememberPresence(free)
-    ScreenFrame("Réglages", onBack) {
+    val supports by CopyModel.state.collectAsStateWithLifecycle()
+    ScreenFrame("Réglages", onBack, action = if (supports.ssdQuestion == null) null else { { SsdAnswers(free, pickSsd) } }) {
         ScrollBody {
             if (!free) Notice("Un travail est en cours : ces réglages se changent une fois qu'il est terminé.", Tone.INFO)
-            SectionTitle("Support de sauvegarde")
+            // En tête : ses réponses sont fixes en bas, elle doit se lire sans défiler.
+            SupportQuestion()
+            SectionTitle("SSD")
             Panel { SsdLine(presence, free, pickSsd) }
-            SupportQuestion(free, pickSsd)
             SectionTitle("Drive")
             DriveConnection(free)
             SectionTitle("Autres")

@@ -63,7 +63,7 @@ internal fun DestinationScreen(ui: SendUi, mobileByDefault: Boolean) {
 @Composable
 private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, onCreate: (Creation) -> Unit) {
     val context = LocalContext.current
-    // Sans fichiers : rangement du Drive, hors de tout envoi.
+    // Sans fichiers : rangement de Drive, hors de tout envoi.
     val plan = ui.finalPlan
     val here = ui.drivePath.lastOrNull()?.name.orEmpty()
     val free = ui.busy == null
@@ -76,7 +76,7 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
     // Les plus probables sont en tête : la suite ne doit pas enterrer le réglage du réseau.
     val shown = if (showAll || all.size <= FIRST_FOLDERS + 1) all else all.take(FIRST_FOLDERS)
     ScreenFrame(
-        if (plan != null) "Où l'envoyer ?" else "Dossiers du Drive",
+        if (plan != null) "Où l'envoyer ?" else "Dossiers de Drive",
         onBack = { SendModel.back(context) },
         action = {
             if (plan == null) {
@@ -145,7 +145,7 @@ private fun NewIntervention(ui: SendUi, onDone: () -> Unit) {
         "Nouvelle intervention",
         onBack = onDone,
         action = {
-            Detail(name?.let { "Dossier : $it" } ?: "Indiquez l'animal ou la commune.", EsamColors.text)
+            Detail(name?.let { "Dossier : $it" } ?: "Indiquez l'animal ou le lieu.", EsamColors.text)
             MainAction("Créer ce dossier", free && name != null, ui.busy) {
                 SendModel.createIntervention(context, animals, place)
                 onDone()

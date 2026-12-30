@@ -1,4 +1,4 @@
-/* Choix de ce qui part vers le Drive : parcours du SSD, puis vérification du total. */
+/* Choix de ce qui part vers Drive : parcours du SSD, puis vérification du total. */
 package fr.julok.esamsauvegarde.send
 
 import androidx.compose.foundation.clickable
@@ -69,7 +69,7 @@ internal fun BrowseScreen(ui: SendUi) {
     ) {
         ListBody {
             ui.error?.let { item { Notice(it) } }
-            if (ui.entries.isNotEmpty()) item { Detail("Cochez un dossier pour l'envoyer en entier, ou touchez son nom pour l'ouvrir.") }
+            if (ui.entries.isNotEmpty()) item { Detail("Cochez un dossier pour l'envoyer en entier, ou appuyez sur son nom pour l'ouvrir.") }
             else if (free && ui.error == null) item { Body("Ce dossier est vide. Revenez en arrière pour en choisir un autre.") }
             if (ui.entries.size > 1) {
                 item(key = "tout") {

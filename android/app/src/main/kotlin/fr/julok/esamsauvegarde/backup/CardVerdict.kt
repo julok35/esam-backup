@@ -3,9 +3,6 @@ package fr.julok.esamsauvegarde.backup
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -18,8 +15,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -27,18 +22,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import fr.julok.esamsauvegarde.core.backup.CardBalance
 import fr.julok.esamsauvegarde.core.backup.CardState
-import fr.julok.esamsauvegarde.ui.Body
+import fr.julok.esamsauvegarde.ui.Answer
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldLine
-import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.StatusLine
-import fr.julok.esamsauvegarde.ui.Title
 import fr.julok.esamsauvegarde.ui.Tone
-import fr.julok.esamsauvegarde.ui.icon
-import fr.julok.esamsauvegarde.ui.notice
-import fr.julok.esamsauvegarde.ui.of
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -74,24 +64,23 @@ internal val PluggedCard.tone: Tone
         PluggedCard.Unchecked, PluggedCard.SsdAbsent, is PluggedCard.Unreadable -> Tone.WARNING
     }
 
-/** La phrase du moteur, mot pour mot : ce qui précède les deux points en grand, la raison dessous. */
+/**
+ * La phrase du moteur, mot pour mot, en deux morceaux : la réponse en grand, la raison dessous. La phrase de réussite
+ * les donne dans l'autre sens : seul un bilan qui autorise à formater ([Tone.SUCCESS]) la retourne.
+ */
+internal fun answerOf(advice: String, tone: Tone): Pair<String, String> {
+    val before = advice.substringBefore(" : ").removeSuffix(".")
+    val after = advice.substringAfter(" : ", "").replaceFirstChar { it.uppercase() }
+    return if (tone == Tone.SUCCESS && after.isNotEmpty()) after.removeSuffix(".") to "$before." else before to after
+}
+
+/** Réponse à la seule question qui compte : cette carte peut-elle être formatée ? */
 @Composable
 internal fun CardVerdict(plugged: PluggedCard) {
     val tone = plugged.tone
-    val answer = plugged.advice.substringBefore(" : ")
-    val reason = plugged.advice.substringAfter(" : ", "")
+    val (answer, reason) = answerOf(plugged.advice, tone)
     val label = (plugged as? PluggedCard.Known)?.balance?.label
-    Row(
-        Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Ico(tone.icon, tint = EsamColors.of(tone), modifier = Modifier.size(36.dp))
-        Column(Modifier.weight(1f)) {
-            Title(answer, MaterialTheme.typography.headlineMedium)
-            if (reason.isNotEmpty()) Body(reason.replaceFirstChar { it.uppercase() })
-            if (label != null) Detail("Carte branchée : $label", EsamColors.text)
-        }
-    }
+    Answer(answer, tone, reason, label?.let { "Carte branchée : $it" })
 }
 
 /** Replié : le titre dit déjà combien de cartes ne doivent pas être formatées. */
