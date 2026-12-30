@@ -1,8 +1,10 @@
 # ESAM Sauvegarde, appli Android
 
 Lots 1 à 4 du [cahier des charges](../CAHIER-DES-CHARGES.md) : essais de faisabilité, envoi vers Drive,
-sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
-[lot 1](../docs/android-lot-1-essais.md), [lots 2 à 4](../docs/android-lots-2-3-4-essais.md).
+sauvegarde d'une carte, enchaînement des deux. Essais, point d'entrée :
+[fiche d'essais](../docs/android-essais-telephone.md) (puis [lot 1](../docs/android-lot-1-essais.md) et
+[lots 2 à 4](../docs/android-lots-2-3-4-essais.md)). [Fiche d'usage](../docs/android-fiche-usage.md),
+[notes de version](CHANGELOG.md). Rien de la version `0.8.0-bilan` n'est validé sur un téléphone.
 
 | Dossier | Contenu |
 |---|---|
@@ -17,6 +19,10 @@ sauvegarde d'une carte, enchaînement des deux. Procédures d'essai :
 
 Les règles de sécurité sont portées par les types de `core/storage/Storage.kt` : la carte n'a aucune
 méthode d'écriture, le SSD ne sait que créer du neuf, seul un fichier tout juste créé peut être abandonné.
+
+Repères : le bilan d'une carte est calculé par `core/backup/CardBalance.kt` (fiches dans `CardBook.kt`) ; la carte
+branchée en ce moment est suivie par `BackupModel` (`PluggedCard`), et seule elle peut être dite formatable. Le
+contrôle avant de partir est `app/send/SendCheck.kt`.
 
 ## Compiler
 
@@ -36,6 +42,9 @@ ESAM_CAPTURES=/chemin/du/dossier ./gradlew :app:testDebugUnitTest --tests '*Scre
 Version signée : `ESAM_KEYSTORE_PROPERTIES=<fichier hors du dépôt> ./gradlew :app:assembleRelease`. Ce fichier
 donne `storeFile`, `storePassword`, `keyAlias` et `keyPassword`. **Jamais de clé ni de mot de passe dans le
 dépôt, qui est public.**
+
+Les tests d'écran partent d'une appli remise à neuf par la règle `FreshApp`
+(`app/src/test/kotlin/fr/julok/esamsauvegarde/FreshApp.kt`) : elle nomme les champs qu'elle vide.
 
 ## Choix des écrans
 

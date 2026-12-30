@@ -3,10 +3,14 @@
 > **Appli Android native en cours** (`android/`, voir `android/README.md`) : `CAHIER-DES-CHARGES.md`
 > remplace ce fichier là où ils se contredisent, notamment sur l'envoi vers Drive et l'arrière-plan.
 > L'appli web décrite ci-dessous reste en place, sans évolution, jusqu'à la validation du lot 3 natif.
-> Lots 1 à 4 écrits, à valider sur le S24 Ultra : `docs/android-lot-1-essais.md` (en partie fait) et
-> `docs/android-lots-2-3-4-essais.md`. Lot 5 : logique écrite et testée dans
-> `android/core` (rangement Drive, batterie, comparaison), pas encore reliée aux écrans. Avant de la relier,
-> toute mise à la corbeille doit retirer la copie du bilan de la carte (`WithdrawnCopies.kt`).
+> Version `0.8.0-bilan` : lots 1 à 4 écrits, **rien de validé sur le téléphone** pour cette version. Point d'entrée des
+> essais : `docs/android-essais-telephone.md` ; usage : `docs/android-fiche-usage.md` ; détail par exigence et
+> risques : `docs/android-etat-du-cahier-des-charges.md` ; notes de version : `android/CHANGELOG.md`.
+> Lot 5 (rangement Drive) : renommage, déplacement, corbeille et comparaison des transferts sont écrits et testés
+> dans `android/core`, pas reliés aux écrans (l'alerte batterie et le rappel du dossier de l'année le sont). Avant de relier la corbeille :
+> toute mise à la corbeille doit retirer la copie du bilan de la carte (`WithdrawnCopies.kt`, et les empreintes
+> `onDrive` des fiches `CardRecord`).
+> Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
 
 ## Contexte
 
@@ -157,6 +161,8 @@ Source : GitHub Actions).
   Raspberry Pi.
 
 ## État d'avancement
+
+Appli web (figée) ci-dessous. Appli Android : voir l'en-tête.
 
 - [x] Socle technique : Vite, TypeScript, tests, service worker, déploiement, couche
   de stockage, utilitaires plateforme.

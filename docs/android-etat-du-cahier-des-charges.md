@@ -1,20 +1,37 @@
 # Appli Android : où en est-on, exigence par exigence
 
-- **Date de la lecture :** 29 décembre 2026.
-- **Version lue :** `0.7.0-fichiers` (`versionCode` 8), branche `claudeju/festive-mccarthy-jvp4rc`, commit `7c7ac06`.
+- **Date de la lecture :** 30 décembre 2026.
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `f59d353`, version
+  `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
-  essayé sur un téléphone pour ce document. Des corrections étaient en cours ailleurs : elles n'y sont pas.
+  essayé sur un téléphone pour ce document. Les essais à faire sont dans
+  [`android-essais-telephone.md`](android-essais-telephone.md).
 
 ## Résumé
 
-1. **Données, avant tout :** les lots 2 à 4 n'ont rien de validé sur le téléphone, le lot 1 en partie. Ne pas formater une carte sur la foi de l'appli.
-2. **Données :** le bilan « deux copies » n'est gardé que pour la dernière carte, et n'est plus revérifié (un fichier supprimé ensuite dans Drive ne se voit pas sur l'écran Carte).
-3. **Données :** un fichier illisible ou un envoi manqué n'est pas repris dans la phrase « vol incomplet ». Un rush envoyé une autre année irait dans le dossier d'année déjà choisi.
-4. **Temps perdu :** « Sauvegarder et envoyer » ne vérifie ni l'autorisation Google ni le réseau avant de partir.
-5. **Temps perdu :** il faut toucher le téléphone après un redémarrage, une appli fermée pendant la copie, ou un support absent plus de 30 minutes.
-6. **Temps perdu :** pas d'alerte de batterie, pas de sous-dossier libre (`Jour3`) sur le SSD, rangement dans Drive (lot 5) pas relié aux écrans.
-7. **Confort :** historique sans courbe ni durée, ralentissements non expliqués, pas de conseil « câble ou hub » si la copie est lente.
-8. **Acquis (dans le code et les tests) :** carte en lecture seule, copie avec relecture, reprise sans recopie, aucun écrasement, file d'envoi durable, empreinte comparée à Drive.
+1. **Données, avant tout :** rien de cette version n'a été essayé sur un téléphone, une carte, un SSD ni le Drive réels. Ne pas formater une carte sur la foi de l'appli avant l'essai de confiance.
+2. **Données :** le bilan « deux copies » est gardé pour chaque carte du SSD et recalculé à chaque branchement, mais il ne réinterroge pas Drive : un fichier supprimé ensuite dans Drive ne se voit pas sur l'écran Carte.
+3. **Données :** « déjà sauvegardé » se reconnaît au nom, à la taille et à la date, sans relire le contenu.
+4. **Temps perdu :** il faut toucher le téléphone après un redémarrage ou une appli fermée pendant la copie, et après un support absent plus de 30 minutes pendant la copie.
+5. **Temps perdu :** pas de sous-dossier libre (`Jour3`) sur le SSD ; rangement dans Drive (renommer, déplacer, corbeille) toujours pas relié aux écrans.
+6. **Confort :** historique sans courbe ni durée, ralentissements non expliqués, pas de conseil « câble ou hub » si la copie est lente.
+7. **Acquis (dans le code et les tests) :** carte en lecture seule, copie avec relecture, reprise sans recopie, aucun écrasement, file d'envoi durable, empreinte comparée à Drive et à la carte, contrôle avant de partir, alerte batterie.
+
+## Ce que la nuit du 29 au 30 décembre 2026 a changé
+
+- **Bilan par carte** : chaque carte du SSD a le sien, et seule la carte branchée et relue peut être dite
+  formatable (`core:backup/CardBalance.kt`, `CardBook.kt`, `app:backup/CardVerdict.kt`).
+- **Aucun faux succès** : un fichier du SSD différent de la carte n'est pas envoyé comme bon ; la copie abîmée est
+  refaite à côté depuis la carte (`core:drive/DriveUpload.kt`, `core:queue`).
+- **Avant de partir** : « Sauvegarder et envoyer » contrôle l'accord Google, le dossier et le réseau sans retarder
+  la copie (`app:send/SendCheck.kt`, `app:backup/DepartureNotice.kt`).
+- **Pannes** : jeton refusé, Wi-Fi seul, coupures, liste Drive en retard (pas de doublon), SSD absent longtemps.
+- **Confort** : alerte batterie, temps restant sur la vitesse récente, dossier de l'année de l'intervention,
+  « Créer un dossier dans Drive » depuis l'onglet Envoi vide, échecs en tête de l'onglet Envoi.
+- **Présentation** : charte ESAM, thèmes clair et sombre, grandes polices (`PRODUCT.md`, `DESIGN.md`).
+- **Rien n'a été essayé sur un téléphone.**
+
+Lot 5 : les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
 
 ## Comment lire les tableaux
 
@@ -27,8 +44,8 @@
 
 Chemins raccourcis : `core:` = `android/core/src/main/kotlin/fr/julok/esamsauvegarde/core/`,
 `app:` = `android/app/src/main/kotlin/fr/julok/esamsauvegarde/`. Les tests sont dans les dossiers `src/test` voisins.
-Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
-`docs/android-lots-2-3-4-essais.md`.
+Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fiche C1 », « fiche P9 »...) ; B et A dans
+`docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F sans le mot « fiche » dans `docs/android-lots-2-3-4-essais.md`.
 
 ## 5.1 Intervention
 
@@ -46,12 +63,12 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 
 | Exigence | État | Où | Reste à prouver sur le téléphone |
 |---|---|---|---|
-| Fonctionne sans réseau | Fait, sans test | `app:backup/BackupJob.kt` (la copie n'utilise pas le réseau) | T2 |
+| Fonctionne sans réseau | Fait, sans test | `app:backup/BackupJob.kt` (la copie n'utilise pas le réseau) | fiche P11 |
 | SHA-256 pendant la copie, puis relecture sur le SSD | Fait et testé | `core:backup/BackupRunner.kt`, `core:copy/CopyEngine.kt` ; `BackupRunnerTest`, « carte entiere copiee, verifiee et notee dans l'index en deux exemplaires » | B1, B2, S1 |
 | « Terminée » seulement sans échec, illisible ni oubli | Fait et testé | `core:backup/BackupRunner.kt` ; « fichier illisible, sauvegarde incomplete et vol nomme » | B7, S1 |
 | Déjà sauvegardé : non recopié, après contrôle sur le SSD | Fait et testé (le contrôle porte sur la présence et la taille, pas sur le contenu) | `core:backup/BackupRunner.kt`, index ; « meme carte relancee, rien de nouveau et aucun fichier relu », « fichier efface du SSD, recopie malgre l'index » | S2, S3 |
 | Même nom, contenu différent : suffixe, aucun écrasement | Fait et testé | « meme nom et contenu different, suffixe sans ecraser » | S10 |
-| Débranchement : message clair puis reprise sans recopier | Fait et testé pour la reprise ; au-delà de 30 minutes il faut toucher « Reprendre » | `app:backup/BackupJob.kt` ; « carte debranchee puis rebranchee, reprise sans recopier et bilan complet » | S4, S5, B6, B7 |
+| Débranchement : message clair puis reprise sans recopier | Fait et testé pour la reprise ; au-delà de 30 minutes il faut toucher « Reprendre » | `app:backup/BackupJob.kt` ; « carte debranchee puis rebranchee, reprise sans recopier et bilan complet » | fiche P1, P2 ; S4, S5 |
 | Refuser la carte à la place du SSD, et l'inverse | Fait et testé | `core:copy/VolumeRules`, `app:copy/CopyModel.kt` ; `VolumeRulesTest`, « choix dangereux refuses » | S8, B5 |
 | Choisir par quoi commencer (date, vidéos ou photos, caméra) | Fait et testé | `core:backup/CopyOrder`, `OrderSection` ; `CopyOrderTest`, `OrderSectionTest`, « les fichiers choisis passent d'abord, puis tout le reste » | O1 à O4 |
 
@@ -65,7 +82,7 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 | Fichiers isolés, « Tout sélectionner » | Fait, sans test (écran) | `app:send` ; `SsdBrowseTest` pour la logique | aucun essai prévu |
 | Nombre de fichiers et volume avant de démarrer | Fait, sans test (écran) | `app:send`, `core:queue/SendPlan.kt` | E1 |
 | Barre totale en volume, en haut de l'écran et dans la notification | Partiel : en haut sur l'onglet Envoi, simple rappel en bas des autres onglets | `app:ui/RunPanel.kt`, `app:ui/EsamRoot.kt`, `app:run/RunNotifications.kt` | E9, G5, G9 |
-| Fichiers, volume, débit, temps restant, échecs à côté | Partiel : la notification n'a pas le temps restant | `app:run/RunTexts.kt` (`progressText`), `app:ui/RunPanel.kt` | E9 |
+| Fichiers, volume, débit, temps restant, échecs à côté | Fait, sans test sur téléphone. La notification montre deux temps restants calculés différemment (voir Risques) | `app:run/RunTexts.kt`, `app:run/RunNotifications.kt`, `app:ui/RunPanel.kt` | E9, fiche R7 |
 | Progression par fichier, échecs d'abord | Fait, sans test (écran) | `app:send` | E1 |
 | Barre propre à la copie carte vers SSD | Fait, sans test (écran) | `app:ui/RunPanel.kt`, `app:backup` | G5, G6 |
 | Réessai automatique, délai croissant, dernier passage | Fait et testé | `core:queue/QueueRunner` ; « essais epuises, un dernier passage... » | E4 |
@@ -76,7 +93,7 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 | États : attente, cours, pause, vérification, terminé, échec | Fait et testé ; la pause vaut pour toute la file, pas par fichier | `core:queue` ; `QueueRunnerTest` | E8 |
 | Actions : pause, reprise, annulation, relance | Fait, sans test pour les boutons | `app:send/SendModel.kt` | E8, P6, P7, T5 |
 | Coupure réseau : reprise automatique | Fait et testé | `DriveUploadTest`, « changement de reseau reprend aussitot » ; `QueueRunnerTest`, « sans reseau, aucun fichier n'est declare en echec » | E4, A4 |
-| SSD débranché : pause, notification, reprise au rebranchement | Fait et testé pour la pause ; reprise seule jusqu'à 30 minutes, puis un appui | `app:send/SendJobService.kt` ; « SSD debranche... » | E5, A5 |
+| SSD débranché : pause, notification, reprise au rebranchement | Fait et testé pour la pause ; reprise seule jusqu'à 30 minutes, puis un appui | `app:send/SendJobService.kt` ; « SSD debranche... » | fiche P7, P8 |
 | Un échec ne bloque pas les suivants | Fait et testé | `QueueRunnerTest` | aucun essai prévu |
 | Cause de chaque échec en français simple | Fait et testé | `core:drive` (erreurs), `app:copy/CopyMessages.kt` ; `QueueRunnerTest`, `DriveUploadTest` | E5 |
 
@@ -85,19 +102,19 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 | Exigence | État | Où | Reste à prouver sur le téléphone |
 |---|---|---|---|
 | « Envoyé » seulement si l'empreinte de Drive est identique | Fait et testé | `core:drive/DriveUpload.kt` ; `DriveUploadTest`, « empreinte differente » | E1, A3 |
-| Copies vérifiées par carte : aucune, une, deux | Partiel : une seule carte suivie à la fois ; la suivante remplace le bilan, et un envoi qui finit après n'est plus compté. Les envois de l'onglet Envoi ne comptent pas | `core:backup/CardSafety.kt`, `app:backup/BackupMemory.kt` ; `CardSafetyTest`, « deux copies seulement si tout est sauvegarde et envoye » | T1, T4, T5 |
-| « Ne pas formater » tant qu'il n'y a pas deux copies ; jamais de formatage | Partiel : l'appli ne formate pas, mais l'avis ne s'affiche que pour la dernière carte et n'est pas revérifié ensuite | `app:backup/BackupMemory.kt`, écran Carte ; `CardSafetyTest` | T5, P7 |
+| Copies vérifiées par carte : aucune, une, deux | Fait et testé : un bilan par carte du SSD, et un envoi qui finit après la sauvegarde suivante est compté. Les envois de l’onglet Envoi ne comptent pas : il faut « Envoyer N fichiers vers Drive » depuis l’onglet Carte | `core:backup/CardBalance.kt`, `CardBook.kt`, `app:backup/BackupMemory.kt`, `app:backup/NothingNewScreen.kt` | fiche C4, P17, P18 |
+| « Ne pas formater » tant qu'il n'y a pas deux copies ; jamais de formatage | Fait et testé. La carte branchée est relue ; une carte débranchée n’a jamais le feu vert. Drive n’est pas réinterrogé | `core:backup/CardBalance.kt`, `app:backup/CardVerdict.kt` ; `CardSafetyTest` | fiche C1, C5, P17, P19, P21 |
 | Relancer un dossier envoyé n'envoie que les nouveaux fichiers | Fait et testé | `QueueRunnerTest`, « relancer un dossier deja envoye n'envoie que les nouveaux fichiers » | E7 |
-| Vol incomplet : nommer la caméra ou le `.SRT` manquant à l'arrivée | Partiel : nommés à la fin de la sauvegarde pour les échecs, non prouvés et restants ; pas pour les illisibles ni pour ce qui manque sur Drive | `core:backup/BackupRunner.kt`, `app:backup/BackupJob.kt` ; « fichier illisible, sauvegarde incomplete et vol nomme » | aucun essai prévu |
+| Vol incomplet : nommer la caméra ou le `.SRT` manquant à l'arrivée | Fait et testé : nommés à la fin de la sauvegarde (échecs, non prouvés, restants, illisibles) puis de l’envoi (« dans Drive ») | `core:backup/Flights.kt`, `app:backup/BackupJob.kt`, `app:backup/BackupMemory.kt`, `app:send` | aucun essai prévu |
 | Sur Drive, seuls les envois de l'appli sont reconnus (limite) | Fait, sans test : limite respectée et écrite dans les essais | `core:drive/DriveClient.kt` | F8 |
 
 ## 5.5 Rangement dans Drive
 
 | Exigence | État | Où | Reste à prouver sur le téléphone |
 |---|---|---|---|
-| Dossier de l'année désigné une fois par an, puis proposé | Partiel : désigné dans le sélecteur et gardé, mais aucun rappel au changement d'année | `app:drive/DriveConnection.kt`, `app:drive/GoogleAuth.kt` ; `core:drive/YearFolder.kt` (rappel non relié) | A1 |
+| Dossier de l'année désigné une fois par an, puis proposé | Fait, sans test sur le vrai Drive : un rappel s'affiche au changement d'année, et un envoi va dans le dossier de l'année de l'intervention s'il a déjà été désigné | `app:drive/DriveStore.kt` (`folderFor`), `core:drive/YearFolder.kt`, `app:copy/SupportLines.kt` | A1, fiche R4 |
 | Intervention d'un autre bénévole : choisie dans le sélecteur, gardée en favori | Absent | aucun sélecteur pour autre chose que le dossier de l'année | aucun essai prévu |
-| « Nouveau dossier » utilisable hors d'un envoi | Absent | seulement `app:send/DestinationScreen.kt` | aucun essai prévu |
+| « Nouveau dossier » utilisable hors d'un envoi | Partiel : « Créer un dossier dans Drive » dans l'onglet Envoi, seulement quand la file est vide | `app:send/SendScreen.kt` | fiche R5 |
 | Sous-dossier créé dans Google Drive : à désigner une fois | Absent | aucun moyen de le désigner | aucun essai prévu |
 | Sous-dossier créé dans l'appli visible tout de suite | Fait, sans test sur le vrai Drive | `core:drive/DriveClient.kt` ; `DriveClientTest`, « dossier cree dans un Drive partage » | E2 |
 | Navigation et recherche, favoris et récents | Partiel : navigation dans l'onglet Fichiers et au choix de destination ; ni recherche, ni favoris, ni récents | `app:files`, `app:send/DestinationScreen.kt` ; `FilesTest` | F2 |
@@ -115,7 +132,7 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 | Copie et relecture distinguées sur la courbe | Fait, sans test | `app:ui/SpeedChart.kt` | aucun essai prévu |
 | Expliquer les ralentissements, sur une frise commune (température, réseau, fichier, volume) | Partiel : température et mesures enregistrées, avertissement si le téléphone chauffe ; aucune cause donnée, fichier en cours absent de la frise | `app:ui/RunPanel.kt`, `core:metrics` | P8 (chaleur seulement) |
 | Historique : courbe, durée, volume, vitesse moyenne de chaque transfert | Partiel : résultat, vitesse moyenne et maximale, journal à partager ; ni courbe, ni durée affichée, ni comparaison | `app:ui/HistoryScreen.kt` ; `core:journal/RunComparison.kt` non relié, `RunComparisonTest` | aucun essai prévu |
-| Temps restant calculé sur la vitesse récente | Partiel : avec plusieurs phases, il part de la moyenne depuis le début | `app:ui/RunPanel.kt`, `core:metrics/Format.kt` (`overallSpeed`) ; `FormatTest` | G6 |
+| Temps restant calculé sur la vitesse récente | Partiel : sur les 3 dernières minutes à l’écran de copie ; moyenne depuis le départ dans l’onglet Envoi et le texte de la notification | `app:run/RemainingTime.kt`, `app:run/RunTexts.kt` (`timeLeft`), `app:send/QueueHeader.kt` | G6, fiche R7 |
 | Mesures locales, sans GPS, une par seconde au plus | Fait et testé (rythme) ; aucune permission de position | `core:metrics` ; `SampleHistoryTest` | aucun essai prévu |
 
 ## 5.7 Réseau et batterie
@@ -124,13 +141,13 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 |---|---|---|---|
 | Choix par envoi : Wi-Fi seul, ou avec données mobiles | Partiel : le choix existe, mais il vaut pour toute la file et non pour un envoi donné | `app:send`, `app:drive/JobNetwork.kt` | T2 (sans réseau seulement) |
 | Pas de plafond de données mobiles | Fait, sans test | aucun plafond dans le code | aucun essai prévu |
-| Alerte batterie faible et hub non alimenté | Logique écrite, pas reliée aux écrans | `core:metrics/BatteryWatch.kt` ; `BatteryWatchTest` | aucun essai prévu |
+| Alerte batterie faible et hub non alimenté | Fait et testé (calcul) ; notification à 20 % puis 10 % sans recharge | `core:metrics/BatteryWatch.kt`, `app:run/BatteryAlert.kt` ; `BatteryWatchTest` | fiche P16 |
 
 ## 5.8 Usage en voiture
 
 | Exigence | État | Où | Reste à prouver sur le téléphone |
 |---|---|---|---|
-| Aucune action après le lancement | Partiel : il en faut après un redémarrage ou une appli fermée pendant la copie (la copie ne repart pas seule), après 30 minutes sans support, ou si Google redemande l'accord | `app:backup` (service de copie `START_NOT_STICKY`), `app:send/SendJobService.kt` | T1, T3, E6 |
+| Aucune action après le lancement | Partiel : il en faut après un redémarrage ou une appli arrêtée pendant la copie (la copie ne repart pas seule), après 30 minutes sans support pendant la copie, ou si Google redemande l’accord | `app:backup` (service de copie `START_NOT_STICKY`), `app:send/SendJobService.kt` | T1, T3, fiche P4, P6 |
 | Aucune fenêtre bloquante pendant copie et envoi | Fait, sans test : des confirmations seulement après un appui | `app:ui`, `app:send` | T1 |
 | Son seulement en fin d'étape ou si une action est indispensable | Fait, sans test | `app:run/RunNotifications.kt` | T1, E5 |
 
@@ -139,7 +156,7 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 | Exigence | État | Où | Reste à prouver sur le téléphone |
 |---|---|---|---|
 | Carte en lecture seule, sans exception | Fait et testé | `app:copy/CopyModel.kt` (`pickCard` ne garde que la lecture), interface sans écriture dans `core:storage` ; `VolumeRulesTest` | S9, B10 |
-| SSD : ajout seulement, sauf l'index et la copie incomplète de l'appli | Fait et testé | `app:copy/Ssd.kt`, `core:storage/Storage.kt` ; `SsdStoreTest`, « copie incomplete notee, effacee seule ». Le fichier des cartes est réécrit sur place, en un seul exemplaire | S10, B9 |
+| SSD : ajout seulement, sauf l'index et la copie incomplète de l'appli | Fait et testé. Index et fiches des cartes en deux exemplaires, réécrits sur place | `app:copy/Ssd.kt`, `core:storage/Storage.kt`, `core:backup/CardBook.kt` ; `SsdStoreTest` | S10, B9 |
 | Drive : aucune suppression définitive | Fait et testé | aucune suppression dans `core:drive/DriveClient.kt` ; corbeille seule dans `DriveOrganizer.kt` ; `DriveOrganizerTest` | aucun essai prévu |
 | Aucun serveur intermédiaire | Fait, sans test | `core:drive` parle directement à Google | aucun essai prévu |
 | Aucun secret, compte ou identifiant de dossier dans le dépôt ni les journaux | Fait et testé (journaux) | `core:journal` (`Redactor`) ; `RedactorTest` | aucun essai prévu |
@@ -194,7 +211,7 @@ Essais : B et A dans `docs/android-lot-1-essais.md` ; G, S, O, E, T, P et F dans
 | Point 2 : cela marche dans le Drive partagé | Fait et testé avec un faux Drive | `DriveClientTest`, « dossier cree dans un Drive partage » | A2 (point 2 encore à faire) |
 | Point 3 : l'autorisation tient plus de 7 jours | Fait, sans test : l'essai le contrôle | `app:drive` (essai Drive) | A8 |
 | Point 4 : le jeton se renouvelle seul, écran éteint | Fait et testé (renouvellement) | `DriveUploadTest` (jeton renouvelé sur 401) | A7 |
-| Détecter une autorisation expirée ou retirée avant de lancer un envoi | Partiel : détectée au choix de la destination dans l'onglet Envoi ; pas avant « Sauvegarder et envoyer » | `app:send/SendModel.kt` ; absent de `app:backup/BackupModel.kt` | aucun essai prévu |
+| Détecter une autorisation expirée ou retirée avant de lancer un envoi | Fait et testé avec un faux Drive : contrôle avant « Sauvegarder et envoyer » et au choix de la destination | `app:send/SendCheck.kt`, `app:backup/BackupModel.kt` | fiche C2, P13 |
 
 ## 11. Critères d'acceptation
 
@@ -229,3 +246,24 @@ lot 1 : B4, B6, B7, A2 (point 2) et A3 à A9. Les autres essais du lot 1 semblen
 
 La section 5.9 (voir les fichiers et leurs copies), ajoutée le 29 décembre, et la section 3.3 (lire les anciens
 fichiers découpés) n'étaient pas dans la demande : elles ne sont pas évaluées ligne par ligne ici. Essais F1 à F8.
+
+## Risques connus et soupçons non prouvés
+
+Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
+
+| Risque | Conséquence | Parade ou décision |
+|---|---|---|
+| Un fichier supprimé ou modifié directement dans Google Drive n'est pas détecté par le bilan de la carte | « Peut être formatée » alors que la copie Drive a disparu | L'onglet Fichiers le montre (voyant Cloud rouge). Ne pas toucher au dossier Drive avant d'avoir formaté |
+| La corbeille Drive depuis l'appli n'est pas reliée ; `WithdrawnCopies.kt` n'est appelé nulle part | Aucun aujourd'hui | La relier devra d'abord retirer l'empreinte de la fiche de la carte (et son statut archivé) |
+| Android peut rendre une liste vide, sans erreur, pour un sous-dossier illisible de la carte | Des fichiers ignorés sans le dire | L'analyse affiche le nombre et le volume lus : à comparer avec l'appareil |
+| Reconnaissance « déjà sauvegardé » par nom, taille et date (à 2 secondes près) | Un contenu différent avec les trois identiques serait ignoré | Décision de Julok attendue : proposer un contrôle complet par empreinte avant formatage (plus long) |
+| La preuve de relecture accepte 99 % d'octets lus sur le disque | Une petite part peut venir de la mémoire du téléphone | À observer (fiche R1) |
+| Vidéo découpée sans index dont le dernier morceau manque, les autres de même taille | Indétectable | Cas de l'ancienne appli web seulement |
+| Carte échangée en moins de 3 secondes, écran allumé | Bilan de l'ancienne carte affiché | Fiche P19 |
+| Notification : deux « temps restant » calculés différemment (`progressText` et le sous-titre) | Deux chiffres qui ne concordent pas | À corriger ; sans effet sur les données |
+| Fichiers mis en file avant la version 0.8.0 | Pas de contrôle contre la carte pour eux | Finir ou vider la file avant d'installer |
+| L'attente avant relance par Android double, jusqu'à 5 h | Envoi qui tarde après des coupures | À mesurer (fiche P10) |
+| Après un arrêt brutal, pourcentage trop bas un moment | Confort | Aucune |
+| Accès au SSD retiré par Android : le message dit « SSD débranché » | Message trompeur | Choisir de nouveau le SSD |
+| La documentation de l'API Drive n'a pas pu être relue pendant la nuit | Codes d'erreur, renommage et délais reposent sur le code existant | Essais sur le vrai Drive |
+| Signalés par la première relecture, en cours d'examen : débranchement en dehors de tout fichier (boucle possible), échec du renommage « abîmé » seulement noté au journal, dossier du SSD illisible un moment (recopies), deux exemplaires des fiches abîmés (rien n'est enregistré, sans message) | Non prouvés | À revoir après le rapport de la relecture finale |
