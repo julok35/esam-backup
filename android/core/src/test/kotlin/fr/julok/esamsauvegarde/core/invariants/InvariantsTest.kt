@@ -29,13 +29,19 @@ class InvariantsTest {
                 while (true) {
                     val seed = next.getAndIncrement()
                     if (seed >= first + count) break
-                    Scenario(seed, withDrive, http).use { scenario ->
+                    val scenario = Scenario(seed, withDrive, http)
+                    var error: Throwable? = null
+                    val playing = thread(isDaemon = true) {
                         try {
                             scenario.play()
                         } catch (e: Throwable) {
-                            failures += Triple(seed, e, scenario.story.toList())
+                            error = e
                         }
                     }
+                    playing.join(FROZEN_MS)
+                    if (playing.isAlive) error = AssertionError("histoire figée depuis ${FROZEN_MS / 1000} s")
+                    error?.let { failures += Triple(seed, it, scenario.story.toList()) }
+                    scenario.close()
                 }
                 http?.dispatcher?.executorService?.shutdown()
             }
@@ -48,6 +54,11 @@ class InvariantsTest {
             "=== ${same.size} fois, graines ${same.map { it.first }.sorted().take(6)}. Graine $seed : $error\n$trace${story.joinToString("\n")}"
         }
         fail("${failures.size} scénarios sur $count en échec.\n$kinds")
+    }
+
+    private companion object {
+        /** Bien plus qu'une histoire normale, de quelques secondes : au-delà, elle ne finira jamais. Sa graine doit être dite. */
+        const val FROZEN_MS = 60_000L
     }
 
     @Test

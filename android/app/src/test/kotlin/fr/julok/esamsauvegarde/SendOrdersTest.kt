@@ -34,6 +34,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -240,10 +241,13 @@ class SendOrdersTest {
 
     /** Retient une action de l'appli en pleine attente de Google. */
     private fun whileBusy(action: () -> Unit) {
+        val asking = CountDownLatch(1)
         val release = CountDownLatch(1)
-        SendModel.askDrive = { release.await(); throw IOException("coupé") }
+        SendModel.askDrive = { asking.countDown(); release.await(); throw IOException("coupé") }
         try {
             SendModel.chooseElsewhere(context)
+            // Avant d'agir : sinon elle peut lire une file que [action] vient de vider, et finir sans rien attendre.
+            assertTrue("l'action n'a pas demandé Google", asking.await(20, TimeUnit.SECONDS))
             action()
         } finally {
             release.countDown()

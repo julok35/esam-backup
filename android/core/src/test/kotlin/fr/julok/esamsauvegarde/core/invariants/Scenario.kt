@@ -34,7 +34,9 @@ import fr.julok.esamsauvegarde.core.queue.MemoryPersistence
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.QueueConfig
 import fr.julok.esamsauvegarde.core.queue.QueueItem
+import fr.julok.esamsauvegarde.core.queue.QueueOutcome
 import fr.julok.esamsauvegarde.core.queue.QueueRunner
+import fr.julok.esamsauvegarde.core.queue.QueueStatus
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.QueueSupport
 import fr.julok.esamsauvegarde.core.queue.SendPlan
@@ -534,6 +536,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         val undo = if (!everywhere && chance(30)) hesitate(drive) else null
         val outcome = runner.run()
         tell("  ${outcome.status} : ${outcome.message}")
+        if (!withFaults && outcome.status == QueueStatus.FINISHED) checkNothingSilent(drive, outcome)
         // L'appli tuée ou non, la file repart de ce qui était enregistré.
         persistence.writesLeft = null
         calm(drive)
@@ -775,6 +778,18 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             val file = item.upload.fileId?.let { drive.files[it] } ?: broken(3, "${item.name} dit arrivé, sans fichier dans Drive")
             if ("abîmé" in file.name || sha256(file.content) != item.upload.sha256) broken(3, "${item.name} dit arrivé, mais ${file.name} est faux")
         }
+    }
+
+    /**
+     * Fin d'envoi sans panne : l'appli a pu tout contrôler. Un fichier faux sous un vrai nom est alors dit, pas seulement
+     * retenu, ni laissé « pas contrôlé ». Seule exception : sa propre ligne, reçue mais jamais vérifiée, annoncée « en échec, à relancer ».
+     */
+    private fun checkNothingSilent(drive: FakeDrive, outcome: QueueOutcome) {
+        val wrong = synchronized(drive.files) { drive.files.values.filter { "abîmé" !in it.name && sha256(it.content) !in genuine } }
+        val said = outcome.damaged.orEmpty()
+        val failed = queue.state.value.items.filter { it.status == ItemStatus.FAILED }.mapNotNull { it.upload.fileId }
+        wrong.firstOrNull { "« ${it.name} » est abîmé" !in said && "autre(s) fichier(s) abîmé(s)" !in said && !(it.id in failed && "en échec" in outcome.message) }
+            ?.let { broken(3, "${it.name} est faux dans Drive, garde son nom, et la fin d'envoi ne le dit pas : ${outcome.message}") }
     }
 
     private fun snapshot(disk: Disk) = disk.store.files.filterKeys { !it.startsWith("$SYSTEM/") && it !in disk.store.noted }

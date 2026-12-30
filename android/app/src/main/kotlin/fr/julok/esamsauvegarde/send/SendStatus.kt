@@ -27,7 +27,7 @@ internal data class FailureGroup(
     val settled: Boolean = false,
     /** Vrai : seule une nouvelle sauvegarde de la carte répare, dans l'onglet Carte. */
     val needsBackup: Boolean = false,
-    /** Vrai : tout est arrivé, il ne reste qu'un fichier faux à supprimer dans Drive. Seul message de l'écran. */
+    /** Vrai : aucun fichier de la file n'est en cause, seulement un exemplaire en trop dans Drive, faux ou pas contrôlé. */
     val onlyCleaning: Boolean = false,
     /** Vrai : c'est le dossier d'arrivée qui refuse, un autre peut convenir. */
     val otherFolder: Boolean = false,
@@ -48,7 +48,14 @@ internal fun failureGroups(items: List<QueueItem>, loose: List<LooseCopy> = empt
             it, canRetry = false, items = emptyList(), onlyCleaning = arrived,
         )
     }
-    val groups = listOfNotNull(damaged) + failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
+    val unchecked = QueueRunner.uncheckedInDrive(loose)?.let {
+        val arrived = items.all { item -> item.status.isArrived }
+        FailureGroup(
+            if (arrived) "Vos fichiers sont arrivés. Un envoi abandonné n'est pas contrôlé." else "Un envoi abandonné n'est pas contrôlé.",
+            it, canRetry = false, items = emptyList(), onlyCleaning = true,
+        )
+    }
+    val groups = listOfNotNull(damaged, unchecked) + failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
     if (replaced.isEmpty()) return groups
     return groups + FailureGroup(
         "Rien à refaire : le fichier de la carte est arrivé dans Drive.",

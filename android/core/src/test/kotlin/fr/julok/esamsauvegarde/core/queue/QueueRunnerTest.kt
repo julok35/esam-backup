@@ -1,26 +1,30 @@
 package fr.julok.esamsauvegarde.core.queue
 
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
+import fr.julok.esamsauvegarde.core.drive.Arrangement
+import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
-import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.FakeDrive
 import fr.julok.esamsauvegarde.core.drive.FakeDrive.Companion.error
 import fr.julok.esamsauvegarde.core.drive.FakeTokens
 import fr.julok.esamsauvegarde.core.drive.MemoryJournal
 import fr.julok.esamsauvegarde.core.drive.MemorySource
 import fr.julok.esamsauvegarde.core.drive.UploadConfig
+import fr.julok.esamsauvegarde.core.drive.UploadControl
 import fr.julok.esamsauvegarde.core.drive.UploadSource
+import fr.julok.esamsauvegarde.core.drive.UploadState
+import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.storage.StorageException
 import fr.julok.esamsauvegarde.core.storage.StorageProblem
 import fr.julok.esamsauvegarde.core.storage.StorageSide
-import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -1275,6 +1279,221 @@ class QueueRunnerTest {
         val names = drive.files.values.map { it.name }
         assertEquals("$names", 1, names.count { "abîmé" in it })
         assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    /** Fichiers faux qui portent encore un vrai nom dans Drive. */
+    private fun wrongNames(): List<String> {
+        val good = sources.values.mapTo(HashSet()) { FakeDrive.sha256(it.content) }
+        return drive.files.values.filter { "abîmé" !in it.name && FakeDrive.sha256(it.content) !in good }.map { it.name }
+    }
+
+    private fun corrupted(body: ByteArray) = body.copyOf().also { it[0]++ }
+
+    @Test
+    fun `ligne retiree, Drive enregistre les derniers octets apres la coupure, l'exemplaire abime perd son nom`() {
+        add(hashed("A.MP4", 20_000))
+        drive.onData += { session, body ->
+            session.received.write(corrupted(body), 0, body.size - 1)
+            queue.remove(setOf(queue.state.value.items.single().id))
+            thread {
+                Thread.sleep(300)
+                synchronized(drive) { session.received.write(body, body.size - 1, 1); drive.finish(session) }
+            }
+            drive.status(session)
+        }
+        val patient = config.copy(upload = config.upload.copy(checksumWaitMs = 1_500))
+        runner(patient).run()
+        assertEquals(1, drive.files.size)
+        assertTrue("${wrongNames()}", wrongNames().isEmpty())
+        assertTrue(queue.state.value.loose.isEmpty())
+    }
+
+    @Test
+    fun `dossier relu pendant un envoi, le contenu et le nom en route restent reserves`() {
+        val leaving = mutableSetOf<Long>()
+        val destination = Destination(queue, DriveClient(tokens, drive.url, UploadControl()) { http }, leaving::contains)
+        add(file("A.MP4", 10))
+        val first = queue.state.value.items.single()
+        val other = first.copy(id = 99)
+        fun state(sha: String) = first.upload.copy(sha256 = sha.repeat(64))
+        fun arrange(sha: String) = (destination.arrange(other, state(sha)) as Arrangement.Send).state.name
+        leaving += first.id
+        destination.arrange(first, state("a"))
+        for (forget in listOf({ destination.forget(first.folderId) }, { destination.forgetAll() })) {
+            // Un autre fichier vient d'échouer dans ce dossier.
+            forget()
+            assertEquals(Destination.SAME_CONTENT, assertThrows(DriveException::class.java) { arrange("a") }.reason)
+            assertEquals("A_2.MP4", arrange("b"))
+        }
+        leaving.clear()
+        destination.forget(first.folderId)
+        assertEquals("envoi fini ou abandonné : plus rien n'est réservé", "A.MP4", arrange("a"))
+    }
+
+    @Test
+    fun `exemplaire a controler apres un autre, il a son propre delai`() {
+        var time = 0L
+        val client = DriveClient(tokens, drive.url, UploadControl()) { http }
+        val check = LooseCheck(queue, client, Destination(queue, client) { false }, journal, waitMs = 100, pollMs = 1) { time }
+        fun unknown(name: String) = UploadState(
+            runId = "", sourceUri = "", name = name, mimeType = "video/mp4", parentId = ROOT, startedAtMs = 1, size = 10,
+            sha256 = "0".repeat(64), sessionUri = "${drive.url}session?upload_id=inconnu",
+        )
+        queue.leave(unknown("A.MP4"))
+        assertFalse(check.isOver())
+        time = 90
+        queue.leave(unknown("B.MP4"))
+        assertFalse(check.isOver())
+        time = 110
+        assertFalse("B.MP4 vient d'arriver", check.isOver())
+        assertEquals(listOf("B.MP4"), queue.state.value.loose.map { it.upload.name })
+        time = 190
+        assertTrue(check.isOver())
+        assertTrue(queue.state.value.loose.isEmpty())
+    }
+
+    @Test
+    fun `exemplaire sans empreinte connue, jamais renomme, et dit`() {
+        add(hashed("A.MP4", 5_000))
+        runner().run()
+        queue.leave(queue.state.value.items.single().upload.copy(attemptId = "autre", sha256 = null, expectedSha256 = null))
+        queue.modify(queue.state.value.items.single().id) { it.copy(upload = it.upload.copy(fileId = null)) }
+        val outcome = runner().run()
+        assertEquals(setOf("A.MP4"), remote())
+        assertTrue(outcome.message, "n'a pas pu contrôler « A.MP4 »" in outcome.message)
+    }
+
+    @Test
+    fun `fichier abime que Google refuse de renommer, appli tuee a n'importe quelle ecriture, jamais oublie`() {
+        for (writes in 1..12) {
+            drive.files.clear()
+            drive.onData.clear()
+            persistence = MemoryPersistence()
+            queue = UploadQueue(persistence)
+            add(hashed("A.MP4", 5_000))
+            drive.onData += { session, body -> session.received.write(corrupted(body)); drive.finish(session); drive.status(session) }
+            drive.renameFailure = { error(403, "insufficientFilePermissions") }
+            persistence.writesLeft = writes
+            runner().run()
+            val wrong = drive.files.values.filter { it.name in wrongNames() }
+            val known = persistence.saved.items.single().upload
+            wrong.forEach { file ->
+                assertTrue("tuée après $writes écritures", known.fileId == file.id || known.attemptId == file.attempt || known.damaged.any { it.id == file.id })
+            }
+        }
+    }
+
+    @Test
+    fun `fichier mis a la corbeille avant que son empreinte soit connue, abime, il perd son nom`() {
+        add(hashed("A.MP4", 20_000, "Dolly"))
+        val normal = drive.describe
+        drive.onData += { session, body ->
+            session.received.write(corrupted(body))
+            val file = drive.finish(session)
+            drive.folders.getValue(session.parent).trashed = true
+            var hidden = 1
+            drive.describe = { if (it.id == file.id && hidden-- > 0) normal(it).replace(Regex(",\"sha256Checksum\":\"[0-9a-f]+\""), "") else normal(it) }
+            drive.status(session)
+        }
+        runner(slow).run()
+        assertTrue("${wrongNames()}", wrongNames().isEmpty())
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    @Test
+    fun `reponse perdue puis fichier du SSD change, l'exemplaire abime perd son nom`() {
+        add(file("A.MP4", 20_000))
+        val source = sources.getValue("ssd:A.MP4")
+        drive.onData += { session, body ->
+            session.received.write(corrupted(body))
+            drive.finish(session)
+            error(503, "backendError")
+        }
+        repeat(400) { drive.onQuestion += { _ -> if (source.content.size == 21_000) null else error(503, "backendError") } }
+        onSource = { if (drive.files.isNotEmpty() && source.content.size == 20_000) { source.content = Random(9).nextBytes(21_000); source.modified = 2_000 } }
+        runner(slow).run()
+        assertTrue("${wrongNames()}", wrongNames().isEmpty())
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    @Test
+    fun `retrait ou file videe apres un envoi abime sans reponse, le prochain envoi le controle`() {
+        for (forget in listOf<() -> Unit>({ queue.remove(setOf(queue.state.value.items.last().id)) }, { queue.clear() })) {
+            add(hashed("A.MP4", 20_000))
+            lateinit var stopped: QueueRunner
+            drive.onData += { session, body ->
+                session.received.write(corrupted(body))
+                drive.finish(session)
+                stopped.stop()
+                error(503, "backendError")
+            }
+            stopped = runner()
+            assertEquals(QueueStatus.STOPPED, stopped.run().status)
+            assertEquals(listOf("A.MP4"), wrongNames())
+            forget()
+            // Appli fermée entre-temps.
+            queue = UploadQueue(persistence)
+            assertTrue(QueueRunner.damagedInDrive(emptyList(), queue.state.value.loose).orEmpty().contains("n'a pas pu contrôler « A.MP4 »"))
+            add(hashed("B.MP4", 10))
+            runner().run()
+            assertTrue("${wrongNames()}", wrongNames().isEmpty())
+            queue.clear()
+            drive.files.clear()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `fichier qui attend le meme contenu, un seul envoi a la fois, il laisse passer celui qu'il attend`() {
+        val content = Random(5).nextBytes(20_000)
+        // Le délai des essais, puis celui de l'appli. Celui qui attend est avant ou après l'autre dans la file.
+        for (retryMs in listOf(config.retryBaseMs, QueueConfig().retryBaseMs)) for (waitsFirst in listOf(true, false)) {
+            queue = UploadQueue(MemoryPersistence())
+            listOf(drive.files, drive.sessions).forEach { it.clear() }
+            started.clear()
+            for (name in listOf("A.MP4", "B.MP4")) {
+                sources["ssd:$name"] = MemorySource(content)
+                add(PlannedFile(listOf("Dolly"), name, listOf(SourcePart("ssd:$name", 20_000)), 20_000, 1_000, "video/mp4", FakeDrive.sha256(content)))
+            }
+            // Une horloge qui avance à chaque regard : l'ordre de passage décide, pas la vitesse de l'ordinateur.
+            val time = AtomicLong(1_000_000)
+            val waiting = queue.state.value.items.let { if (waitsFirst) it.first() else it.last() }
+            queue.modify(waiting.id) { it.copy(retryAtMs = 1_000_000 + retryMs) }
+            drive.onData += { session, body ->
+                session.received.write(body)
+                // Sa liste a du retard : le second ne peut pas le reconnaître.
+                drive.notListedYet += drive.finish(session).id
+                drive.status(session)
+            }
+            // Vérification impossible, jusqu'à ce que l'attente du second ait eu le temps de se répéter.
+            val launches = AtomicInteger()
+            drive.getFailure = { error(503, "backendError") }
+            onSource = { if (launches.incrementAndGet() >= 8) drive.getFailure = null }
+            val runner = QueueRunner(
+                queue, support, tokens, { _, _, _ -> }, journal, config.copy(maxAttempts = 50, retryBaseMs = retryMs, retryMaxMs = 40 * retryMs),
+                drive.url, now = { time.addAndGet(maxOf(5, retryMs / 20)) },
+            ) { http }
+            // Téléphone chaud, ou Google qui demande de ralentir : un seul fichier à la fois.
+            runner.limit.hot = true
+            val watch = thread { try { Thread.sleep(12_000); runner.stop() } catch (_: InterruptedException) { } }
+            val outcome = runner.run()
+            watch.interrupt()
+            assertEquals("délai $retryMs, attend en premier : $waitsFirst, ${started.size} départs", QueueStatus.FINISHED, outcome.status)
+            assertEquals(1, drive.files.size)
+            assertEquals(ItemStatus.ALREADY_THERE, queue.item(waiting.id)?.status)
+        }
+    }
+
+    @Test
+    fun `recu sans verification et absent de la liste, le meme contenu attend au lieu de partir en double`() {
+        val destination = Destination(queue, DriveClient(tokens, drive.url, UploadControl()) { http }) { false }
+        add(file("A.MP4", 10))
+        val received = queue.modify(queue.state.value.items.single().id) {
+            it.copy(upload = it.upload.copy(fileId = "fichier-pas-liste", sha256 = "a".repeat(64), parentId = ROOT))
+        }!!
+        val other = received.copy(id = 99, name = "B.MP4", upload = received.upload.copy(fileId = null))
+        assertEquals(Destination.SAME_CONTENT, assertThrows(DriveException::class.java) { destination.arrange(other, other.upload) }.reason)
+        // Un autre contenu n'attend personne.
+        assertTrue(destination.arrange(other, other.upload.copy(sha256 = "b".repeat(64))) is Arrangement.Send)
     }
 
     @Test
