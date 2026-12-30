@@ -139,7 +139,8 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
     val presence = rememberPresence(active = !running)
     val free = ui.busy == null && !running
     val operation = ui.operation
-    val plugged = ui.plugged
+    // Le voyant de la carte la voit parfois avant le bilan : ne pas dire « aucune carte » à côté de « Branchée ».
+    val plugged = if (ui.plugged == PluggedCard.Absent && presence.card == true) PluggedCard.Unchecked else ui.plugged
     // Le bilan ou la reprise ne concernent que leur carte. Une autre a pu être branchée depuis.
     val otherCard = plugged is PluggedCard.Known && !plugged.isLast
 
@@ -156,8 +157,8 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
                 DepartureNotice(departure, copying = false, onReconnect)
             }
             // D'abord la carte branchée : peut-elle être formatée ?
-            val answered = showsVerdict(ui, supports.hasCard, running)
-            if (answered) CardVerdict(plugged)
+            val answered = showsVerdict(ui, plugged, supports.hasCard, running)
+            if (answered) CardVerdict(plugged, supports.cardName ?: presence.cardName)
             ui.interrupted?.let { Interrupted(it, run, otherCard, answered) }
             if (safety != null) LastBackup(ui, operation, safety, run)
             // Arrêt avant tout début de copie : la seule explication est ici.
@@ -176,7 +177,7 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
 }
 
 /** Sans carte branchée, le voyant de la carte suffit, sauf si le bilan d'une autre peut prêter à confusion. */
-private fun showsVerdict(ui: BackupUi, hasCard: Boolean, running: Boolean): Boolean = when (val plugged = ui.plugged) {
+private fun showsVerdict(ui: BackupUi, plugged: PluggedCard, hasCard: Boolean, running: Boolean): Boolean = when (plugged) {
     PluggedCard.Absent -> ui.operation?.safety != null
     // La reprise dit déjà « Ne pas formater » pour cette carte.
     is PluggedCard.Known -> ui.error != EMPTY_CARD && !(plugged.isLast && ui.interrupted != null)
@@ -245,8 +246,10 @@ private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, r
     // Écrit à la fin de la copie : l'envoi a pu avancer depuis, et le conseil changer.
     val outdated = setOf(safety.advice, safety.copy(sent = 0, sendFailed = 0).advice, SEND_STARTS, SEND_CONTINUES)
     val lines = run?.message.orEmpty().lines().filter { it.isNotBlank() && it !in outdated && withoutFormatPermission(it) == it }
-    val isPlugged = (ui.plugged as? PluggedCard.Known)?.isLast == true
-    SectionTitle("Dernière sauvegarde")
+    val plugged = ui.plugged as? PluggedCard.Known
+    val isPlugged = plugged?.isLast == true
+    val otherCard = plugged?.isLast == false
+    SectionTitle(if (otherCard) "Dernière sauvegarde : une autre carte" else "Dernière sauvegarde")
     Panel {
         Column {
             Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
@@ -255,16 +258,22 @@ private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, r
         HorizontalDivider(color = EsamColors.grid)
         CopyPlace(
             "SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}",
-            if (safety.complete) Tone.SUCCESS else Tone.WARNING,
+            if (safety.complete) reached(otherCard) else Tone.WARNING,
             // Réussite : la première phrase détaille ce nombre, ou ne fait que le répéter. Sinon, elle dit quoi faire.
             lines.firstOrNull()?.takeIf { safety.complete && NOTHING_MORE !in it },
         )
-        CopyPlace("Drive : ${driveText(safety, lost = operation.lost.count { it in operation.hashes })}", driveTone(safety))
+        CopyPlace(
+            "Drive : ${driveText(safety, lost = operation.lost.count { it in operation.hashes })}",
+            driveTone(safety).let { if (it == Tone.SUCCESS) reached(otherCard) else it },
+        )
         MessageLines(lines.drop(if (safety.complete) 1 else 0))
         // Branchée, sa réponse est déjà en tête d'écran.
         if (!isPlugged) MessageLines(listOf(awayAdvice(operation, safety, ui.cards)))
     }
 }
+
+/** Une autre carte est branchée : sans vert, rien ici ne peut passer pour son verdict. */
+private fun reached(otherCard: Boolean) = if (otherCard) Tone.INFO else Tone.SUCCESS
 
 /** Le SSD relu passe avant le souvenir du téléphone : un fichier a pu en disparaître. */
 private fun awayAdvice(operation: Operation, safety: CardSafety, cards: List<CardBalance>): String =

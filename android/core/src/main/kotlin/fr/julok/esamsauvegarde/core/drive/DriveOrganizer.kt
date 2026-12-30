@@ -99,7 +99,10 @@ class DriveOrganizer(
     /** Retourne le nom réellement donné. L'extension d'origine est gardée : sans elle, la vidéo ne s'ouvrirait plus. */
     fun rename(id: String, input: String): String {
         val file = checked(id)
+        // Sous un autre nom, quelqu'un s'en servirait, et l'appli le compterait de nouveau comme une copie.
+        if (SET_ASIDE in file.name) throw refused("Ce fichier est abîmé : il garde son nom pour que personne ne s'en serve. Mettez-le à la corbeille.")
         val name = keepExtension(input.trim(), file.name)
+        if (SET_ASIDE in name) throw refused("Ce nom est réservé aux fichiers abîmés. Choisissez-en un autre.")
         if (name == file.name) return name
         if (!file.canRename) throw refused("Votre compte n'a pas le droit de renommer ce fichier.")
         val others = file.parents.firstOrNull()?.let { client.listChildren(client.getItem(it)) }.orEmpty()

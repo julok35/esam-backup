@@ -5,6 +5,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.SET_ASIDE
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
 import java.io.IOException
@@ -31,10 +32,14 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     @Synchronized
     fun arrange(item: QueueItem, state: UploadState): UploadState? {
         val content = contentOf(item.folderId)
+        // Un fichier marqué abîmé ne tient jamais lieu de copie, même si son contenu est bon : l'appli demande de le supprimer.
+        val refused = queue.state.value.items.flatMapTo(HashSet()) { other -> other.upload.damaged.map { it.id } }
+        fun DriveItem.isCopy() = !isSetAside && id !in refused && holds(state)
         // La liste montre parfois encore un fichier tout juste mis à la corbeille : Drive, interrogé sur lui seul, fait foi.
-        if (content.items.any { it.holds(state) && existing(it.id) != null }) return null
-        content.items.removeAll { it.holds(state) }
-        if (content.moved.any { it.holds(state) && existing(it.id) != null }) return null
+        fun DriveItem.isStillCopy() = isCopy() && existing(id).let { it != null && !it.isSetAside }
+        if (content.items.any { it.isStillCopy() }) return null
+        content.items.removeAll { it.isCopy() }
+        if (content.moved.any { it.isStillCopy() }) return null
         val files = content.items.filterNot { it.isFolder }
         // Drive calcule encore l'empreinte de ce fichier : attendre plutôt que d'envoyer un double.
         if (files.any { it.sha256 == null && isNameOf(item.name, it.name) && (it.size == null || it.size == state.size) }) {
@@ -77,7 +82,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     fun setAside(copy: DamagedCopy): Boolean {
         val dot = copy.name.lastIndexOf('.').takeIf { it > 0 } ?: copy.name.length
         return try {
-            client.rename(copy.id, copy.name.substring(0, dot) + DAMAGED + copy.name.substring(dot))
+            client.rename(copy.id, copy.name.substring(0, dot) + SET_ASIDE + copy.name.substring(dot))
             true
         } catch (e: IOException) {
             // Supprimé de Drive entre-temps : plus personne ne peut s'y tromper.
@@ -155,10 +160,10 @@ internal class Destination(private val queue: UploadQueue, private val client: D
             client.getItem(id)
         } catch (e: DriveException) {
             if (e.httpCode != 404) throw e
-            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez-le ou son accès, puis reprenez l'envoi. $ELSEWHERE")
+            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $ELSEWHERE")
         }
         if (item.trashed) throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi. $ELSEWHERE")
-        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable du Drive, puis reprenez l'envoi. $ELSEWHERE")
+        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi. $ELSEWHERE")
         return item
     }
 
@@ -168,8 +173,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         const val TARGET_UNAVAILABLE = "targetUnavailable"
 
         /** La file garde le dossier choisi au départ : en choisir un autre ailleurs ne change rien pour elle. */
-        private const val ELSEWHERE = "Pour un autre dossier : videz la file, puis relancez l'envoi vers le nouveau."
-        private const val DAMAGED = " (abîmé, ne pas utiliser)"
+        private const val ELSEWHERE = "Pour un autre dossier : appuyez sur « Vider la file », puis relancez l'envoi vers le nouveau."
         private val SHIFTED = Regex("_\\d{1,6}")
     }
 }

@@ -136,10 +136,13 @@ internal fun StatusLine(text: String, tone: Tone, modifier: Modifier = Modifier,
 /** Message du moteur, une phrase par ligne. « Ne pas formater » ne doit jamais se perdre au milieu du texte. */
 @Composable
 internal fun MessageLines(lines: List<String>) = lines.filter { it.isNotBlank() }.forEach { line ->
-    if (line.startsWith(DO_NOT_FORMAT)) StatusLine(line, Tone.WARNING, style = MaterialTheme.typography.titleMedium) else Body(line)
+    if (line.startsWith(DO_NOT_FORMAT) || KEEP_ALL_CARDS in line) StatusLine(line, Tone.WARNING, style = MaterialTheme.typography.titleMedium) else Body(line)
 }
 
 private const val DO_NOT_FORMAT = "Ne pas formater"
+
+/** Consigne du moteur quand les fiches des cartes ne se lisent plus. */
+internal const val KEEP_ALL_CARDS = "Gardez toutes les cartes"
 
 internal val Tone.icon: Int
     get() = when (this) {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
@@ -27,6 +28,7 @@ import fr.julok.esamsauvegarde.ui.files
 internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
     val context = LocalContext.current
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
+    val supports by CopyModel.state.collectAsStateWithLifecycle()
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var mobile by rememberSaveable { mutableStateOf(false) }
     val unsent = ui.unsent.entries.toList()
@@ -46,8 +48,9 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
     ) {
         ScrollBody {
             ui.error?.let { Notice(it, ui.errorTone) }
-            CardVerdict(verdictFor(ui.plugged, prepared))
+            CardVerdict(verdictFor(ui.plugged, prepared), supports.cardName ?: prepared.fingerprint.volumeName.ifBlank { null })
             CardChanged(ui.plugged, prepared)
+            SsdWarning(prepared)
             Panel {
                 if (!unreadable) Body("Rien de nouveau : tout ce qui a été lu sur la carte est déjà sur le SSD.")
                 CardContent(prepared)
@@ -81,6 +84,12 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
 
 private val BackupTarget.shortName get() = path.joinToString("/")
 
-/** Le bilan de l'analyse sert en attendant la lecture suivante, mais jamais pour autoriser à formater. */
-internal fun verdictFor(plugged: PluggedCard, prepared: PreparedBackup): PluggedCard =
-    if (plugged == PluggedCard.Unchecked && !prepared.balance.canFormat) PluggedCard.Known(prepared.balance, isLast = false) else plugged
+/**
+ * Le bilan de l'analyse sert en attendant la lecture suivante, mais jamais pour autoriser à formater. « Absente » date
+ * d'avant l'analyse : une carte vraiment retirée ferme cet écran.
+ */
+internal fun verdictFor(plugged: PluggedCard, prepared: PreparedBackup): PluggedCard = when {
+    plugged != PluggedCard.Unchecked && plugged != PluggedCard.Absent -> plugged
+    prepared.balance.canFormat -> PluggedCard.Unchecked
+    else -> PluggedCard.Known(prepared.balance, isLast = false)
+}

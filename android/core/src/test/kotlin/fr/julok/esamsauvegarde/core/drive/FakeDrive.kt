@@ -1,7 +1,12 @@
 package fr.julok.esamsauvegarde.core.drive
 
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.security.MessageDigest
 import java.util.Collections
+import javax.net.ServerSocketFactory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +22,7 @@ import okhttp3.HttpUrl
 import okio.Buffer
 
 /** Imitation de Drive, qui garde réellement les octets reçus pour comparer le contenu final. */
-class FakeDrive : AutoCloseable {
+class FakeDrive(prompt: Boolean = false) : AutoCloseable {
     class StoredFile(
         val id: String, @Volatile var name: String, @Volatile var parent: String, val attempt: String?, val content: ByteArray,
         /** Dossier noté par l'appli au premier déplacement. */
@@ -78,6 +83,7 @@ class FakeDrive : AutoCloseable {
     val url: HttpUrl get() = server.url("/")
 
     init {
+        if (prompt) server.serverSocketFactory = PromptSockets
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = synchronized(this@FakeDrive) { answer(request) }
 
@@ -227,6 +233,21 @@ class FakeDrive : AutoCloseable {
     }
 
     override fun close() = server.close()
+
+    /** Répond sans attendre d'avoir plus à dire : sinon chaque réponse coûte 40 ms. */
+    private object PromptSockets : ServerSocketFactory() {
+        private class Prompt : ServerSocket() {
+            override fun accept(): Socket = Socket().also {
+                implAccept(it)
+                it.tcpNoDelay = true
+            }
+        }
+        override fun createServerSocket(): ServerSocket = Prompt()
+        override fun createServerSocket(port: Int) = createServerSocket(port, 50, null)
+        override fun createServerSocket(port: Int, backlog: Int) = createServerSocket(port, backlog, null)
+        override fun createServerSocket(port: Int, backlog: Int, address: InetAddress?): ServerSocket =
+            Prompt().apply { bind(InetSocketAddress(address, port), backlog) }
+    }
 
     companion object {
         private val PARENT = Regex("'([^']+)' in parents")

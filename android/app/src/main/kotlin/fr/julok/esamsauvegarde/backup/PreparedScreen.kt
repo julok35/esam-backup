@@ -26,12 +26,14 @@ import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import fr.julok.esamsauvegarde.core.naming.nameKey
 import fr.julok.esamsauvegarde.core.naming.normalizeInterventionName
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.ui.Answer
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.ChoiceChip
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.Field
 import fr.julok.esamsauvegarde.ui.InterventionFields
+import fr.julok.esamsauvegarde.ui.KEEP_ALL_CARDS
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.Panel
@@ -82,6 +84,7 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
         ScrollBody {
             ui.error?.let { Notice(it, ui.errorTone) }
             CardChanged(ui.plugged, prepared)
+            SsdWarning(prepared)
             Summary(prepared)
             CardWarnings(prepared)
             ui.interrupted?.let {
@@ -139,7 +142,7 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
 private fun Summary(prepared: PreparedBackup) = Panel {
     val summary = prepared.plan.summary
     val toCopy = summary.copy + summary.hashThenDecide
-    Text("${files(toCopy.count)} à copier, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
+    Text("${files(toCopy.count)} ${if (summary.hashThenDecide.count > 0) "à copier ou à contrôler" else "à copier"}, ${formatBytes(toCopy.bytes)}", color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
     if (summary.skipQuick.count > 0) Detail("Déjà sur le SSD : ${number(summary.skipQuick.count)}.")
     CardContent(prepared)
 }
@@ -159,6 +162,14 @@ internal fun CardContent(prepared: PreparedBackup) {
     Detail((if (counts.isEmpty()) "" else "${counts.joinToString(", ")}. ") + "Comparez avec l'appareil : s'il en montre plus, rebranchez la carte et analysez de nouveau.")
 }
 
+/** Le SSD n'a plus tout son suivi. En tête : une carte formatée entre-temps ne se rattrape pas. */
+@Composable
+internal fun SsdWarning(prepared: PreparedBackup) {
+    val warning = prepared.warning ?: return
+    if (KEEP_ALL_CARDS in warning) Answer(KEEP_ALL_CARDS, Tone.WARNING, warning.replace("$KEEP_ALL_CARDS.", "").trim())
+    else Notice(warning, Tone.WARNING)
+}
+
 /** Ce qu'il faut savoir avant de démarrer. */
 @Composable
 internal fun CardWarnings(prepared: PreparedBackup) {
@@ -166,7 +177,6 @@ internal fun CardWarnings(prepared: PreparedBackup) {
     if (prepared.scan.unreadable.isNotEmpty()) {
         Notice("Illisible sur la carte : ${prepared.scan.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis analysez de nouveau.")
     }
-    prepared.warning?.let { Notice(it, Tone.WARNING) }
     prepared.known?.let(::assessCardHealth)?.reasons?.forEach { Notice(it.userMessage, Tone.WARNING) }
 }
 

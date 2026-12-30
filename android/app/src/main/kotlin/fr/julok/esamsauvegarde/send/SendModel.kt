@@ -93,8 +93,8 @@ internal object SendModel {
     private val turn = Mutex()
     private val mutable = MutableStateFlow(SendUi())
     private val openedQueue = MutableStateFlow<UploadQueue?>(null)
-    private const val NOT_OPENED = "Impossible d'ouvrir la file d'envoi : rien ne part vers Drive. Libérez de la place dans le " +
-        "téléphone, puis fermez et rouvrez l'appli. Gardez les cartes en attendant."
+    private const val NOT_OPENED = "La file d'envoi ne s'ouvre pas : rien ne part vers Drive. Gardez les cartes. Libérez de la " +
+        "place dans le téléphone, puis rouvrez l'onglet Envoi."
     private val http by lazy { DriveClient.newHttpClient() }
 
     val state: StateFlow<SendUi> = mutable.asStateFlow()
@@ -107,12 +107,14 @@ internal object SendModel {
             val queue = try {
                 QueueStore.get(context)
             } catch (_: SQLException) {
-                // Téléphone plein, le plus souvent. Sans ceci l'appli se fermerait, et une copie avec elle. L'écran attend
-                // la file sans rien montrer d'autre : la notification le dit aussi.
+                // Téléphone plein, le plus souvent. Sans ceci l'appli se fermerait, et une copie avec elle. L'écran le
+                // dit, et la notification aussi : on peut être dans un autre onglet.
                 mutable.update { it.copy(error = NOT_OPENED) }
                 RunNotifications.ensureChannels(context)
                 return@launch RunNotifications.actionNeeded(context, RunKind.QUEUE, NOT_OPENED)
             }
+            // Rouverte après un échec : l'ancien message serait faux.
+            mutable.update { if (it.error == NOT_OPENED) it.copy(error = null) else it }
             openedQueue.value = queue
             // Appli visible, donc Android accepte : sans attendre l'essai suivant, qui peut être lointain.
             val item = queue.state.value.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return@launch
@@ -121,6 +123,12 @@ internal object SendModel {
                 SendJobService.schedule(context, queue)
             }
         }
+    }
+
+    /** Après un échec d'ouverture. L'effacement du message montre que l'appui a compté. */
+    fun reopen(context: Context) {
+        mutable.update { it.copy(error = null) }
+        open(context)
     }
 
     /** Recommence le choix, directement dans les interventions de l'année si le SSD est rangé par l'appli. */
@@ -252,6 +260,15 @@ internal object SendModel {
     fun resume(context: Context) = act("Reprise...") {
         val queue = QueueStore.get(context)
         queue.updateSettings { it.copy(paused = false, blockedBy = null) }
+        queue.retryNow()
+        schedule(context, queue)
+    }
+
+    /** Drive vient d'être reconnecté : l'envoi que Google avait arrêté repart. Une pause demandée reste une pause. */
+    fun reconnected(context: Context) = act("Reprise...") {
+        val queue = QueueStore.get(context)
+        queue.updateSettings { it.copy(blockedBy = null) }
+        if (queue.state.value.settings.paused) return@act null
         queue.retryNow()
         schedule(context, queue)
     }

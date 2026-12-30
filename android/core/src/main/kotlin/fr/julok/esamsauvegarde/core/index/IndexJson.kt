@@ -37,6 +37,8 @@ private fun StringBuilder.appendEntry(entry: IndexEntry) {
     append(",\"importedAt\":").appendJsonString(entry.importedAt)
     entry.cardId?.let { append(",\"cardId\":").appendJsonString(it) }
     entry.parts?.let { append(",\"parts\":").append(it) }
+    // Inconnu de l'appli web, qui l'ignore.
+    entry.cardPath?.let { append(",\"cardPath\":").appendJsonString(it) }
     append('}')
 }
 
@@ -80,6 +82,7 @@ private fun readEntry(element: JsonElement): IndexEntry {
         importedAt = fields.string("importedAt", "date d'import invalide"),
         cardId = if ("cardId" in fields) fields.string("cardId", "carte invalide") else null,
         parts = if ("parts" in fields) fields.parts() else null,
+        cardPath = if ("cardPath" in fields) fields.string("cardPath", "chemin sur la carte invalide") else null,
     )
     entryProblem(entry)?.let { throw BadEntryException(it) }
     return entry

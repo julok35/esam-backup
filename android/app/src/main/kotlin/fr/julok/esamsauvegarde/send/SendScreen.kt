@@ -63,6 +63,7 @@ import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.run.RunState
 import fr.julok.esamsauvegarde.run.lane
+import fr.julok.esamsauvegarde.ui.Answer
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.ConfirmDialog
 import fr.julok.esamsauvegarde.ui.Detail
@@ -116,7 +117,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
     val runs by RunHub.runs.collectAsStateWithLifecycle()
     val connect = rememberDriveConnect()
     // L'accord redonné, il n'y a plus rien à décider : l'envoi repart sans un appui de plus.
-    val reconnect = rememberReconnect { SendModel.resume(context) }
+    val reconnect = rememberReconnect { SendModel.reconnected(context) }
     val pickSsd = rememberSsdPicker()
     val free = ui.busy == null
     val connected = drive.folder != null
@@ -151,6 +152,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
         pinned = header,
         action = {
             when {
+                queue == null && ui.error != null -> MainAction("Réessayer") { SendModel.reopen(context) }
                 queue == null -> Detail("Ouverture de la file d'envoi...")
                 supports.ssdQuestion != null -> SsdAnswers(free, pickSsd)
                 !connected -> MainAction("Se connecter à Drive", connecting == null, connecting, connect)
@@ -160,7 +162,10 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
             }
         },
     ) {
-        if (queue == null) return@ScreenFrame
+        if (queue == null) {
+            ui.error?.let { ScrollBody { Answer("Envoi impossible", Tone.FAILURE, it) } }
+            return@ScreenFrame
+        }
         if (queue.items.isEmpty() && coming == null) {
             ScrollBody {
                 ui.error?.let { Notice(it) }
@@ -198,10 +203,8 @@ private fun headerWord(settings: QueueSettings, sending: RunState?, standing: St
     sending?.needsAction == true -> "En pause"
     standing?.needsResume == true -> if (settings.paused && settings.blockedBy == null) "En pause" else "Envoi arrêté"
     standing != null -> "En attente"
-    active || failures.isEmpty() -> null
-    failures.any { !it.settled } -> "Envoi incomplet"
-    // La ligne d'avancement compte encore l'ancienne copie en échec : la bonne est arrivée.
-    else -> "Rien à refaire"
+    !active && failures.any { !it.settled } -> "Envoi incomplet"
+    else -> null
 }
 
 /** Ce qui fait avancer la file d'abord, un nouvel envoi ensuite. */

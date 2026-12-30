@@ -54,5 +54,7 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 - Si le même contenu a un autre exemplaire dans Drive, il est décompté aussi, par prudence. Le renvoyer suffit.
 - Pas de mise à la corbeille sans le SSD qui a servi pour la carte : l'appli doit d'abord corriger sa fiche.
   Avec un autre SSD, elle refuse aussi, si ce téléphone se souvient encore de l'envoi de cette carte.
+- Un fichier que l'appli a nommé « (abîmé, ne pas utiliser) » garde ce nom : elle refuse de le renommer. Même déplacé,
+  il ne compte jamais comme une copie. Il peut être mis à la corbeille.
 - Fichier déplacé, puis son premier dossier supprimé et la file d'envoi vidée : un renvoi en ferait un second exemplaire.
 - Les vitesses d'avant la version `0.9.0-lot5` n'ont ni appareil ni matériel : elles ne sont pas comparées par ces critères.

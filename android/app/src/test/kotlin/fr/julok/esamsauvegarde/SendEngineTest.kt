@@ -15,6 +15,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 import fr.julok.esamsauvegarde.backup.BackupMemory
+import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.Operation
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardSafety
@@ -50,6 +51,7 @@ import java.io.File
 import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -202,6 +204,26 @@ class SendEngineTest {
         waitUntil { SendModel.state.value.error != null && notifications.allNotifications.isNotEmpty() }
         val shown = notifications.allNotifications.single()
         assertTrue("${shown.extras.getCharSequence(Notification.EXTRA_TEXT)}".contains("file d'envoi"))
+    }
+
+    @Test
+    fun `file impossible a ouvrir pendant la copie, reconnexion et donnees mobiles ne ferment pas l'appli`() {
+        File(context.noBackupFilesDir, "envoi.db").mkdirs()
+        val target = BackupTarget("2026", "2026-10-18 Dolly - Mont Granier", "Drone")
+        BackupMemory(context).operation = Operation(target, "2026-10-18T10:00:00.000Z", "carte", send = true)
+        val crash = AtomicReference<Throwable?>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crash.set(e) }
+        try {
+            for (action in listOf(BackupModel::reconnected, BackupModel::allowMobileData)) {
+                BackupModel.leave()
+                action(context)
+                waitUntil { crash.get() != null || BackupModel.state.value.error != null }
+                assertNull(crash.get())
+            }
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
     }
 
     @Test

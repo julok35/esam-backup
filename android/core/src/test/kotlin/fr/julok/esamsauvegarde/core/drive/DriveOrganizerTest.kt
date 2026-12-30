@@ -102,6 +102,16 @@ class DriveOrganizerTest {
     }
 
     @Test
+    fun `fichier marque abime, il garde sa marque, et personne d'autre ne la prend`() {
+        entries["faux"] = Entry("faux", "DJI_3 (abîmé, ne pas utiliser).MP4", "a")
+        assertRefused("abîmé") { organizer.rename("faux", "DJI_3") }
+        assertRefused("réservé") { organizer.rename("f1", "DJI_1 (abîmé, ne pas utiliser)") }
+        assertTrue(writes.isEmpty())
+        assertEquals(1, organizer.move(listOf("faux"), client.getItem("b")).done)
+        assertEquals("b" to "DJI_3 (abîmé, ne pas utiliser).MP4", entries.getValue("faux").let { it.parent to it.name })
+    }
+
+    @Test
     fun `un dossier et un fichier d'un collegue ne sont jamais modifies`() {
         assertRefused("dossier") { organizer.rename("a", "X") }
         assertRefused("pas envoyé par l'appli") { organizer.rename("autre", "X") }

@@ -37,7 +37,7 @@ class CardBook(private val ssd: BackupStore) {
     fun load(): List<CardRecord>? = synchronized(LOCK) {
         // Sous verrou : pendant une écriture, les deux exemplaires lus l'un après l'autre pourraient sembler abîmés.
         val texts = texts()
-        val cards = if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
+        val cards = if (texts.isEmpty() || isFirstWriteCut()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
         cards?.without(ssd.withdrawn)
     }
 
@@ -50,7 +50,7 @@ class CardBook(private val ssd: BackupStore) {
      */
     fun withdraw(hashes: Set<String>): Boolean = synchronized(LOCK) {
         val texts = texts()
-        if (hashes.isEmpty() || texts.isEmpty()) return true
+        if (hashes.isEmpty() || texts.isEmpty() || isFirstWriteCut()) return true
         if (texts.any(::isOtherVersion)) return false
         val copies = texts.map(::parse)
         val cards = copies.firstNotNullOfOrNull { it } ?: return false
@@ -79,6 +79,16 @@ class CardBook(private val ssd: BackupStore) {
             val old = card.onDrive == null && card.status != CardStatus.SAVED
             if (old && (card.id in owners || index.none { it.cardId == card.id })) card.copy(status = CardStatus.SAVED) else card
         }
+    }
+
+    /**
+     * Toute première écriture coupée à moitié : le second exemplaire n'a jamais existé, et le premier n'est que le
+     * début d'un texte de l'appli. Aucune fiche n'a pu se perdre, et la croire abîmée bloquerait toutes les cartes.
+     */
+    private fun isFirstWriteCut(): Boolean {
+        if (ssd.readSystem(COPY_NAME) != null) return false
+        val text = ssd.readSystem(FILE_NAME) ?: return false
+        return parse(text) == null && (text.startsWith(BEGINNING) || BEGINNING.startsWith(text))
     }
 
     /** Fiches entières, écrites par une version plus récente : à ne pas remplacer par un ancien exemplaire. */
@@ -229,6 +239,7 @@ class CardBook(private val ssd: BackupStore) {
         const val FILE_NAME = "cartes.json"
         const val COPY_NAME = "cartes.copie.json"
         const val VERSION = 1
+        const val BEGINNING = "{\"version\":$VERSION,\"cards\":["
 
         /** La fin d'un envoi et la fin d'une copie peuvent écrire une fiche au même moment. */
         val LOCK = Any()

@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.core.queue
 
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
+import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
@@ -127,6 +128,23 @@ class QueueRunnerTest {
         assertEquals(setOf("Dolly/A.MP4", "Dolly/B.MP4", "Dolly/C.MP4"), remote())
         assertEquals(3, drive.sessions.size)
         assertEquals(listOf(ItemStatus.ALREADY_THERE, ItemStatus.ALREADY_THERE, ItemStatus.SENT), statuses().drop(2))
+    }
+
+    @Test
+    fun `meme contenu venu de deux SSD vers le meme dossier, envoye une seule fois`() {
+        // Le premier traîne assez pour que l'autre parte à côté.
+        drive.onOpen += { Thread.sleep(200); error(503, "backendError") }
+        val content = Random(5).nextBytes(20_000)
+        val sha256 = FakeDrive.sha256(content)
+        val copies = listOf("A.MP4", "B.MP4").map { name ->
+            val uri = "ssd:$name"
+            sources[uri] = MemorySource(content)
+            PlannedFile(listOf("Dolly"), name, listOf(SourcePart(uri, 20_000)), 20_000, 1_000, "video/mp4", sha256)
+        }
+        add(*copies.toTypedArray())
+        runner().run()
+        assertEquals(setOf(ItemStatus.SENT, ItemStatus.ALREADY_THERE), statuses().toSet())
+        assertEquals("Drive le garde en double", 1, drive.files.size)
     }
 
     @Test
@@ -565,6 +583,30 @@ class QueueRunnerTest {
         assertEquals(setOf("A (abîmé, ne pas utiliser).MP4", "A_2.MP4", "B.MP4"), remote())
     }
 
+    @Test
+    fun `bon contenu sous un nom marque abime, il ne compte pas comme deja la`() {
+        // Le nom d'une copie disparue du SSD a servi à un autre fichier : arrivé juste, il a été pris pour faux.
+        val good = fromCard("A.MP4", 5_000)
+        drive.files["f1"] = FakeDrive.StoredFile("f1", "A (abîmé, ne pas utiliser).MP4", ROOT, null, sources.getValue("ssd:A.MP4").content)
+        add(good)
+        runner().run()
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+        assertEquals(setOf("A (abîmé, ne pas utiliser).MP4", "A.MP4"), remote())
+    }
+
+    @Test
+    fun `bon contenu que l'appli demande de supprimer de Drive, il ne compte pas comme deja la`() {
+        drive.renameFailure = { error(403, "insufficientFilePermissions") }
+        val good = fromCard("A.MP4", 5_000)
+        drive.files["f1"] = FakeDrive.StoredFile("f1", "A.MP4", ROOT, null, sources.getValue("ssd:A.MP4").content)
+        add(good)
+        queue.modify(1) { it.copy(upload = it.upload.copy(damaged = listOf(DamagedCopy("f1", "A.MP4")))) }
+        val outcome = runner().run()
+        assertTrue(outcome.message, outcome.message.contains("« A.MP4 » est abîmé"))
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+        assertEquals(setOf("A.MP4", "A_2.MP4"), remote())
+    }
+
     @Test(timeout = 20_000)
     fun `horloge du telephone reculee, l'envoi ne dort pas jusqu'a l'ancienne heure`() {
         add(file("A.MP4", 5_000))
@@ -665,6 +707,21 @@ class QueueRunnerTest {
         runner().run()
         assertEquals(1, drive.files.size)
         assertEquals(ItemStatus.SENT, statuses().last())
+    }
+
+    @Test
+    fun `fichier marque abime puis deplace avec l'appli, il ne compte toujours pas comme copie`() {
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Rex"))
+        runner().run()
+        val marked = drive.files.values.single { it.name == "A.MP4" }.also { it.name = "A (abîmé, ne pas utiliser).MP4" }
+        val rex = drive.files.values.single { it.name == "B.MP4" }.parent
+        assertEquals(1, organizer().move(listOf(marked.id), DriveClient(tokens, drive.url) { http }.getItem(rex)).done)
+        for (folder in listOf("Dolly", "Rex")) {
+            add(file("A.MP4", 5_000, folder))
+            runner().run()
+            assertEquals(folder, ItemStatus.SENT, statuses().last())
+        }
+        assertEquals(setOf("Dolly/A.MP4", "Rex/A.MP4", "Rex/B.MP4", "Rex/A (abîmé, ne pas utiliser).MP4"), remote())
     }
 
     private fun organizer() = DriveOrganizer(DriveClient(tokens, drive.url) { http }, tokens, drive.url) { http }

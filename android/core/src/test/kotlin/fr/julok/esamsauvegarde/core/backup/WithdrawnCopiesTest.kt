@@ -4,8 +4,11 @@ package fr.julok.esamsauvegarde.core.backup
 import fr.julok.esamsauvegarde.core.card.CardFingerprint
 import fr.julok.esamsauvegarde.core.card.CardRecord
 import fr.julok.esamsauvegarde.core.card.CardStatus
+import fr.julok.esamsauvegarde.core.copy.CancelSignal
+import fr.julok.esamsauvegarde.core.copy.CopySettings
 import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
+import fr.julok.esamsauvegarde.core.metrics.Phase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,6 +66,63 @@ class WithdrawnCopiesTest {
         lost = emptySet()
         assertTrue(book.confirmOnDrive("un", setOf("b"), "2026-10-19T10:00:00.000Z"))
         assertEquals(CardStatus.ARCHIVED, cards().getValue("un").status)
+    }
+
+    /** Reconnu par son chemin, ou relu parce qu'il a changé de dossier : dans les deux cas, une seule copie. */
+    @Test
+    fun `carte rebranchee apres la corbeille, une copie jusqu'au nouvel envoi verifie`() {
+        for (reread in listOf(false, true)) {
+            lost = emptySet()
+            val stepped = SteppedStore()
+            val disk = object : BackupStore by stepped {
+                override val withdrawn get() = lost
+            }
+            val shot = 1_792_000_000_000
+            var clock = 1_792_100_000_000
+            val card = FakeCard().apply { for (i in 1..4) put("DCIM/a$i.MP4", ByteArray(500 + i) { it.toByte() }, shot) }
+            val listener = object : BackupListener {
+                override fun onProgress(phase: Phase, bytesDone: Long, bytesTotal: Long) = Unit
+                override fun log(event: String, data: Map<String, Any?>) = Unit
+            }
+            fun run(): BackupReport {
+                clock += 3_600_000
+                val target = BackupTarget("2026", "2026-10-18 Dolly - Mont Granier", "Drone")
+                val settings = CopySettings(bufferSize = 4096, bufferCount = 2, freeSpaceMargin = 0)
+                return BackupRunner(card, disk, target, isoInstant(clock), CancelSignal(), listener, now = { clock }, settings = settings)
+                    .run(PreparedBackup.prepare(card, disk, clock))
+            }
+            fun balance() = PreparedBackup.inspect(card, disk, clock).balance
+            fun confirm(hashes: Set<String>) = CardBook(disk).load()!!.single().let { assertTrue(CardBook(disk).confirmOnDrive(it.id, hashes, isoInstant(clock))) }
+
+            val first = run()
+            confirm(first.saved.mapTo(HashSet()) { it.sha256 })
+            assertTrue(balance().canFormat)
+
+            val gone = first.saved.single { it.name == "a4.MP4" }.sha256
+            lost = setOf(gone)
+            assertTrue(CardBook(disk).withdraw(lost))
+            if (reread) card.put("DCIM/COPIE/a4.MP4", ByteArray(504) { it.toByte() }, shot).also { card.files.remove("DCIM/a4.MP4") }
+            assertFalse(balance().canFormat)
+            val again = run()
+            assertEquals(BackupStatus.COMPLETE to 0, again.status to again.copied.size)
+            assertFalse("relu : $reread", gone in again.onDrive.orEmpty())
+            assertEquals("relu : $reread", CardState.ONE_COPY to 1, balance().let { it.state to it.notOnDrive })
+            assertFalse(balance().canFormat)
+            // Un envoi confirmé avant la corbeille n'y change rien ; le nouvel envoi vérifié, si.
+            confirm(setOf(gone))
+            assertFalse(balance().canFormat)
+            lost = emptySet()
+            assertFalse(balance().canFormat)
+            confirm(setOf(gone))
+            assertTrue("relu : $reread", balance().canFormat)
+        }
+    }
+
+    @Test
+    fun `toute premiere fiche coupee a l'ecriture, rien a corriger`() {
+        store.system[names[0]] = """{"version":1,"cards":[{"id":"u"""
+        assertTrue(book.withdraw(setOf("b")))
+        assertEquals(emptyList<CardRecord>(), book.load())
     }
 
     @Test

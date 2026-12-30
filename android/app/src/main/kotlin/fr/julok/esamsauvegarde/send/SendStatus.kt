@@ -32,13 +32,13 @@ internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
     val (replaced, failed) = items.filter { it.status == ItemStatus.FAILED }.partition { it.id in settled }
     // Sans fichier rattaché : le bon peut être arrivé, et figure alors déjà parmi les arrivés.
     val damaged = QueueRunner.damagedInDrive(items)?.let {
-        FailureGroup("Un fichier abîmé est resté dans Drive sous un nom normal.", it, canRetry = false, items = emptyList())
+        FailureGroup("Un fichier abîmé est resté dans Drive.", it, canRetry = false, items = emptyList())
     }
     val groups = listOfNotNull(damaged) + failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
     if (replaced.isEmpty()) return groups
     return groups + FailureGroup(
-        "Copie abîmée sur le SSD, refaite depuis : le fichier de la carte est arrivé dans Drive.",
-        "Rien à refaire. Vous pouvez retirer cette ligne de la file.",
+        "Rien à refaire : le fichier de la carte est arrivé dans Drive.",
+        "Sa copie abîmée sur le SSD a été refaite depuis. Vous pouvez retirer cette ligne de la file.",
         canRetry = false, items = replaced, settled = true,
     )
 }
@@ -121,7 +121,8 @@ internal fun standingOf(
     val blocked = queue.settings.blockedBy
     return when {
         blocked != null && "reconnectez-vous" in blocked.lowercase() -> Standing(
-            "Google demande de nouveau votre accord. Appuyez sur « Se reconnecter à Drive » : l'envoi reprendra ensuite tout seul.",
+            "Google demande de nouveau votre accord. Appuyez sur « Se reconnecter à Drive »" +
+                if (queue.settings.paused) ", puis sur « Reprendre l'envoi »." else " : l'envoi reprendra ensuite tout seul.",
             Tone.WARNING, "Envoi arrêté : reconnectez-vous à Drive. $left", needsResume = true, needsLogin = true,
         )
         blocked != null -> Standing(blocked, Tone.WARNING, "Envoi arrêté, action nécessaire. $left", needsResume = true)

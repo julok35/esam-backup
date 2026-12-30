@@ -19,6 +19,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
+/** Ajouté au nom d'un fichier de Drive qui ne doit pas servir. */
+internal const val SET_ASIDE = " (abîmé, ne pas utiliser)"
+
 data class DriveItem(
     val id: String,
     val name: String,
@@ -35,6 +38,9 @@ data class DriveItem(
     val parents: List<String> = emptyList(),
 ) {
     val isFolder: Boolean get() = mimeType == DriveClient.FOLDER_TYPE
+
+    /** Renommé par l'appli parce qu'il a paru faux. Même si son contenu est bon, personne ne s'en servira. */
+    val isSetAside: Boolean get() = !isFolder && SET_ASIDE in name
 
     // Le journal et les messages d'erreur ne doivent jamais citer un identifiant de Drive.
     override fun toString() = "DriveItem(dossier=$isFolder)"

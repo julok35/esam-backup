@@ -1,5 +1,6 @@
 package fr.julok.esamsauvegarde.core.index
 
+import fr.julok.esamsauvegarde.core.card.ProvenFile
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
 import kotlin.math.abs
 
@@ -62,12 +63,14 @@ fun planImport(
     mtimeToleranceMs: Long = DEFAULT_MTIME_TOLERANCE_MS,
     /** Copie d'un fichier dont l'empreinte a déjà été calculée sur cette carte, ou null. */
     proven: (ImportCandidate) -> IndexEntry? = { null },
+    /** Faux : seul [proven] écarte un fichier sans le relire. Le nom, la taille et la date ne suffisent plus. */
+    trustNames: Boolean = true,
 ): ImportPlan {
     val known = if (fullVerification) emptyList() else candidates.map(proven)
     // Un contenu ne justifie qu'un seul fichier de la carte : deux fichiers de mêmes nom, taille et date, dans
     // deux dossiers, peuvent avoir des contenus différents. Les fichiers vides, eux, sont tous pareils.
     val claimed = known.mapNotNullTo(HashSet()) { it?.sha256 }
-    val ambiguous = if (fullVerification) emptySet() else {
+    val ambiguous = if (fullVerification || !trustNames) emptySet() else {
         lookAlikes(index, candidates.filterIndexed { i, _ -> known[i] == null }, claimed, mtimeToleranceMs)
     }
     val files = candidates.mapIndexed { i, candidate ->
@@ -78,7 +81,7 @@ fun planImport(
             .minByOrNull { abs(it.mtime - candidate.mtime) }
         when {
             // Sans date, le nom et la taille ne suffisent pas : l'empreinte tranchera.
-            match != null && candidate.mtime > 0 && candidate !in ambiguous -> {
+            trustNames && match != null && candidate.mtime > 0 && candidate !in ambiguous -> {
                 claimed += match.sha256
                 PlannedFile(candidate, PlanDecision.SKIP_QUICK, PlanReason.QUICK_MATCH, match)
             }
@@ -91,6 +94,27 @@ fun planImport(
     return ImportPlan(
         files,
         PlanSummary(totals(PlanDecision.COPY), totals(PlanDecision.SKIP_QUICK), totals(PlanDecision.HASH_THEN_DECIDE)),
+    )
+}
+
+/**
+ * Plan pour une carte. Un fichier n'est écarté sans être relu que si l'empreinte de ce fichier précis a déjà été
+ * calculée : même carte, même chemin, même taille, et exactement la même date. Tout le reste est relu, puis reconnu
+ * par son contenu : ailleurs, un fichier de mêmes nom, taille et date peut être un autre.
+ */
+fun planCard(index: MediaIndex, candidates: List<ImportCandidate>, cardId: String, proven: List<ProvenFile> = emptyList()): ImportPlan {
+    val noted = proven.associateBy { it.relativePath }
+    val copied = index.entries.filter { it.cardId == cardId && it.cardPath != null }.groupBy { it.cardPath }
+    return planImport(
+        index, candidates, trustNames = false,
+        proven = { file ->
+            val hashes = if (file.mtime <= 0) emptySet() else {
+                copied[file.relativePath].orEmpty().filter { it.size == file.size && it.mtime == file.mtime }.mapTo(HashSet()) { it.sha256 } +
+                    listOfNotNull(noted[file.relativePath]?.takeIf { it.size == file.size && it.mtime == file.mtime }?.sha256)
+            }
+            // Deux contenus pour un même fichier : l'un des deux est périmé, et rien ne dit lequel.
+            hashes.singleOrNull()?.let { sha256 -> index.bySha(sha256).firstOrNull { it.size == file.size } }
+        },
     )
 }
 
