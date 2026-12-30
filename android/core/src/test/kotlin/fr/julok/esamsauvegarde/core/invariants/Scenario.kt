@@ -524,6 +524,9 @@ internal class Scenario(
         }
     }
 
+    /** Appelé quand l'envoi d'un fichier commence, avant toute lecture. */
+    @Volatile private var preparing: ((QueueItem) -> Unit)? = null
+
     private fun send(withFaults: Boolean, everywhere: Boolean = false) {
         val drive = drive ?: return
         tell("envoi")
@@ -531,6 +534,7 @@ internal class Scenario(
         val support = object : QueueSupport {
             private fun diskOf(item: QueueItem) = disks[item.parts.single().uri.substringBefore(':').toInt()]
             override fun source(item: QueueItem): UploadSource {
+                preparing?.invoke(item)
                 val from = diskOf(item)
                 if (from !== disk && !everywhere) throw ioError(StorageSide.SOURCE, StorageProblem.DISCONNECTED)
                 return StoreSource(from, item.parts.single().uri.substringAfter(':'), lostAt)
@@ -538,7 +542,10 @@ internal class Scenario(
             override fun onGone(driveId: String) = goneSeen(driveId)
             override fun isReachable(item: QueueItem) = (diskOf(item) === disk || everywhere) && diskOf(item).store.plugged
         }
-        val runner = QueueRunner(queue, support, tokens!!, { _, _, _ -> }, listener, CONFIG, drive.url, now = { clock += 1; clock }) { http!! }
+        // Dans l'appli, un fichier retiré ou déplacé peut continuer une demi-seconde.
+        val lazy = chance(25)
+        val runner = QueueRunner(queue, support, tokens!!, { _, _, _ -> }, listener, if (lazy) CONFIG.copy(pollMs = 60) else CONFIG, drive.url, now = { clock += 1; clock }) { http!! }
+        if (lazy) tell("  arrêts constatés en retard")
         if (withFaults) upset(drive, runner)
         val undo = if (!everywhere && chance(30)) hesitate(drive) else null
         val outcome = runner.run()
@@ -546,6 +553,7 @@ internal class Scenario(
         // L'appli tuée ou non, la file repart de ce qui était enregistré.
         persistence.writesLeft = null
         calm(drive)
+        preparing = null
         disks.forEach { it.store.plugged = true }
         undo?.invoke()
         if (withFaults) queue = UploadQueue(persistence) { clock }
@@ -569,7 +577,8 @@ internal class Scenario(
         val removeAt = drive.requests.size + if (chance(40)) 0 else random.nextInt(30)
         val undoAt = removeAt + random.nextInt(20)
         val late = chance(40)
-        tell("  ${item.name} retiré de la file, puis remis ${if (late) "après" else "pendant"} l'envoi")
+        val early = chance(40)
+        tell("  ${item.name} retiré de la file${if (early) " pendant sa préparation" else ""}, puis remis ${if (late) "après" else "pendant"} l'envoi")
         var gone: QueueItem? = null
         var done = false
         // Constaté dans le fil du faux Drive, dit dans celui de l'histoire.
@@ -587,10 +596,15 @@ internal class Scenario(
             val restored = try { queue.restore(back) } catch (_: IOException) { return }
             if (!restored) lost = "${back.name} n'a pas pu être remis dans la file"
         }
-        if (removeAt == drive.requests.size) remove()
+        if (early) {
+            // Lu par le fil de l'envoi, alors que la file se vide dans les autres.
+            preparing = { starting -> synchronized(drive) { if (!done && starting.id == item.id) remove() } }
+        } else if (removeAt == drive.requests.size) {
+            remove()
+        }
         val normal = drive.describe
         drive.describe = { file ->
-            if (!done && drive.requests.size > removeAt) remove()
+            if (!done && !early && drive.requests.size > removeAt) remove()
             if (done && !late && drive.requests.size > undoAt) undo()
             normal(file)
         }
@@ -790,9 +804,9 @@ internal class Scenario(
                     deliveries = deliveries.map { it.copy(arrived = it.arrived - loss.hashes) }
                     promise = promise?.let { it.copy(safety = loss.hashes.fold(it.safety) { left, hash -> left.withdrawn(sent = hash in it.hashes, older = hash in it.elsewhere) }, elsewhere = it.elsewhere - loss.hashes) }
                 }
-                queue.lose(loss)
                 tell("  ${loss.hashes.size} contenus qui ont quitté Drive, décomptés, dont ${loss.past.size} connus d'avant « Vider la file »")
             }
+            queue.lose(loss, driveId)
             seenGone -= driveId
         }
     }

@@ -293,10 +293,8 @@ internal class BackupMemory(context: Context) {
     private fun settleGone(queue: UploadQueue) {
         for (driveId in withdrawn.seen) {
             val loss = queue.state.value.lossUnder(driveId)
-            if (!loss.isEmpty) {
-                forget(loss.hashes)
-                queue.lose(loss)
-            }
+            if (!loss.isEmpty) forget(loss.hashes)
+            queue.lose(loss, driveId)
             withdrawn.settled(driveId)
         }
     }

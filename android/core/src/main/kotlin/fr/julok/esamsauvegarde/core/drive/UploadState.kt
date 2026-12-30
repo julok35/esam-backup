@@ -51,6 +51,9 @@ data class UploadState(
     fun restarted() =
         copy(attemptId = newAttemptId(), sessionUri = null, confirmedBytes = 0, fileId = null, sha256 = null)
 
+    /** Même fichier, déjà lu, à envoyer dans un autre dossier : plus rien ne doit suivre l'envoi d'avant. */
+    fun redirected() = restarted().copy(sha256 = sha256)
+
     override fun toString() =
         "UploadState(taille=$size, confirmé=$confirmedBytes, session=${sessionUri != null}, terminé=${fileId != null})"
 

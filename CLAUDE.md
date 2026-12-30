@@ -10,6 +10,8 @@
 > mise à la corbeille retire la copie du bilan de la carte **avant** la demande à Google (`app/backup/Withdrawn.kt`,
 > `core/backup/WithdrawnCopies.kt`, empreintes `onDrive` des fiches `CardRecord`). Elle est refusée sans le SSD de la carte, ou si la
 > file d'envoi ne s'ouvre pas. Jamais de suppression définitive dans Drive.
+> Un dossier ou un fichier d'arrivée que Google dit à la corbeille ou introuvable (404 seulement, jamais une panne) ne compte plus non
+> plus : tout passe par `noticeGone`. « Vider la file » garde où ses fichiers sont arrivés (table `past`).
 
 ## Contexte
 

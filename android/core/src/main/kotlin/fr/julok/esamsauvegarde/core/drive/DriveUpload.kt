@@ -112,13 +112,18 @@ class DriveUpload(
         return result
     }
 
-    /** Un envoi déjà commencé garde son nom et sa session. */
-    private fun arrangeRetrying(state: UploadState): UploadState? {
-        if (state.sessionUri != null) return state
+    /** Un envoi déjà commencé garde son nom et sa session, sauf si son dossier a quitté Drive : la suite irait dans la corbeille. */
+    private fun arrangeRetrying(initial: UploadState): UploadState? {
+        var state = initial
         val backoff = Backoff(context)
         while (true) {
             context.control.throwIfCancelled()
             try {
+                if (state.sessionUri != null) {
+                    if (!context.client.folderState(state.parentId).losesCopies) return state
+                    journal.log("folder_gone", mapOf("confirmed_bytes" to state.confirmedBytes))
+                    state = context.save(state.redirected())
+                }
                 val arranged = arrange(state) ?: return null
                 return if (arranged == state) state else context.save(arranged)
             } catch (e: DriveException) {
@@ -250,7 +255,12 @@ class DriveUpload(
                     "Ne vous y fiez pas et recommencez l'envoi. Rien n'a été supprimé.",
             )
         }
-        if (item.size == null || item.sha256 == null || state.sha256 == null || item.trashed) return null
+        if (item.trashed) {
+            // Il disparaîtra avec la corbeille : jamais compté, et renvoyé dans un dossier vivant.
+            context.save(state.redirected())
+            throw gone()
+        }
+        if (item.size == null || item.sha256 == null || state.sha256 == null) return null
         context.store.clear()
         return UploadResult(UploadStatus.VERIFIED, "Fichier envoyé et vérifié : empreintes identiques.")
     }
@@ -285,5 +295,7 @@ class DriveUpload(
 
         /** Le dossier de l'envoi commencé a quitté Drive : le suivant repassera par le choix du dossier. */
         const val FOLDER_GONE = "folderGone"
+
+        internal fun gone() = StalledException(DriveException(DriveErrorKind.TEMPORARY, FOLDER_GONE, "Mis à la corbeille ou supprimé dans Drive."))
     }
 }

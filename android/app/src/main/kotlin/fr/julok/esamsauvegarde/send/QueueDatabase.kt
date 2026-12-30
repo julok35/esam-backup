@@ -104,11 +104,12 @@ abstract class QueueDao {
     @Query("DELETE FROM settings") abstract fun deleteSettings()
 
     @Transaction
-    open fun add(batch: BatchRow?, folders: List<FolderRow>, items: List<ItemRow>, changed: List<ItemRow>) {
+    open fun add(batch: BatchRow?, folders: List<FolderRow>, items: List<ItemRow>, changed: List<ItemRow>, removed: Set<Long>) {
         if (batch != null) insertBatch(batch)
         insertFolders(folders)
         insertItems(items)
         updateItems(changed)
+        removed.forEach(::deleteItem)
     }
 
     @Transaction
@@ -141,6 +142,9 @@ abstract class QueueDatabase : RoomDatabase() {
 }
 
 /** File d'envoi en base, dans le stockage privé et hors de toute sauvegarde d'Android. */
+/** Téléphone plein, le plus souvent. Rien à voir avec le réseau. */
+internal class QueueNotSavedException(cause: Throwable) : IOException("File non enregistrée", cause)
+
 private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
     override fun load(): QueueSnapshot {
         val batches = dao.batches().map { QueueBatch(it.id, it.title, it.createdAtMs) }
@@ -149,10 +153,12 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
         return QueueSnapshot(batches, folders, dao.items().map { it.toItem() }, settings ?: QueueSettings(), dao.past().mapTo(HashSet()) { row -> PastArrival(row.sha256, row.fileId.ifEmpty { null }, row.folders.split(' ').filter { it.isNotEmpty() }) })
     }
 
-    override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>) = saving {
+    override fun add(
+        batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>, removed: Set<Long>,
+    ) = saving {
         dao.add(
             batch?.let { BatchRow(it.id, it.title, it.createdAtMs) }, folders.map { it.toRow() }, items.map { it.toRow() },
-            changed.map { it.toRow() },
+            changed.map { it.toRow() }, removed,
         )
     }
 
@@ -171,7 +177,7 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
     private fun saving(action: () -> Unit) = try {
         action()
     } catch (e: SQLException) {
-        throw IOException("File non enregistrée", e)
+        throw QueueNotSavedException(e)
     }
 
     private fun QueueFolder.toRow() = FolderRow(id, parentId, name, driveId)

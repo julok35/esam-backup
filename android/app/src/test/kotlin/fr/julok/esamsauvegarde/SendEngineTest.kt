@@ -120,6 +120,18 @@ class SendEngineTest {
     }
 
     @Test
+    fun `dossier change, deux lignes du meme fichier reunies, puis relues a l'identique`() = onWorker {
+        val file = File(temporary.root, "envoi.db")
+        val queue = UploadQueue(openPersistence(context, file))
+        val next = TargetFolder("neuf", "2026")
+        queue.add(plan("A.MP4", "B.MP4"), TargetFolder("annee", "2026"), 1)
+        queue.add(plan("A.MP4"), next, 2)
+        queue.retarget(queue.state.value.folders.first { it.driveId == "annee" }.id, next)
+        assertEquals(listOf("A.MP4", "B.MP4"), queue.state.value.items.map { it.name }.sorted())
+        assertEquals(queue.state.value, UploadQueue(openPersistence(context, file)).state.value)
+    }
+
+    @Test
     fun `Wi-Fi uniquement demande a Android, envoi garde apres un redemarrage`() {
         onWorker {
             val queue = QueueStore.get(context)

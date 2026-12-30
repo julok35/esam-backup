@@ -3,9 +3,13 @@ package fr.julok.esamsauvegarde
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.job.JobParameters
 import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.os.Looper
 import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
@@ -15,6 +19,8 @@ import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
+import fr.julok.esamsauvegarde.drive.DriveFolder
+import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunNotifications
@@ -24,10 +30,20 @@ import fr.julok.esamsauvegarde.send.QueueStore
 import fr.julok.esamsauvegarde.send.SendJobService
 import fr.julok.esamsauvegarde.send.SendModel
 import fr.julok.esamsauvegarde.send.SendOrderReceiver
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +59,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowJobService
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -219,6 +238,126 @@ class SendOrdersTest {
         assertNull("file vidée : plus rien à reprendre", paused)
     }
 
+    /** Retient une action de l'appli en pleine attente de Google. */
+    private fun whileBusy(action: () -> Unit) {
+        val release = CountDownLatch(1)
+        SendModel.askDrive = { release.await(); throw IOException("coupé") }
+        try {
+            SendModel.chooseElsewhere(context)
+            action()
+        } finally {
+            release.countDown()
+        }
+        finish()
+    }
+
+    @Test
+    fun `pause demandee pendant que l'appli attend Google, posee tout de suite`() {
+        assertTrue(SendJobService.schedule(context, queue))
+        whileBusy {
+            SendOrderReceiver.pause(context).actionIntent.send()
+            shadowOf(Looper.getMainLooper()).idle()
+            waitUntil { queue.state.value.settings.paused && job == null && paused != null }
+            assertNotNull("l'autre action attend toujours", SendModel.state.value.busy)
+        }
+        assertTrue(queue.state.value.settings.paused)
+        assertNull(job)
+    }
+
+    @Test
+    fun `Reprendre puis pause pendant une attente, la derniere demande gagne`() {
+        settings { it.copy(paused = true) }
+        whileBusy {
+            SendOrderReceiver.resume(context).actionIntent.send()
+            shadowOf(Looper.getMainLooper()).idle()
+            SendOrderReceiver.pause(context).actionIntent.send()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertTrue(queue.state.value.settings.paused)
+        assertNull(job)
+        assertEquals(listOf("Reprendre"), checkNotNull(paused).labels())
+
+        whileBusy {
+            SendOrderReceiver.pause(context).actionIntent.send()
+            shadowOf(Looper.getMainLooper()).idle()
+            SendOrderReceiver.resume(context).actionIntent.send()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertFalse(queue.state.value.settings.paused)
+        assertNotNull(job)
+    }
+
+    @Test
+    fun `telephone redemarre pendant une pause, la notification revient et rien ne repart`() {
+        fun restart() {
+            context.sendBroadcast(Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(context.packageName))
+            shadowOf(Looper.getMainLooper()).idle()
+            finish()
+        }
+        restart()
+        assertNull("aucune pause : rien à dire", paused)
+        settings { it.copy(paused = true) }
+        restart()
+        assertEquals(listOf("Reprendre"), checkNotNull(paused).labels())
+        assertTrue(queue.state.value.settings.paused)
+        assertNull(job)
+    }
+
+    /** L'écran se dit libre : un appui à cet instant précis doit compter. */
+    @Test
+    fun `appui des que l'ecran se libere, pas ignore`() {
+        val pressed = AtomicBoolean()
+        val watch = CoroutineScope(Dispatchers.Unconfined)
+        watch.launch {
+            SendModel.state.map { it.busy }.distinctUntilChanged().drop(2).collect { busy ->
+                if (busy == null && pressed.compareAndSet(false, true)) SendModel.pause(context)
+            }
+        }
+        SendModel.resume(context)
+        waitUntil { pressed.get() }
+        finish()
+        watch.cancel()
+        assertTrue(queue.state.value.settings.paused)
+    }
+
+    @Test
+    fun `telephone plein pendant le changement de dossier, l'envoi en cours n'est pas arrete et la cause est dite`() {
+        val drive = FolderDrive().also { it.folders += FolderDrive.Folder("annee", "2026", null, trashed = true); it.folders += FolderDrive.Folder("neuf", "2026", null) }
+        SendModel.askDrive = { drive.client }
+        DriveSettingsStore.get(context).update { it.choosing(DriveFolder("neuf", "2026", null)) }
+        assertTrue(SendJobService.schedule(context, queue))
+        SendModel.chooseElsewhere(context)
+        finish()
+        val before = queue.state.value
+        val database = SQLiteDatabase.openDatabase(File(context.noBackupFilesDir, "envoi.db").path, null, SQLiteDatabase.OPEN_READWRITE)
+        database.execSQL("CREATE TRIGGER plein BEFORE UPDATE ON items BEGIN SELECT RAISE(ABORT, 'plein'); END")
+        SendModel.moveHere(context)
+        finish()
+        database.close()
+        assertEquals(before, queue.state.value)
+        assertNotNull(job)
+        assertTrue(SendModel.state.value.error, "Libérez de la place dans le téléphone" in SendModel.state.value.error.orEmpty())
+    }
+
+    /** La file se vide, et un fichier revient entre le dernier regard de l'envoi et sa fin annoncée à Android. */
+    @Test
+    @Config(sdk = [34], shadows = [ShadowJobEnd::class])
+    fun `fichier remis au dernier instant d'un envoi, un autre envoi est pose`() {
+        val item = queue.state.value.items.first()
+        onWorker { queue.remove(queue.state.value.items.mapTo(HashSet()) { it.id }) }
+        val accepted = AtomicBoolean()
+        ShadowJobEnd.before = {
+            assertTrue(queue.restore(item))
+            accepted.set(SendJobService.schedule(context, queue))
+        }
+        val service = Robolectric.buildService(SendJobService::class.java).create().get()
+        service.onBind(null)
+        service.onStartJob(jobParameters())
+        waitUntil { !SendJobService.running.value }
+        assertTrue(accepted.get())
+        assertNotNull("l'appli croit l'envoi lancé", job)
+    }
+
     /** L'envoi réel, en attente dans son service : le bouton l'arrête, et il ne repart pas de lui-même. */
     @Test
     fun `envoi en route, arrete par le bouton de sa propre notification`() {
@@ -234,5 +373,19 @@ class SendOrdersTest {
         assertNull(job)
         assertTrue(queue.state.value.settings.paused)
         QueueFeed.set(null)
+    }
+}
+
+/** Prévient juste avant que le service rende la main à Android. */
+@Implements(JobService::class)
+class ShadowJobEnd : ShadowJobService() {
+    @Implementation
+    public override fun jobFinished(params: JobParameters, wantsReschedule: Boolean) {
+        before.also { before = {} }()
+        super.jobFinished(params, wantsReschedule)
+    }
+
+    companion object {
+        @Volatile var before: () -> Unit = {}
     }
 }

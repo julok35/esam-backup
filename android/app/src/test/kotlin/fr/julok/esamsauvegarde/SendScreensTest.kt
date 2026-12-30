@@ -415,7 +415,7 @@ class SendScreensTest : PluggedScreens() {
     /** Les phrases de `Destination`, une ligne par idée. */
     private val elsewhere = "Ou choisissez un autre dossier : la liste est gardée."
     private val lostFolders = listOf(
-        listOf("Le dossier d'arrivée est introuvable dans Drive : supprimé, ou votre accès a été retiré.", "Retrouvez ce dossier ou demandez l'accès, puis reprenez l'envoi. $elsewhere"),
+        listOf("Le dossier d'arrivée est supprimé, ou votre accès retiré.", "Retrouvez ce dossier ou demandez l'accès, puis reprenez l'envoi. $elsewhere"),
         listOf(
             "Le dossier d'arrivée est dans la corbeille de Drive.",
             "Les fichiers qui y sont déjà arrivés ne comptent plus comme copie. Ne formatez pas leur carte.",
@@ -423,7 +423,7 @@ class SendScreensTest : PluggedScreens() {
         ),
         listOf("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée.", "Demandez ce droit au responsable de Drive, puis reprenez l'envoi. $elsewhere"),
         listOf(
-            "Le dossier d'arrivée est introuvable dans Drive : supprimé, ou votre accès a été retiré.",
+            "Le dossier d'arrivée est supprimé, ou votre accès retiré.",
             "12 fichiers y étaient déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte.",
             "Retrouvez ce dossier ou demandez l'accès, puis reprenez l'envoi. $elsewhere",
         ),

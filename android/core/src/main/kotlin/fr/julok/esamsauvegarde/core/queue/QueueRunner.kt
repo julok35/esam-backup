@@ -57,7 +57,11 @@ enum class QueueStatus {
     OFFLINE,
 }
 
-data class QueueOutcome(val status: QueueStatus, val message: String)
+data class QueueOutcome(
+    val status: QueueStatus, val message: String,
+    /** Fichiers faux restés dans Drive sous un vrai nom, déjà dits dans [message]. Voir [QueueRunner.damagedInDrive]. */
+    val damaged: String? = null,
+)
 
 /** Ce que l'exécution demande à l'appli. */
 interface QueueSupport {
@@ -95,14 +99,19 @@ class QueueRunner(
     private val coming: () -> Coming? = { null },
     private val http: () -> OkHttpClient,
 ) {
-    private class Flight(val control: UploadControl, val big: Boolean, val folderId: Long, val content: Any?) {
+    private class Flight(val control: UploadControl, val big: Boolean, val folderId: Long, val content: Any?, first: UploadState) {
+        /** Dernier état de cet envoi, même si sa ligne a été retirée ou part ailleurs. */
+        @Volatile var upload = first
         @Volatile var progress: FileProgress? = null
     }
 
     private val clock = { System.nanoTime() / 1_000_000 }
     private val flights = ConcurrentHashMap<Long, Flight>()
     private val folderControl = UploadControl()
-    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http), support::onGone)
+    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http), flights::containsKey, support::onGone)
+
+    /** Fichiers faux dont la ligne n'est plus dans la file : personne d'autre ne s'en souvient. */
+    private val strays = ConcurrentHashMap.newKeySet<DamagedCopy>()
     private val hashed = AtomicLong()
     private val sent = AtomicLong()
     private val lock = ReentrantLock()
@@ -166,7 +175,7 @@ class QueueRunner(
     private fun launchReady() {
         while (ending == null && flights.size < limit.value) {
             val item = next() ?: return
-            val flight = Flight(UploadControl(), item.size > config.bigFileBytes, item.folderId, content(item))
+            val flight = Flight(UploadControl(), item.size > config.bigFileBytes, item.folderId, content(item), item.upload)
             flights[item.id] = flight
             // Un arrêt demandé à l'instant n'a peut-être pas vu ce nouvel envoi.
             if (ending != null) flight.control.cancel()
@@ -193,7 +202,7 @@ class QueueRunner(
      * Le même contenu vers le même dossier, depuis deux SSD ou deux copies : l'un après l'autre, sinon aucun des deux
      * ne verrait l'autre déjà arrivé, et Drive le garderait en double. Null si l'empreinte n'est pas encore connue.
      */
-    private fun content(item: QueueItem): Any? = (item.upload.expectedSha256 ?: item.upload.sha256)?.let { item.folderId to it }
+    private fun content(item: QueueItem): Any? = (item.upload.expectedSha256 ?: item.upload.sha256)?.let { (queue.folder(item.folderId)?.driveId ?: item.folderId) to it }
 
     /** Une attente plus longue que la plus longue possible : l'heure du téléphone a reculé, le délai ne veut plus rien dire. */
     private fun isDue(item: QueueItem, time: Long) = item.retryAtMs <= time || item.retryAtMs - time > config.retryMaxMs
@@ -218,7 +227,12 @@ class QueueRunner(
     }
 
     /** Dernier essai de renommage des fichiers faux que Google avait refusé de renommer. */
-    private fun setDamagedAside() = queue.state.value.items.filter { it.upload.damaged.isNotEmpty() }.forEach { item ->
+    private fun setDamagedAside() {
+        strays.removeIf(destination::setAside)
+        queue.state.value.items.filter { it.upload.damaged.isNotEmpty() }.forEach(::setDamagedAside)
+    }
+
+    private fun setDamagedAside(item: QueueItem) {
         val left = item.upload.damaged.filterNot(destination::setAside)
         journal.log("damaged_left_in_drive", mapOf("item" to item.id, "files" to left.size))
         if (left.size < item.upload.damaged.size) {
@@ -234,7 +248,8 @@ class QueueRunner(
             0 -> "Envoi terminé : ${totals.filesArrived} fichier(s) dans Drive, tous vérifiés."
             else -> "${totals.filesArrived} fichier(s) dans Drive, vérifiés. ${totals.filesFailed} en échec, à relancer."
         }
-        return QueueOutcome(QueueStatus.FINISHED, listOfNotNull(text, incompleteFlights(items), damagedInDrive(items)).joinToString(" "))
+        val damaged = damagedInDrive(items, strays)
+        return QueueOutcome(QueueStatus.FINISHED, listOfNotNull(text, incompleteFlights(items), damaged).joinToString(" "), damaged)
     }
 
     private fun work(item: QueueItem, flight: Flight) {
@@ -248,7 +263,7 @@ class QueueRunner(
                 "file_result",
                 mapOf("item" to item.id, "bytes" to item.size, "status" to result.status.name, "reason" to result.reason),
             )
-            saving { settle(item, result) }
+            saving { settle(item, flight.upload, result) }
         } catch (e: Exception) {
             // Même une IOException oubliée : dans ce fil, elle fermerait l'appli.
             journal.log("file_crash", mapOf("item" to item.id, "type" to e.javaClass.simpleName))
@@ -261,7 +276,7 @@ class QueueRunner(
 
     private fun upload(item: QueueItem, flight: Flight): UploadResult = DriveUpload(
         source = support.source(item),
-        store = ItemStore(item),
+        store = ItemStore(item, flight),
         tokens = tokens,
         control = flight.control,
         progress = { phase, done, _ -> onFileProgress(flight, phase, done) },
@@ -309,10 +324,13 @@ class QueueRunner(
     private fun change(item: QueueItem, change: (QueueItem) -> QueueItem): QueueItem? =
         queue.modify(item.id) { if (it.folderId == item.folderId) change(it) else it }?.takeIf { it.folderId == item.folderId }
 
-    private fun settle(item: QueueItem, result: UploadResult) {
+    /** [upload] : où en est vraiment cet envoi. La ligne, elle, a pu être retirée, remise ou envoyée ailleurs entre-temps. */
+    private fun settle(item: QueueItem, upload: UploadState, result: UploadResult) {
         when (result.status) {
-            UploadStatus.VERIFIED -> change(item) { it.copy(status = ItemStatus.SENT, problem = null) }
-                ?.let(destination::arrived)
+            UploadStatus.VERIFIED -> {
+                change(item) { it.copy(status = ItemStatus.SENT, problem = null, upload = upload.copy(damaged = it.upload.damaged)) }
+                destination.arrived(item.folderId, item.id, upload)
+            }
             UploadStatus.ALREADY_THERE ->
                 change(item) { it.copy(status = ItemStatus.ALREADY_THERE, problem = null) }
             UploadStatus.CANCELLED -> Unit
@@ -323,7 +341,7 @@ class QueueRunner(
                 DriveUpload.FOLDER_GONE -> {
                     destination.forgetAll()
                     destination.look(item.folderId)
-                    retryLater(item, "Le dossier d'arrivée n'est plus dans Drive.")
+                    retryLater(item, "Mis à la corbeille ou supprimé dans Drive pendant l'envoi.")
                 }
                 else -> retryLater(item, SLOW_DRIVE)
             }
@@ -334,18 +352,25 @@ class QueueRunner(
                 retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
             }
             UploadStatus.MISMATCH -> {
-                // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera.
-                val wrong = queue.item(item.id)?.takeIf { it.folderId == item.folderId }
-                val renamed = wrong?.let(destination::setAside) == true
+                // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera. C'est l'exemplaire de
+                // Drive qui est faux : il perd son nom même si la ligne n'est plus là.
+                val wrong = upload.fileId?.let { DamagedCopy(it, upload.name) }
+                val renamed = wrong != null && destination.setAside(item.folderId, wrong)
                 journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
-                val left = wrong?.upload?.takeUnless { renamed }?.let { DamagedCopy(it.fileId ?: return@let null, it.name) }
-                change(item) { it.copy(upload = it.upload.restarted().copy(damaged = it.upload.damaged + listOfNotNull(left))) }
+                val left = wrong.takeUnless { renamed }
+                change(item) { it.copy(upload = it.upload.restarted()) }
+                if (left != null && queue.modify(item.id) { it.withDamaged(left) } == null) strays += left
                 retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
             }
-            UploadStatus.ACTION_REQUIRED ->
-                if (result.reason in BLOCKING) end(QueueStatus.BLOCKED, result.message) else fail(item, result.message)
+            UploadStatus.ACTION_REQUIRED -> when (result.reason) {
+                Destination.SAME_CONTENT -> change(item) { it.copy(retryAtMs = now() + config.retryBaseMs) }
+                in BLOCKING -> end(QueueStatus.BLOCKED, result.message)
+                else -> fail(item, result.message)
+            }
         }
     }
+
+    private fun QueueItem.withDamaged(copy: DamagedCopy) = copy(upload = upload.copy(damaged = (upload.damaged + copy).distinct()))
 
     private fun sourceLost(item: QueueItem, result: UploadResult) {
         if (!support.isReachable(item)) return end(QueueStatus.SSD_LOST, SSD_LOST)
@@ -392,11 +417,11 @@ class QueueRunner(
     }
 
     /** Avancement d'un fichier, gardé dans la file. */
-    private inner class ItemStore(private val item: QueueItem) : UploadStateStore {
-        override fun load(): UploadState? = queue.item(item.id)?.upload
+    private inner class ItemStore(private val item: QueueItem, private val flight: Flight) : UploadStateStore {
+        override fun load(): UploadState = flight.upload
 
         override fun save(state: UploadState) {
-            // Retiré de la file : son envoi vient d'être arrêté, il n'y a plus rien à garder.
+            flight.upload = state
             // La taille suit le fichier, qui a pu changer depuis la mise en file : le total reste exact.
             change(item) { it.copy(upload = state, size = state.size ?: it.size) }
         }
@@ -417,12 +442,13 @@ class QueueRunner(
         }
 
         /** Fichiers faux restés dans Drive sous un vrai nom, en une phrase qui dit quoi faire, ou null. */
-        fun damagedInDrive(items: List<QueueItem>): String? {
-            val wrong = items.flatMap { item -> item.upload.damaged.map { it.name to item } }
+        fun damagedInDrive(items: List<QueueItem>, strays: Collection<DamagedCopy> = emptyList()): String? {
+            val known = items.flatMap { item -> item.upload.damaged.map { it to item } }
+            val wrong: List<Pair<DamagedCopy, QueueItem?>> = known + strays.filter { stray -> known.none { it.first.id == stray.id } }.map { it to null }
             if (wrong.isEmpty()) return null
-            val named = wrong.take(MAX_FLIGHTS).joinToString(" ") { (name, item) ->
-                val good = if (item.status == ItemStatus.SENT) " Le bon est « ${item.upload.name} »." else ""
-                "Dans Drive, « $name » est abîmé : ne l'utilisez pas et supprimez-le vous-même.$good"
+            val named = wrong.take(MAX_FLIGHTS).joinToString(" ") { (copy, item) ->
+                val good = if (item?.status == ItemStatus.SENT) " Le bon est « ${item.upload.name} »." else ""
+                "Dans Drive, « ${copy.name} » est abîmé : ne l'utilisez pas et supprimez-le vous-même.$good"
             }
             val more = wrong.size - MAX_FLIGHTS
             return named + if (more > 0) " Et $more autre(s) fichier(s) abîmé(s)." else ""

@@ -17,12 +17,12 @@ class MemoryPersistence(@Volatile var saved: QueueSnapshot = QueueSnapshot()) : 
     }
 
     override fun load() = saved
-    override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>) =
+    override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>, removed: Set<Long>) =
         write { old ->
             old.copy(
                 batches = old.batches + listOfNotNull(batch), folders = old.folders + folders,
                 // Relu dans l'ordre des numéros, comme la vraie base, qui refuse aussi deux fois le même.
-                items = (old.items.map { item -> changed.firstOrNull { it.id == item.id } ?: item } + items).sortedBy { it.id }
+                items = (old.items.filter { it.id !in removed }.map { item -> changed.firstOrNull { it.id == item.id } ?: item } + items).sortedBy { it.id }
                     .also { all -> check(all.distinctBy { it.id }.size == all.size) { "numéro en double" } },
             )
         }

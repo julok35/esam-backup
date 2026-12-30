@@ -61,6 +61,9 @@ class SendJobService : JobService() {
         /** SSD toujours absent : rendre la main tout de suite, Android relancera. */
         @Volatile var ssdAway = false
         val mustEnd: Boolean get() = stopped || pausedByUser
+
+        /** Plus rien ne partira : un fichier ajouté maintenant a besoin d'un autre envoi. */
+        @Volatile var closing = false
     }
 
     override fun onStartJob(params: JobParameters): Boolean {
@@ -117,7 +120,10 @@ class SendJobService : JobService() {
         if (execution.network == null) {
             execution.http = JobNetwork.httpFor(this, null, queue.state.value.settings.allowMobileData)
         }
-        val session = waitForTurn(execution, queue) ?: return end(execution, reschedule = execution.ssdAway)
+        val session = waitForTurn(execution, queue) ?: run {
+            execution.closing = true
+            return end(execution, reschedule = execution.ssdAway || arrivedLate(queue))
+        }
         execution.session = session
         val helper = scope.launch { follow(execution, queue, session) }
         val outcome = try {
@@ -132,6 +138,8 @@ class SendJobService : JobService() {
         } catch (e: RuntimeException) {
             unexpected(session, e)
         }
+        // Avant de regarder une dernière fois la file : un ajout est vu ici, ou bien par « schedule ».
+        execution.closing = true
         helper.cancelAndJoin()
         publish(execution, queue, session)
         mutableLive.value = emptyMap()
@@ -230,7 +238,7 @@ class SendJobService : JobService() {
                 // Le bilan de la carte nomme déjà ses vols incomplets : ajouter seulement ceux des autres envois.
                 ?.let {
                     val state = queue.state.value
-                    listOfNotNull(it, QueueRunner.incompleteFlights(otherSends(state)), QueueRunner.damagedInDrive(state.items)).joinToString("\n")
+                    listOfNotNull(it, QueueRunner.incompleteFlights(otherSends(state)), outcome.damaged).joinToString("\n")
                 }
         } else {
             null
@@ -252,9 +260,11 @@ class SendJobService : JobService() {
             RunHub.runs.value.send?.takeIf { it.runId == session.runId }?.let { RunNotifications.finished(this, it) }
         }
         // Un fichier a pu être ajouté juste après la fin.
-        val late = outcome.status == QueueStatus.FINISHED && queue.state.value.hasWork
+        val late = outcome.status == QueueStatus.FINISHED && arrivedLate(queue)
         end(execution, reschedule = late || outcome.status == QueueStatus.OFFLINE || outcome.status == QueueStatus.SSD_LOST)
     }
+
+    private fun arrivedLate(queue: UploadQueue) = queue.state.value.let { it.hasWork && !it.settings.paused && it.settings.blockedBy == null }
 
     private fun otherSends(queue: QueueSnapshot): List<QueueItem> {
         val sentAt = BackupMemory(this).operation?.batchAtMs
@@ -349,7 +359,7 @@ class SendJobService : JobService() {
         /** À appeler avec l'appli visible à l'écran, condition imposée par Android. */
         fun schedule(context: Context, queue: UploadQueue, expectedBytes: Long = 0): Boolean {
             // Reprogrammer un travail en cours l'arrêterait. Il verra de lui-même les fichiers ajoutés.
-            if (running.value && current?.mustEnd == false) {
+            if (running.value && current?.let { !it.mustEnd && !it.closing } == true) {
                 if (!networkChoiceChanged(context, queue)) return true
                 // Android ne change pas le réseau d'un travail en cours : il continuerait en données mobiles malgré
                 // « Wi-Fi uniquement ». L'envoi s'arrête, puis repart là où il en était.
