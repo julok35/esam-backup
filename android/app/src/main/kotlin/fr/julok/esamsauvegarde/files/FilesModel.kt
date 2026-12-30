@@ -110,7 +110,8 @@ internal object FilesModel {
 
     fun show(place: Place) = position.update { it.copy(place = place) }
 
-    fun open(folder: SeenFolder) = move { it + folder }
+    /** Un second appui, avant que l'écran ait changé, n'ouvre pas le dossier une deuxième fois. */
+    fun open(folder: SeenFolder) = move { if (it.lastOrNull()?.key == folder.key) it else it + folder }
 
     fun back() = move { it.dropLast(1) }
 
