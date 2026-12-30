@@ -82,12 +82,14 @@ internal fun BackupScreen() {
     WatchPluggedCard()
     // Contrôle refait dès la connexion rétablie : l'avertissement ne doit pas rester après la réparation.
     val reconnect = rememberReconnect { BackupModel.reconnected(context) }
+    // Un autre SSD demande une autre analyse : retour à l'accueil. Ici, et non dans l'écran de la carte analysée, qui disparaît alors.
+    val changeSsd = rememberSsdPicker { BackupModel.leave() }
     val prepared = ui.prepared
     val mine = runs.copy?.takeIf { it.kind == RunKind.BACKUP }
     BackHandler(enabled = prepared != null) { BackupModel.leave() }
     when {
         mine != null && mine.outcome == null -> InProgress(mine, ui, reconnect)
-        prepared != null -> PreparedScreen(ui, prepared, free = ui.busy == null && !running)
+        prepared != null -> PreparedScreen(ui, prepared, free = ui.busy == null && !running, changeSsd)
         else -> Home(ui, mine, running, reconnect)
     }
 }

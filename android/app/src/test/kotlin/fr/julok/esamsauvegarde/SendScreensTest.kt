@@ -130,7 +130,7 @@ class SendScreensTest : PluggedScreens() {
         openSend()
         waitFor("n'est plus identique à celui de la carte")
         assertSeen("n'est plus identique à celui de la carte", above = "Relancer 4 échecs")
-        assertSeen("Gardez la carte : relancer l'envoi ne sert à rien", above = "Relancer 4 échecs")
+        assertSeen("Refaites sa sauvegarde dans l'onglet Carte : relancer l'envoi ne sert à rien", above = "Relancer 4 échecs")
         // Appli rouverte : la consigne reste en tête, au-dessus des causes.
         assertSeen("Ne pas formater la carte", above = "Relancer 4 échecs")
         screen.onNodeWithText("DJI_20261018151210_0002_T.MP4").assertIsDisplayed()
