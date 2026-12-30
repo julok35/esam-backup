@@ -182,7 +182,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
                 SupportQuestion()
                 when {
                     !connected -> EmptyState(R.drawable.ic_cloud_upload, "Drive n'est pas connecté", "Connectez-vous avec le compte ESAM, puis choisissez le dossier de l'année, par exemple « 2026 ».")
-                    !supports.hasSsd -> EmptyState(R.drawable.ic_storage, "Quel SSD envoyer ?", "Branchez le SSD, puis choisissez-le. Aucun fichier existant ne sera modifié.")
+                    !supports.hasSsd -> EmptyState(R.drawable.ic_storage, "SSD pas encore choisi", "Branchez le SSD, puis choisissez-le. Aucun fichier existant ne sera modifié.")
                     else -> EmptyState(
                         R.drawable.ic_cloud_upload, "Rien à envoyer pour l'instant",
                         "Choisissez une intervention sur le SSD, ou lancez « Sauvegarder et envoyer » dans l'onglet Carte : l'envoi suivra la copie.",
@@ -448,9 +448,9 @@ private fun ClearQueue(hasWork: Boolean, copying: Boolean, free: Boolean) {
     if (confirming) {
         ConfirmDialog(
             "Vider la file ?",
-            if (copying) "L'envoi de cette carte est annulé. Sa copie sur le SSD continue. Rien n'est supprimé, ni sur le SSD ni sur Drive."
-            else if (hasWork) "L'envoi s'arrête et l'appli oublie ces fichiers. Pour les envoyer, il faudra les choisir de nouveau. Rien n'est supprimé, ni sur le SSD ni sur Drive."
-            else "L'appli oublie cette liste, mais n'efface aucun fichier. Pour envoyer de nouveau, il faudra choisir quoi. Rien n'est supprimé, ni sur le SSD ni sur Drive.",
+            if (copying) "L'envoi de cette carte est annulé. Sa copie sur le SSD continue. Rien n'est supprimé, ni sur le SSD ni dans Drive."
+            else if (hasWork) "L'envoi s'arrête et l'appli oublie ces fichiers. Pour les envoyer, il faudra les choisir de nouveau. Rien n'est supprimé, ni sur le SSD ni dans Drive."
+            else "L'appli oublie cette liste, mais n'efface aucun fichier. Pour envoyer de nouveau, il faudra choisir quoi. Rien n'est supprimé, ni sur le SSD ni dans Drive.",
             "Vider", { SendModel.clear(context) }, { confirming = false }, dismiss = "Garder",
         )
     }

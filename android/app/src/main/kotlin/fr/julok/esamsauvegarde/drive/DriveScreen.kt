@@ -130,7 +130,7 @@ private fun FolderStep(settings: DriveSettings, enabled: Boolean) {
             Detail("Faites d'abord le point 1.")
         }
         else SecondaryAction("Recommencer avec un nouveau dossier", ready, onClick = run)
-        Body("L'appli ne supprime rien sur Drive : effacez ces dossiers à la main après les essais.")
+        Body("L'appli ne supprime rien dans Drive : effacez ces dossiers à la main après les essais.")
     }
 }
 
@@ -178,7 +178,7 @@ private fun UploadStep(
                 NetworkChoice(mobile, upload.size?.minus(upload.confirmedBytes)) { mobile = it }
                 MainAction("Reprendre l'envoi", enabled) { launch { DriveEssay.resumeUpload(context, mobile) } }
                 SecondaryAction("Oublier cet envoi", enabled) { DriveEssay.cancel(context, forget = true) }
-                Body("Oublier ne supprime rien, ni sur le SSD ni sur Drive.")
+                Body("Oublier ne supprime rien, ni sur le SSD ni dans Drive.")
             }
             else -> {
                 val file = settings.file

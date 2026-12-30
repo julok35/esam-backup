@@ -102,9 +102,9 @@ internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'ana
 /** Dossier de Drive où ira cette sauvegarde. Un nom de dossier qui n'est pas une année compte pour l'année en cours. */
 internal val BackupTarget.yearNumber: Int get() = year.toIntOrNull() ?: LocalDate.now().year
 
-/** La carte branchée, par rapport aux bilans connus. Seul [Known] peut autoriser à la formater. */
 private const val OTHER_SSD = "Ne pas formater : ses fichiers ne sont pas sur le SSD branché. Branchez celui de la dernière sauvegarde."
 
+/** La carte branchée, par rapport aux bilans connus. Seul [Known] peut autoriser à la formater. */
 internal sealed interface PluggedCard {
     /** Pas encore regardé, ou lecture en cours. */
     data object Unchecked : PluggedCard

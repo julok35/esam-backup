@@ -263,7 +263,7 @@ private fun LastBackup(ui: BackupUi, card: PluggedCard, operation: Operation, sa
     Panel {
         InterventionName(operation.target.intervention, operation.target.source)
         HorizontalDivider(color = EsamColors.grid)
-        if (copies == 0) Detail("Au moment de la sauvegarde :")
+        if (copies == 0) Detail("Au dernier contrôle :")
         CopyPlace(
             "SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}",
             if (safety.complete) reached(copies >= 1) else Tone.WARNING,

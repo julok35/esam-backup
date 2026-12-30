@@ -175,7 +175,7 @@ class DesignScreensTest : PluggedScreens() {
         waitFor("Branchez le SSD pour contrôler cette carte")
         FakeDocuments.unplugged.clear()
         waitFor("Branchez celui de la dernière sauvegarde.")
-        waitFor("Au moment de la sauvegarde")
+        waitFor("Au dernier contrôle")
         assertNever("peut être formatée")
         shot("carte-autre-ssd")
     }
