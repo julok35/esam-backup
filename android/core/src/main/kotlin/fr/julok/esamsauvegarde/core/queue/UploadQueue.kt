@@ -50,6 +50,8 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
     /**
      * Fichiers retirés, tels que leur envoi les laisse : il peut finir juste après le retrait. « Annuler » les rend dans
      * cet état, sinon l'appli oublierait l'exemplaire arrivé et en enverrait un second. Perdu avec l'appli, comme « Annuler ».
+     * Gardés exprès jusqu'à la fermeture de l'appli : la file ignore quand « Annuler » disparaît de l'écran, et quelques
+     * lignes en mémoire ne coûtent rien. Ils ne comptent nulle part et ne partent pas.
      */
     private val gone = HashMap<Long, QueueItem>()
 
@@ -174,27 +176,24 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
         if (leaving.isEmpty() && removed.isEmpty()) return emptySet()
         fun key(item: QueueItem) = item.folderId to item.parts.map { it.uri }
         val left = leaving.mapTo(HashSet()) { it.id }
+        // Mis à jour au fil de la boucle : une troisième ligne du même fichier rejoint les deux premières déjà réunies.
         val there = before.items.filter { !it.status.isArrived && it.id !in left }.associateByTo(HashMap()) { key(it) }
-        val moved = mutableListOf<QueueItem>()
-        val joined = mutableListOf<QueueItem>()
+        val changed = LinkedHashMap<Long, QueueItem>()
         val dropped = HashSet<Long>()
         for (item in leaving.map(::redirect)) {
             val same = there[key(item)]
-            if (same == null) {
-                moved += item
-            } else {
-                joined += same.joinedBy(item)
-                dropped += item.id
-            }
+            val kept = same?.joinedBy(item) ?: item
+            if (same != null) dropped += item.id
+            there[key(item)] = kept
+            changed[kept.id] = kept
         }
-        persistence.add(null, folders.created, emptyList(), moved + joined, dropped)
+        persistence.add(null, folders.created, emptyList(), changed.values.toList(), dropped)
         lastFolder += folders.created.size
         removed.forEach { gone[it.id] = it }
-        val byId = (moved + joined).associateBy { it.id }
         mutable.value = before.copy(
-            folders = before.folders + folders.created, items = before.items.filter { it.id !in dropped }.map { byId[it.id] ?: it },
+            folders = before.folders + folders.created, items = before.items.filter { it.id !in dropped }.map { changed[it.id] ?: it },
         )
-        return moved.mapTo(HashSet()) { it.id }
+        return left - dropped
     }
 
     /** La même demande, faite deux fois : garde l'avancement d'ici, et l'envoi et l'empreinte de la plus récente. */

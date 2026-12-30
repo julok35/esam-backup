@@ -39,7 +39,7 @@ class QueueRunnerTest {
     private val tokens = FakeTokens(drive)
     private val journal = MemoryJournal()
     private val http = DriveClient.newHttpClient()
-    private val persistence = MemoryPersistence()
+    private var persistence = MemoryPersistence()
     private var queue = UploadQueue(persistence)
     private val sources = ConcurrentHashMap<String, MemorySource>()
     @Volatile private var ssdPresent = true
@@ -783,6 +783,32 @@ class QueueRunnerTest {
         assertEquals(1, drive.files.size)
         assertTrue(message, "1 fichier(s)" in message)
         assertEquals("le plus recent des deux envois", 2L, queue.state.value.items.single().batchId)
+    }
+
+    /** L'ajout refuse les doubles : ces lignes viennent d'un envoi déjà arrivé, remis en attente. */
+    @Test
+    fun `ailleurs, trois lignes du meme fichier n'en font qu'une, sans oublier d'exemplaire abime`() {
+        val elsewhere = elsewhere()
+        val same = file("A.MP4", 20_000, "Dolly")
+        fun double(there: Boolean) {
+            queue = UploadQueue(MemoryPersistence().also { persistence = it })
+            add(same)
+            val first = queue.state.value.items.single().id
+            queue.modify(first) { it.copy(status = ItemStatus.SENT) }
+            queue.add(SendPlan("Dolly", listOf(same)), TargetFolder(ROOT, "2026"), 2)
+            if (there) queue.add(SendPlan("Dolly", listOf(same)), elsewhere, 3)
+            queue.state.value.items.forEach { item ->
+                queue.modify(item.id) { it.copy(status = ItemStatus.PENDING, upload = it.upload.copy(damaged = listOf(DamagedCopy("faux${item.id}", "A.MP4")))) }
+            }
+            queue.retarget(queue.state.value.folders.first { it.driveId == ROOT }.id, elsewhere)
+        }
+        for (there in listOf(true, false)) {
+            double(there)
+            val left = queue.state.value.items.single()
+            assertEquals(if (there) setOf("faux1", "faux2", "faux3") else setOf("faux1", "faux2"), left.upload.damaged.map { it.id }.toSet())
+            assertEquals(if (there) 3L else 2L, left.batchId)
+            assertEquals(queue.state.value, persistence.saved)
+        }
     }
 
     @Test
