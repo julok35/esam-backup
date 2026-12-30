@@ -140,14 +140,23 @@ internal fun Group(gap: Dp = 12.dp, content: @Composable ColumnScope.() -> Unit)
 /** Précisions courtes, sur une ligne : « 08:12 · 270 Mo ». */
 internal fun meta(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" · ")
 
-/** Consigne ou information. Seul un problème est lu dès son apparition par TalkBack, comme [Answer] : plusieurs blocs ne parlent pas à la suite. */
+/** Consigne ou information. Sur plusieurs lignes : la cause en titre, la sortie à la fin, et entre les deux ce qui est en danger. Seul un problème est lu dès son apparition par TalkBack, comme [Answer] : plusieurs blocs ne parlent pas à la suite. */
 @Composable
 internal fun Notice(text: String, tone: Tone = Tone.FAILURE) = Row(
     Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { if (tone == Tone.FAILURE) liveRegion = LiveRegionMode.Polite },
     horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
 ) {
     LeadIcon(tone.icon, EsamColors.of(tone))
-    Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.text, style = MaterialTheme.typography.bodyLarge)
+    val lines = text.lines()
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        lines.forEachIndexed { i, line ->
+            val danger = i > 0 && i < lines.lastIndex
+            Text(
+                unbreakable(line), color = if (danger) EsamColors.of(tone) else EsamColors.text,
+                style = if (danger || i < lines.lastIndex) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
 }
 
 /** La réponse que Julok vient chercher : quelques mots en grand, la raison dessous. Une seule par écran. [reading] : elle peut encore changer. */

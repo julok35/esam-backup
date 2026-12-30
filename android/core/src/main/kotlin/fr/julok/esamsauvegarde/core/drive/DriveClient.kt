@@ -60,11 +60,17 @@ enum class FolderState {
     /** Supprimé, ou accès perdu : Google répond la même chose. */
     MISSING;
 
-    /** Ce que risquent les [arrived] fichiers déjà dans ce dossier, et quoi faire. Null s'ils ne risquent rien. */
-    fun danger(arrived: Int, where: String): String? {
+    /** Ce que risquent les [arrived] fichiers déjà dans ce dossier, et quoi faire. Null s'ils ne risquent rien. [where] null : la phrase d'avant vient de nommer ce dossier. */
+    fun danger(arrived: Int, where: String? = null): String? {
         val many = arrived > 1
         return when {
             arrived == 0 || this == OPEN || this == REFUSED -> null
+            where == null && this == TRASHED ->
+                if (many) "$arrived fichiers y sont déjà arrivés : sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours."
+                else "1 fichier y est déjà arrivé : sortez-le de la corbeille, sinon Google le supprime au bout de 30 jours."
+            where == null ->
+                if (many) "$arrived fichiers y étaient déjà arrivés et ont peut-être disparu. Ne formatez pas leur carte avant de les avoir retrouvés dans Drive."
+                else "1 fichier y était déjà arrivé et a peut-être disparu. Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
             this == TRASHED && many -> "$arrived fichiers déjà arrivés sont dans $where : sortez ce dossier de la corbeille de Drive, " +
                 "sinon Google les supprime au bout de 30 jours."
             this == TRASHED -> "1 fichier déjà arrivé est dans $where : sortez ce dossier de la corbeille de Drive, " +

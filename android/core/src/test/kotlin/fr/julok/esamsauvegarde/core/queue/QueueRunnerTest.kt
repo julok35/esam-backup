@@ -308,7 +308,7 @@ class QueueRunnerTest {
         add(file("C.MP4", 7_000))
         drive.folders.getValue(ROOT).trashed = true
         val trashed = runner().run().message
-        assertTrue(trashed, "2 fichiers déjà arrivés sont dans ce dossier : sortez ce dossier de la corbeille de Drive, sinon Google les supprime au bout de 30 jours." in trashed)
+        assertTrue(trashed, "2 fichiers y sont déjà arrivés : sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours." in trashed)
         drive.lost += ROOT
         val missing = runner().run().message
         assertTrue(missing, "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive." in missing)
