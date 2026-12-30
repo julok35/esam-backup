@@ -124,6 +124,8 @@ class PreparedBackup(
 
     companion object {
         private const val FRESH_MS = 120_000L
+        private const val CARDS_UNREADABLE = "Les fiches des cartes ne se lisent plus sur ce SSD : l'appli ne peut plus confirmer " +
+            "les deux copies. Vos fichiers déjà copiés sont toujours là. Gardez toutes les cartes."
 
         /** Pour reconnaître la carte branchée et donner son bilan : n'écrit rien, même si l'index est abîmé. */
         fun inspect(card: CardSource, ssd: BackupStore, nowMs: Long, stop: () -> Boolean = { false }): PreparedBackup {
@@ -134,7 +136,8 @@ class PreparedBackup(
         fun prepare(card: CardSource, ssd: BackupStore, nowMs: Long, stop: () -> Boolean = { false }): PreparedBackup {
             val scan = CardScan.of(card, stop)
             val loaded = IndexStore(ssd).load(nowMs)
-            return build(scan, fingerprint(card, scan), loaded.index, ssd, loaded.warning, nowMs)
+            val warning = listOfNotNull(loaded.warning, CARDS_UNREADABLE.takeIf { CardBook(ssd).isUnreadable() }).joinToString(" ").ifEmpty { null }
+            return build(scan, fingerprint(card, scan), loaded.index, ssd, warning, nowMs)
         }
 
         private fun fingerprint(card: CardSource, scan: CardScan) =
