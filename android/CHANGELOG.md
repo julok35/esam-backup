@@ -86,7 +86,7 @@ le téléphone.
 - Un échec déjà réparé ne compte plus dans l'avancement de l'envoi.
 - Les vols incomplets nomment aussi les fichiers illisibles et ceux qui manquent dans Drive.
 - Un SSD qui vient d'être choisi ne repasse plus à « à choisir » quand une lecture plus ancienne finit après.
-- Première sauvegarde interrompue tout au début : l'écran ne parle plus d'un « autre SSD » alors que c'est le bon.
+- Sauvegarde interrompue tout au début, ou finie sans un seul fichier copié : l'écran ne parle plus d'un « autre SSD » alors que c'est le bon.
 
 ### Tests
 
