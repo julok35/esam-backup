@@ -1,5 +1,6 @@
 package fr.julok.esamsauvegarde.core.queue
 
+import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
@@ -57,13 +58,19 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     fun setAside(item: QueueItem): Boolean {
         contents.remove(item.folderId)
         val upload = item.upload
-        val id = upload.fileId ?: return false
-        val dot = upload.name.lastIndexOf('.').takeIf { it > 0 } ?: upload.name.length
+        return setAside(DamagedCopy(upload.fileId ?: return false, upload.name))
+    }
+
+    /** Retire le nom du vrai à un fichier faux. Faux si Google refuse ou ne répond pas. */
+    @Synchronized
+    fun setAside(copy: DamagedCopy): Boolean {
+        val dot = copy.name.lastIndexOf('.').takeIf { it > 0 } ?: copy.name.length
         return try {
-            client.rename(id, upload.name.substring(0, dot) + DAMAGED + upload.name.substring(dot))
+            client.rename(copy.id, copy.name.substring(0, dot) + DAMAGED + copy.name.substring(dot))
             true
-        } catch (_: IOException) {
-            false
+        } catch (e: IOException) {
+            // Supprimé de Drive entre-temps : plus personne ne peut s'y tromper.
+            (e as? DriveException)?.httpCode == 404
         }
     }
 
@@ -134,10 +141,10 @@ internal class Destination(private val queue: UploadQueue, private val client: D
             client.getItem(id)
         } catch (e: DriveException) {
             if (e.httpCode != 404) throw e
-            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Choisissez-en un autre.")
+            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez-le ou son accès, puis reprenez l'envoi. $ELSEWHERE")
         }
-        if (item.trashed) throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le ou choisissez-en un autre.")
-        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée.")
+        if (item.trashed) throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi. $ELSEWHERE")
+        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable du Drive, puis reprenez l'envoi. $ELSEWHERE")
         return item
     }
 
@@ -145,6 +152,9 @@ internal class Destination(private val queue: UploadQueue, private val client: D
 
     companion object {
         const val TARGET_UNAVAILABLE = "targetUnavailable"
+
+        /** La file garde le dossier choisi au départ : en choisir un autre ailleurs ne change rien pour elle. */
+        private const val ELSEWHERE = "Pour un autre dossier : videz la file, puis relancez l'envoi vers le nouveau."
         private const val DAMAGED = " (abîmé, ne pas utiliser)"
         private val SHIFTED = Regex("_\\d{1,6}")
     }

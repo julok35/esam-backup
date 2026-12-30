@@ -7,6 +7,7 @@ import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueItem
+import fr.julok.esamsauvegarde.core.queue.QueueRunner
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.QueueTotals
 import fr.julok.esamsauvegarde.ui.Tone
@@ -38,7 +39,11 @@ internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
     val (replaced, failed) = items.filter { it.status == ItemStatus.FAILED }.partition {
         it.needsRecopy && it.upload.expectedSha256 != null && (arrivedAt[it.upload.expectedSha256] ?: 0) > it.upload.startedAtMs
     }
-    val groups = failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
+    // Sans fichier rattaché : le bon peut être arrivé, et figure alors déjà parmi les arrivés.
+    val damaged = QueueRunner.damagedInDrive(items)?.let {
+        FailureGroup("Un fichier abîmé est resté dans Drive sous un nom normal.", it, canRetry = false, items = emptyList())
+    }
+    val groups = listOfNotNull(damaged) + failed.groupBy { it.problem.orEmpty() }.map { (problem, files) -> failureGroup(problem, files) }.sortedBy { it.canRetry }
     if (replaced.isEmpty()) return groups
     return groups + FailureGroup(
         "Copie abîmée sur le SSD, refaite depuis : le fichier de la carte est arrivé dans Drive.",
@@ -56,17 +61,17 @@ private fun failureGroup(problem: String, items: List<QueueItem>): FailureGroup 
             "Gardez la carte : relancer l'envoi ne sert à rien. Refaites la sauvegarde de cette carte dans l'onglet Carte.",
             canRetry = false,
         )
-        problem.startsWith("Le fichier reçu par Drive était différent") -> group(
-            "Le fichier reçu par Drive était différent de celui du SSD.",
-            "Relancez : il sera renvoyé en entier. Si Drive montre un fichier marqué « (abîmé, ne pas utiliser) », ne vous en servez pas.",
-        )
-        problem.startsWith("Fichier introuvable sur le SSD") -> group(
         problem == UNREADABLE_LINE -> group(
             problem,
             "Gardez la carte. Ajoutez de nouveau ce fichier à l'envoi : s'il est déjà arrivé, il ne sera pas envoyé en double. " +
                 "Retirez ensuite cette ligne si elle est encore là.",
             canRetry = false,
         )
+        problem.startsWith("Le fichier reçu par Drive était différent") -> group(
+            "Le fichier reçu par Drive était différent de celui du SSD.",
+            "Relancez : il sera renvoyé en entier. Si Drive montre un fichier marqué « (abîmé, ne pas utiliser) », ne vous en servez pas.",
+        )
+        problem.startsWith("Fichier introuvable sur le SSD") -> group(
             "Fichier introuvable sur le SSD.",
             "Il a été déplacé, renommé ou supprimé. Remettez-le à sa place, puis relancez. Gardez la carte en attendant.",
         )
