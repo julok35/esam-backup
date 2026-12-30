@@ -5,6 +5,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.FolderState
 import fr.julok.esamsauvegarde.core.drive.SET_ASIDE
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
@@ -149,9 +150,14 @@ internal class Destination(private val queue: UploadQueue, private val client: D
             client.getItem(id)
         } catch (e: DriveException) {
             if (e.httpCode != 404) throw e
-            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $ELSEWHERE")
+            val lost = FolderState.MISSING.danger(queue.state.value.arrivedIn(id), "ce dossier")?.plus(" ").orEmpty()
+            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. ${lost}Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $ELSEWHERE")
         }
-        if (item.trashed) throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi. $ELSEWHERE")
+        if (item.trashed) {
+            // Choisir un autre dossier ne sauve pas ce qui est déjà dans celui-ci : la consigne passe d'abord.
+            val lost = FolderState.TRASHED.danger(queue.state.value.arrivedIn(id), "ce dossier")?.plus(" Ensuite, reprenez l'envoi.")
+            throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. ${lost ?: "Sortez-le de la corbeille, puis reprenez l'envoi."} $ELSEWHERE")
+        }
         return writable(item)
     }
 

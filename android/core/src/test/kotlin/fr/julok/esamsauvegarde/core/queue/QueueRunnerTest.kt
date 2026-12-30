@@ -285,6 +285,37 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `ailleurs puis retour au meme dossier pendant un envoi, un seul exemplaire`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2026", "drive-1")
+        add(file("A.MP4", 200_000, "Dolly"))
+        drive.onData += { session, body ->
+            queue.retarget(queue.state.value.folders.first().id, TargetFolder(ELSEWHERE, "2026"))
+            queue.retarget(queue.state.value.folders.first { it.driveId == ELSEWHERE }.id, TargetFolder(ROOT, "2026"))
+            session.received.write(body)
+            drive.finish(session)
+            drive.status(session)
+        }
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(setOf("Dolly/A.MP4"), remote())
+        assertEquals(1, drive.files.size)
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    @Test
+    fun `dossier d'arrivee perdu, le danger des fichiers deja arrives est dit`() {
+        add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000))
+        runner().run()
+        add(file("C.MP4", 7_000))
+        drive.folders.getValue(ROOT).trashed = true
+        val trashed = runner().run().message
+        assertTrue(trashed, "2 fichiers déjà arrivés sont dans ce dossier : sortez ce dossier de la corbeille de Drive, sinon Google les supprime au bout de 30 jours." in trashed)
+        drive.lost += ROOT
+        val missing = runner().run().message
+        assertTrue(missing, "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive." in missing)
+        listOf(trashed, missing).forEach { assertTrue(it, QueueSettings(blockedBy = it).needsAnotherFolder) }
+    }
+
+    @Test
     fun `droit d'ecriture retire apres un premier envoi, tout s'arrete au lieu d'echouer fichier par fichier`() {
         add(file("A.MP4", 5_000, "Dolly"))
         runner().run()

@@ -107,7 +107,7 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
             if (plan != null || moving != null) year?.let { (text, tone) -> item(key = "annee") { Box(Modifier.padding(bottom = 16.dp)) { Notice(text, tone) } } }
             if (moving != null && moving.arrived > 0) {
                 item(key = "arrives") {
-                    Text(
+                    danger(moving)?.let { Box(Modifier.padding(bottom = 16.dp)) { Notice(it, Tone.WARNING) } } ?: Text(
                         if (moving.arrived > 1) "Les ${files(moving.arrived)} déjà arrivés restent dans l'ancien dossier « ${moving.from} » et ne sont pas renvoyés."
                         else "Le fichier déjà arrivé reste dans l'ancien dossier « ${moving.from} » et n'est pas renvoyé.",
                         Modifier.padding(bottom = 16.dp), color = EsamColors.textSecondary, style = MaterialTheme.typography.bodyMedium,
@@ -140,6 +140,9 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
     }
 }
 
+/** Le danger que courent les fichiers restés dans l'ancien dossier, ou null. */
+private fun danger(moving: Moving) = moving.state.danger(moving.arrived, "l'ancien dossier « ${moving.from} »")
+
 /** Où iront les fichiers, avec leurs sous-dossiers. */
 internal fun landingText(moving: Moving, here: String): String = when (moving.tops.size) {
     0 -> "${files(moving.files)} directement dans « $here »."
@@ -163,6 +166,7 @@ private fun NewYearFolder(ui: SendUi, moving: Moving) {
             ui.error?.let { Notice(it) }
             DriveFeedback()
             Notice("Le dossier de l'année a disparu de Drive, ou refuse les fichiers. Choisissez celui qui le remplace, par exemple « $year ».", Tone.WARNING)
+            danger(moving)?.let { Notice(it, Tone.WARNING) }
             Body("${files(moving.files)} à envoyer : la liste est gardée.")
             Detail("S'il n'existe pas encore, créez-le d'abord avec l'appli Google Drive. Les prochaines sauvegardes iront aussi dans ce dossier.")
         }
