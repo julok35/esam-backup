@@ -36,6 +36,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,10 +46,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 
 internal enum class SendStep { QUEUE, BROWSE, REVIEW, DESTINATION }
 
@@ -119,7 +120,8 @@ internal data class SendUi(
 /** Parcours d'envoi : choisir sur le SSD, vérifier, choisir le dossier de Drive, lancer. */
 internal object SendModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val turn = Mutex()
+    /** Nombre de pauses demandées. Une action commencée avant ne doit pas relancer l'envoi après elles. */
+    private val pauses = AtomicInteger()
     private val mutable = MutableStateFlow(SendUi())
     private val openedQueue = MutableStateFlow<UploadQueue?>(null)
     private const val NOT_OPENED = "$QUEUE_CLOSED Libérez de la place dans le téléphone, puis rouvrez l'onglet Envoi."
@@ -161,7 +163,7 @@ internal object SendModel {
     }
 
     /** Recommence le choix, directement dans les interventions de l'année si le SSD est rangé par l'appli. */
-    fun startChoosing(context: Context) = act("Lecture du SSD...") {
+    fun startChoosing(context: Context) = act(context, "Lecture du SSD...") {
         val tree = ssd(context) ?: return@act "Choisissez d'abord le SSD."
         val path = interventionsPath(tree.rootId, tree)
         val entries = browseOrder(tree.children(path.lastOrNull()?.id ?: tree.rootId))
@@ -187,7 +189,7 @@ internal object SendModel {
 
     fun close() = mutable.update { SendUi(busy = it.busy) }
 
-    private fun browse(context: Context, move: (List<LocalEntry>) -> List<LocalEntry>) = act("Lecture du dossier...") {
+    private fun browse(context: Context, move: (List<LocalEntry>) -> List<LocalEntry>) = act(context, "Lecture du dossier...") {
         val tree = ssd(context) ?: return@act "Choisissez d'abord le SSD."
         val path = move(mutable.value.path)
         val entries = browseOrder(tree.children(path.lastOrNull()?.id ?: tree.rootId))
@@ -203,7 +205,7 @@ internal object SendModel {
         mutable.update { it.copy(chosen = if (all) it.entries.mapTo(HashSet()) { entry -> entry.id } else emptySet()) }
 
     /** Parcourt tout ce qui est choisi et montre le total. */
-    fun review(context: Context, mode: FolderMode = FolderMode.KEEP_FOLDER) = act("Comptage des fichiers...") {
+    fun review(context: Context, mode: FolderMode = FolderMode.KEEP_FOLDER) = act(context, "Comptage des fichiers...") {
         val tree = ssd(context) ?: return@act "Choisissez d'abord le SSD."
         val ui = mutable.value
         val plan = SendPlan.build(ui.entries.filter { it.id in ui.chosen }, mode, tree, known = SsdStore(context, checkNotNull(CopyMemory(context).ssd)).knownFiles())
@@ -222,7 +224,7 @@ internal object SendModel {
         it.copy(unticked = if (all) emptySet() else it.plan?.files.orEmpty().mapTo(HashSet()) { file -> file.key })
     }
 
-    fun chooseDestination(context: Context) = act("Lecture de Drive...") {
+    fun chooseDestination(context: Context) = act(context, "Lecture de Drive...") {
         val ui = mutable.value
         val year = DriveSettingsStore.get(context).settings.value.folderFor(ui.interventionYear)
             ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
@@ -235,7 +237,7 @@ internal object SendModel {
     }
 
     /** Range Drive sans rien envoyer : mêmes dossiers, même création, sans fichier. */
-    fun organize(context: Context) = act("Lecture de Drive...") {
+    fun organize(context: Context) = act(context, "Lecture de Drive...") {
         val year = DriveSettingsStore.get(context).settings.value.folderFor(LocalDate.now().year)
             ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
         val client = client(context)
@@ -248,7 +250,7 @@ internal object SendModel {
 
     fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }
 
-    private fun openDrive(context: Context, move: (List<DriveItem>) -> List<DriveItem>) = act("Lecture de Drive...") {
+    private fun openDrive(context: Context, move: (List<DriveItem>) -> List<DriveItem>) = act(context, "Lecture de Drive...") {
         val path = move(mutable.value.drivePath)
         val folders = client(context).listChildren(path.last()).filter { it.isFolder }
         mutable.update { it.copy(drivePath = path, driveFolders = folders) }
@@ -264,7 +266,7 @@ internal object SendModel {
     }
 
     /** Crée un dossier dans celui qui est ouvert, puis l'ouvre. Un dossier du même nom est repris. */
-    fun createFolder(context: Context, input: String) = act("Création du dossier...") {
+    fun createFolder(context: Context, input: String) = act(context, "Création du dossier...") {
         val name = cleanText(input)
         if (name.isEmpty()) return@act "Donnez un nom au dossier."
         val client = client(context)
@@ -277,7 +279,7 @@ internal object SendModel {
     }
 
     /** Met en file dans le dossier de Drive ouvert, et lance. */
-    fun launch(context: Context, allowMobileData: Boolean) = act("Mise en file...") {
+    fun launch(context: Context, allowMobileData: Boolean) = act(context, "Mise en file...") {
         val ui = mutable.value
         val plan = ui.finalPlan?.takeIf { it.files.isNotEmpty() } ?: return@act "Aucun fichier coché."
         val target = ui.drivePath.last()
@@ -293,7 +295,7 @@ internal object SendModel {
      * l'intervention. S'il est perdu lui aussi, le plus souvent parce que c'est lui, l'écran demande d'abord d'en
      * désigner un nouveau avec Google, puis rappelle ceci.
      */
-    fun chooseElsewhere(context: Context) = act("Lecture de Drive...") {
+    fun chooseElsewhere(context: Context) = act(context, "Lecture de Drive...") {
         val state = QueueStore.get(context).state.value
         val left = state.items.filter { !it.status.isArrived }.sortedBy { it.status != ItemStatus.PENDING }
         if (left.isEmpty()) return@act null
@@ -335,22 +337,24 @@ internal object SendModel {
     }
 
     /** Continue la même liste dans le dossier de Drive ouvert. Rien n'est supprimé, ni renvoyé si c'est déjà arrivé. */
-    fun moveHere(context: Context) = act("Changement de dossier...") {
+    fun moveHere(context: Context) = act(context, "Changement de dossier...") {
         val ui = mutable.value
         val moving = ui.moving ?: return@act null
         val target = ui.landing ?: return@act null
         val queue = QueueStore.get(context)
-        SendJobService.pause(context)
+        // Tout s'enregistre d'abord : si le téléphone est plein, l'envoi en cours n'a pas été arrêté pour rien.
         val refused = failureGroups(queue.state.value.leftUnder(moving.rootId)).filter { it.otherFolder }.flatMap { it.items }
         queue.retarget(moving.rootId, TargetFolder(target.id, target.name))
         refused.forEach { queue.retry(it.id) }
         queue.updateSettings { it.copy(paused = false, blockedBy = null) }
         queue.retryNow()
         mutable.update { SendUi(busy = it.busy) }
+        // Un envoi en train de s'arrêter dans l'ancien dossier ne verrait pas la nouvelle liste.
+        SendJobService.pause(context)
         schedule(context, queue)
     }
 
-    fun resume(context: Context) = act("Reprise...") {
+    fun resume(context: Context) = act(context, "Reprise...") {
         val queue = QueueStore.get(context)
         queue.updateSettings { it.copy(paused = false, blockedBy = null) }
         queue.retryNow()
@@ -358,7 +362,7 @@ internal object SendModel {
     }
 
     /** Drive vient d'être reconnecté : l'envoi que Google avait arrêté repart. Une pause demandée reste une pause. */
-    fun reconnected(context: Context) = act("Reprise...") {
+    fun reconnected(context: Context) = act(context, "Reprise...") {
         val queue = QueueStore.get(context)
         queue.updateSettings { it.copy(blockedBy = null) }
         if (queue.state.value.settings.paused) return@act null
@@ -366,7 +370,7 @@ internal object SendModel {
         schedule(context, queue)
     }
 
-    fun setMobileData(context: Context, allowed: Boolean) = act("Changement de réseau...") {
+    fun setMobileData(context: Context, allowed: Boolean) = act(context, "Changement de réseau...") {
         val queue = QueueStore.get(context)
         queue.updateSettings { it.copy(allowMobileData = allowed) }
         // Android ne change pas le réseau d'un travail en cours : il faut le reposer.
@@ -378,14 +382,21 @@ internal object SendModel {
         }
     }
 
-    fun pause(context: Context) = act("Mise en pause...") {
-        hold(context, QueueStore.get(context))
-        null
+    fun pause(context: Context) {
+        pauses.incrementAndGet()
+        act(context, "Mise en pause...") {
+            hold(context, QueueStore.get(context))
+            null
+        }
     }
 
     private fun hold(context: Context, queue: UploadQueue) {
-        queue.updateSettings { it.copy(paused = true) }
-        SendJobService.pause(context)
+        try {
+            queue.updateSettings { it.copy(paused = true) }
+        } finally {
+            // Téléphone plein : la pause ne survivra pas à l'appli, mais l'envoi s'arrête maintenant.
+            SendJobService.pause(context)
+        }
         RunNotifications.paused(context, pausedText(queue.state.value), SendOrderReceiver.resume(context))
     }
 
@@ -398,16 +409,48 @@ internal object SendModel {
     private fun expectsWork(context: Context, queue: UploadQueue) =
         queue.state.value.hasWork || QueueFeed.state.value != null || BackupMemory(context).operation?.awaitsBackup == true
 
-    /** « Mettre en pause » dans la notification. [done] est toujours appelé, une fois l'ordre exécuté ou écarté. */
-    fun pauseFromNotification(context: Context, done: () -> Unit) = order("Mise en pause...", done) {
-        val queue = QueueStore.get(context)
-        // Dernier fichier arrivé entre-temps : la pause resterait posée sur le prochain envoi, que personne n'a voulu arrêter.
-        if (expectsWork(context, queue)) hold(context, queue)
-        null
+    /**
+     * « Mettre en pause » dans la notification. Tout de suite, sans attendre l'action en cours dans l'appli : elle peut
+     * attendre Google une minute. [done] est toujours appelé, une fois l'ordre exécuté ou écarté.
+     */
+    fun pauseFromNotification(context: Context, done: () -> Unit) {
+        pauses.incrementAndGet()
+        scope.launch {
+            val problem = try {
+                problemOf {
+                    val queue = QueueStore.get(context)
+                    // Dernier fichier arrivé entre-temps : la pause resterait posée sur le prochain envoi, que personne n'a voulu arrêter.
+                    if (expectsWork(context, queue)) hold(context, queue)
+                    null
+                }
+            } finally {
+                done()
+            }
+            if (problem != null) mutable.update { it.copy(error = problem) }
+        }
+    }
+
+    /** Après un redémarrage du téléphone, Android a effacé la notification de pause : rien ne dirait plus que l'envoi attend. */
+    fun remindPause(context: Context, done: () -> Unit) {
+        scope.launch {
+            try {
+                val queue = QueueStore.getOrNull(context) ?: return@launch
+                if (queue.state.value.settings.paused && queue.state.value.hasWork) showPaused(context, queue)
+            } finally {
+                done()
+            }
+        }
+    }
+
+    private fun showPaused(context: Context, queue: UploadQueue) {
+        val cause = queue.state.value.settings.blockedBy
+        // Une cause qui demande un geste dans l'appli ne se lève pas depuis la notification.
+        if (cause != null) RunNotifications.paused(context, "$cause Appuyez ici pour ouvrir l'appli.", resume = null)
+        else RunNotifications.paused(context, pausedText(queue.state.value), SendOrderReceiver.resume(context))
     }
 
     /** « Reprendre » dans la notification. Ne lève que la pause, et seulement si Android accepte l'envoi. */
-    fun resumeFromNotification(context: Context, done: () -> Unit) = order("Reprise...", done) {
+    fun resumeFromNotification(context: Context, done: () -> Unit) = order(context, "Reprise...", done) {
         val queue = QueueStore.get(context)
         val settings = queue.state.value.settings
         if (!settings.paused || !expectsWork(context, queue)) {
@@ -415,9 +458,8 @@ internal object SendModel {
             RunNotifications.clearPaused(context)
             return@order null
         }
-        settings.blockedBy?.let { cause ->
-            // Une cause qui demande un geste dans l'appli ne se lève pas d'ici.
-            RunNotifications.paused(context, "$cause Appuyez ici pour ouvrir l'appli.", resume = null)
+        if (settings.blockedBy != null) {
+            showPaused(context, queue)
             return@order null
         }
         queue.updateSettings { it.copy(paused = false) }
@@ -437,7 +479,7 @@ internal object SendModel {
     private const val REFUSED_FROM_NOTIFICATION = "Android n'a pas laissé repartir l'envoi d'ici. Appuyez ici pour ouvrir l'appli, puis sur « Reprendre l'envoi »."
 
     /** Relance un échec, ou tous ceux qu'une relance peut réparer. */
-    fun retry(context: Context, id: Long? = null) = act("Relance...") {
+    fun retry(context: Context, id: Long? = null) = act(context, "Relance...") {
         val queue = QueueStore.get(context)
         val useless = if (id == null) failureGroups(queue.state.value.items).filterNot { it.canRetry }.flatMap { it.items } else emptyList()
         queue.retry(id)
@@ -447,7 +489,7 @@ internal object SendModel {
     }
 
     /** [onRemoved] reçoit le fichier une fois son retrait enregistré, pour pouvoir l'annuler. */
-    fun remove(context: Context, id: Long, onRemoved: (QueueItem) -> Unit) = act("Retrait de la file...") {
+    fun remove(context: Context, id: Long, onRemoved: (QueueItem) -> Unit) = act(context, "Retrait de la file...") {
         val queue = QueueStore.get(context)
         queue.remove(setOf(id)).firstOrNull()?.let(onRemoved)
         if (!queue.state.value.hasWork) RunNotifications.clearPaused(context)
@@ -455,15 +497,15 @@ internal object SendModel {
     }
 
     /** Remet un fichier retiré il y a quelques secondes. L'envoi a pu se terminer sans lui : il repart, sauf en pause. */
-    fun restore(context: Context, item: QueueItem) = order("Remise dans la file...") {
+    fun restore(context: Context, item: QueueItem) = order(context, "Remise dans la file...") {
         val queue = QueueStore.get(context)
         if (!queue.restore(item)) return@order "La file a changé entre-temps : ce fichier n'y a pas été remis. Il est sur le SSD, vous pouvez le choisir de nouveau."
         val settings = queue.state.value.settings
-        if (item.status != ItemStatus.PENDING || settings.paused || settings.blockedBy != null) null else schedule(context, queue)
+        if (queue.item(item.id)?.status != ItemStatus.PENDING || settings.paused || settings.blockedBy != null) null else schedule(context, queue)
     }
 
     /** Oublie toute la file. Rien n'est supprimé, ni sur le SSD ni sur Drive. */
-    fun clear(context: Context) = act("Effacement de la file...") {
+    fun clear(context: Context) = act(context, "Effacement de la file...") {
         SendJobService.pause(context)
         val queue = QueueStore.get(context)
         queue.clear()
@@ -484,40 +526,57 @@ internal object SendModel {
 
     private fun google(context: Context) = DriveClient(GoogleAuth(context)) { http }
 
-    /** Une action à la fois. [action] retourne un message d'erreur, ou null. */
-    private fun act(label: String, action: suspend () -> String?) {
-        if (!turn.tryLock()) return
-        mutable.update { it.copy(busy = label, error = null) }
-        scope.launch { perform(action) }
+    /** Une action à la fois, ignorée si l'écran est déjà occupé. [action] retourne un message d'erreur, ou null. */
+    private fun act(context: Context, label: String, action: suspend () -> String?) {
+        val asked = pauses.get()
+        if (claim(label)) scope.launch { perform(context, asked, action) }
     }
 
     /** Attend la fin de l'action en cours au lieu d'être ignoré : pour un geste qui ne pourra pas être refait. */
-    private fun order(label: String, done: () -> Unit = {}, action: suspend () -> String?) {
+    private fun order(context: Context, label: String, done: () -> Unit = {}, action: suspend () -> String?) {
+        val asked = pauses.get()
         scope.launch {
             try {
-                turn.lock()
-                mutable.update { it.copy(busy = label, error = null) }
-                perform(action)
+                while (!claim(label)) mutable.first { it.busy == null }
+                perform(context, asked, action)
             } finally {
                 done()
             }
         }
     }
 
-    /** À appeler une fois son tour pris ; le rend toujours. */
-    private suspend fun perform(action: suspend () -> String?) {
-        val problem = try {
-            action()
-        } catch (e: StorageException) {
-            CopyMessages.problem(StorageSide.DESTINATION, e.problem)
-        } catch (e: DriveException) {
-            e.userMessage
-        } catch (_: IOException) {
-            "Pas de réponse. Vérifiez la connexion Internet, puis réessayez."
-        } catch (e: RuntimeException) {
-            "Action impossible (${e.javaClass.simpleName}). Réessayez."
+    /** Vrai si la place était libre. Un seul changement d'état : dès que l'écran se dit libre, un appui compte. */
+    private fun claim(label: String): Boolean {
+        while (true) {
+            val before = mutable.value
+            if (before.busy != null) return false
+            if (mutable.compareAndSet(before, before.copy(busy = label, error = null))) return true
         }
-        mutable.update { it.copy(busy = null, error = problem) }
-        turn.unlock()
+    }
+
+    /** À appeler une fois la place prise ; la rend toujours. [asked] : pauses déjà demandées au moment de l'appui. */
+    private suspend fun perform(context: Context, asked: Int, action: suspend () -> String?) {
+        var problem: String? = "Action interrompue. Réessayez."
+        try {
+            problem = problemOf(action)
+            // Une pause demandée depuis a pu être levée par cette action, commencée avant elle : la plus récente gagne.
+            if (pauses.get() != asked) problemOf { hold(context, QueueStore.get(context)); null }?.let { problem = it }
+        } finally {
+            mutable.update { it.copy(busy = null, error = problem) }
+        }
+    }
+
+    private suspend fun problemOf(action: suspend () -> String?): String? = try {
+        action()
+    } catch (e: StorageException) {
+        CopyMessages.problem(StorageSide.DESTINATION, e.problem)
+    } catch (e: DriveException) {
+        e.userMessage
+    } catch (_: QueueNotSavedException) {
+        "La file ne s'enregistre pas. Libérez de la place dans le téléphone, puis réessayez."
+    } catch (_: IOException) {
+        "Pas de réponse. Vérifiez la connexion Internet, puis réessayez."
+    } catch (e: RuntimeException) {
+        "Action impossible (${e.javaClass.simpleName}). Réessayez."
     }
 }
