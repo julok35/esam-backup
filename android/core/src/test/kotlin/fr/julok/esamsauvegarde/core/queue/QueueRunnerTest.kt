@@ -21,6 +21,7 @@ import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -1506,6 +1507,125 @@ class QueueRunnerTest {
         } }
         runner().run()
         assertTrue("compté SENT dans un dossier déjà vu à la corbeille", statuses().none { it.isArrived })
+    }
+
+    @Test
+    fun `m01 deja la apres Vider la file, la ligne retient quel fichier de Drive a ete reconnu`() {
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        val sent = queue.state.value.items.single().upload
+        queue.clear()
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        val line = queue.state.value.items.single()
+        assertEquals(ItemStatus.ALREADY_THERE, line.status)
+        assertEquals(sent.fileId, line.upload.fileId)
+        assertEquals("gardé après un redémarrage", sent.fileId, UploadQueue(persistence).state.value.items.single().upload.fileId)
+    }
+
+    @Test
+    fun `fichier reconnu par une autre ligne, jamais renomme`() {
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        val sent = queue.state.value.items.single().upload
+        queue.clear()
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        // Le même exemplaire, attendu avec un autre contenu par une ligne disparue depuis.
+        queue.leave(sent.copy(attemptId = "autre", sha256 = "0".repeat(64), expectedSha256 = null))
+        add(hashed("B.MP4", 10, "Dolly"))
+        assertEquals(QueueStatus.FINISHED, runner(slow).run().status)
+        assertEquals(setOf("Dolly/A.MP4", "Dolly/B.MP4"), remote())
+        assertTrue(queue.state.value.loose.isEmpty())
+    }
+
+    @Test
+    fun `fichier refuse dont la ligne n'est plus la, il ne tient toujours pas lieu de copie`() {
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        val refused = queue.state.value.items.single().upload
+        queue.clear()
+        queue.leave(refused, isWrong = true)
+        drive.renameFailure = { error(403, "insufficientFilePermissions") }
+        add(hashed("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        val line = queue.state.value.items.single()
+        assertEquals(ItemStatus.SENT, line.status)
+        assertTrue(line.upload.fileId != refused.fileId)
+    }
+
+    @Test
+    fun `envoi abime sans reponse, le meme contenu arrive par un autre, l'exemplaire abime perd son nom`() {
+        val content = Random(5).nextBytes(20_000)
+        val copies = listOf("A.MP4", "B.MP4").map { name ->
+            sources["ssd:$name"] = MemorySource(content)
+            PlannedFile(listOf("Dolly"), name, listOf(SourcePart("ssd:$name", 20_000)), 20_000, 1_000, "video/mp4", FakeDrive.sha256(content))
+        }
+        add(*copies.toTypedArray())
+        drive.onData += { session, body ->
+            session.received.write(body.copyOf().also { it[0]++ })
+            drive.finish(session)
+            error(503, "backendError")
+        }
+        repeat(400) { drive.onQuestion += { _ -> if (ItemStatus.SENT in statuses()) null else error(503, "backendError") } }
+        assertEquals(QueueStatus.FINISHED, runner(slow).run().status)
+        assertEquals(setOf(ItemStatus.SENT, ItemStatus.ALREADY_THERE), statuses().toSet())
+        val (good, wrong) = drive.files.values.partition { it.content.contentEquals(content) }
+        assertEquals("Drive le garde en double", 1, good.size)
+        assertTrue("${wrong.map { it.name }}", wrong.isNotEmpty() && wrong.all { "abîmé" in it.name })
+        assertEquals(setOf(good.single().id), queue.state.value.items.map { it.upload.fileId }.toSet())
+    }
+
+    /** L'envoi s'arrête dans un dossier qui part à la corbeille, Google en panne, puis reprend dans la même exécution. */
+    private fun resumedInLostFolder(lost: (FakeDrive.Session) -> FakeDrive.Folder, received: (FakeDrive.Session, ByteArray) -> Unit): Pair<QueueOutcome, Int> {
+        val seen = { journal.lines.any { "folder_gone" in it } }
+        add(hashed("B.MP4", 200_000, "Dolly"))
+        drive.onData += { session, body ->
+            received(session, body)
+            lost(session).trashed = true
+            error(503, "backendError")
+        }
+        repeat(400) { drive.onQuestion += { _ -> if (seen()) null else error(503, "backendError") } }
+        val wasted = AtomicInteger()
+        repeat(2) {
+            drive.onData += { session, body ->
+                if (seen() && lost(session).trashed) wasted.addAndGet(body.size)
+                null
+            }
+        }
+        val outcome = runner().run()
+        assertTrue("l'essai doit passer par folder_gone", seen())
+        return outcome to wasted.get()
+    }
+
+    @Test
+    fun `m02 dossier vu perdu a la reprise d'un envoi, aucun octet ne repart dedans`() {
+        val (outcome, wasted) = resumedInLostFolder({ drive.folders.getValue(it.parent) }) { session, body -> session.received.write(body, 0, 60_000) }
+        assertEquals(QueueStatus.FINISHED, outcome.status)
+        assertEquals("octets envoyés dans le dossier jeté, après l'avoir vu", 0, wasted)
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    @Test
+    fun `dossier d'arrivee vu perdu a la reprise d'un envoi, tout s'arrete avant le premier octet`() {
+        val (outcome, wasted) = resumedInLostFolder({ drive.folders.getValue(ROOT) }) { session, body -> session.received.write(body, 0, 60_000) }
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, "Le dossier d'arrivée est dans la corbeille de Drive." in outcome.message)
+        assertEquals(0, wasted)
+        assertEquals(listOf(ItemStatus.PENDING), statuses())
+        assertTrue(drive.files.isEmpty())
+    }
+
+    @Test
+    fun `fichier recu abime dans un dossier perdu avant la reponse, il perd son nom`() {
+        val (outcome, _) = resumedInLostFolder({ drive.folders.getValue(it.parent) }) { session, body ->
+            session.received.write(body.copyOf().also { it[0]++ })
+            drive.finish(session)
+        }
+        assertEquals(QueueStatus.FINISHED, outcome.status)
+        val names = drive.files.values.map { it.name }
+        assertEquals("$names", 1, names.count { "abîmé" in it })
+        assertEquals(listOf(ItemStatus.SENT), statuses())
     }
 
     @Test

@@ -43,7 +43,17 @@ data class UploadResult(
     val message: String,
     /** Code court de Google, ou nom du problème de lecture. Peut aller dans le journal. */
     val reason: String? = null,
+    /** Avec [UploadStatus.ALREADY_THERE] : le fichier de Drive reconnu. Il n'est pas à cet envoi. Jamais dans le journal. */
+    val recognizedId: String? = null,
 )
+
+/** Ce que devient un envoi une fois son dossier d'arrivée consulté. */
+sealed interface Arrangement {
+    class Send(val state: UploadState) : Arrangement
+
+    /** Le fichier [fileId] de Drive a déjà ce contenu. */
+    class AlreadyThere(val fileId: String) : Arrangement
+}
 
 /**
  * Envoi complet d'un fichier : empreinte, envoi avec reprise, puis comparaison avec l'empreinte
@@ -62,9 +72,11 @@ class DriveUpload(
     baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
     /**
      * Appelé une fois l'empreinte connue, avant d'ouvrir un envoi ou d'en reprendre un. Peut changer le nom à donner à
-     * un envoi neuf, ou retourner null si le même contenu est déjà arrivé.
+     * un envoi neuf, ou dire que le même contenu est déjà arrivé.
      */
-    private val arrange: (UploadState) -> UploadState? = { it },
+    private val arrange: (UploadState) -> Arrangement = { Arrangement.Send(it) },
+    /** Le dossier de cet envoi commencé a quitté Drive : à oublier avant que [arrange] soit rappelé, sinon il le rendrait. */
+    private val onFolderGone: (UploadState) -> Unit = {},
     /** Prévenu quand Google refuse pour l'instant, par exemple pour demander de ralentir. */
     onRefusal: (DriveException) -> Unit = {},
     http: () -> OkHttpClient,
@@ -76,9 +88,11 @@ class DriveUpload(
 
     fun run(initial: UploadState): UploadResult {
         val result = try {
-            val ready = if (initial.fileId == null) arrangeRetrying(prepare(initial)) else initial
-            if (ready == null) UploadResult(UploadStatus.ALREADY_THERE, "Déjà dans Drive, contenu identique.")
-            else verify(ResumableUploader(context).send(ready))
+            when (val ready = if (initial.fileId == null) arrangeRetrying(prepare(initial)) else Arrangement.Send(initial)) {
+                is Arrangement.AlreadyThere ->
+                    UploadResult(UploadStatus.ALREADY_THERE, "Déjà dans Drive, contenu identique.", recognizedId = ready.fileId)
+                is Arrangement.Send -> verify(ResumableUploader(context).send(ready.state))
+            }
         } catch (e: UploadCancelledException) {
             UploadResult(UploadStatus.CANCELLED, "Envoi arrêté. Il pourra reprendre où il en était.")
         } catch (e: StorageException) {
@@ -116,7 +130,7 @@ class DriveUpload(
      * Un envoi déjà commencé garde son nom et sa session, sauf si son dossier a quitté Drive : la suite irait dans la
      * corbeille. Pendant qu'il attendait, un autre a pu apporter le même contenu : [arrange] est donc toujours consulté.
      */
-    private fun arrangeRetrying(initial: UploadState): UploadState? {
+    private fun arrangeRetrying(initial: UploadState): Arrangement {
         var state = initial
         val backoff = Backoff(context)
         while (true) {
@@ -125,11 +139,16 @@ class DriveUpload(
                 if (state.sessionUri != null) {
                     if (context.client.folderState(state.parentId).losesCopies) {
                         journal.log("folder_gone", mapOf("confirmed_bytes" to state.confirmedBytes))
+                        try {
+                            onFolderGone(state)
+                        } catch (e: IOException) {
+                            throw StateNotSavedException(e)
+                        }
                         state = context.save(state.redirected())
                     }
                 }
-                val arranged = arrange(state) ?: return null
-                return if (arranged == state) state else context.save(arranged)
+                val arranged = arrange(state)
+                return if (arranged !is Arrangement.Send || arranged.state == state) arranged else Arrangement.Send(context.save(arranged.state))
             } catch (e: DriveException) {
                 if (e.kind != DriveErrorKind.TEMPORARY) throw e
                 journal.log("arrange_error", mapOf("reason" to e.reason, "code" to e.httpCode))

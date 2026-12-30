@@ -106,6 +106,8 @@ le téléphone.
   dossier vivant.
 - Drive ne reçoit plus deux fois le même fichier après un retrait annulé, un changement de dossier, ou quand le même dossier a
   été choisi de deux façons.
+- Reprise d'un envoi dont le dossier est à la corbeille : l'appli le voit avant d'envoyer, au lieu de renvoyer tout le
+  fichier pour rien.
 - Fichier mis à la corbeille de Drive à chaque envoi : l'appli s'arrête après un seul nouvel essai, au lieu de quatre.
 - Fichier arrivé abîmé alors qu'il venait d'être retiré ou envoyé ailleurs : il est renommé dans Drive, ou l'appli le dit,
   même après une pause ou un redémarrage.
