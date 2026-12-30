@@ -33,8 +33,12 @@ class CardFiles(val files: List<ImportCandidate>) {
 /**
  * SSD vu à travers son index. [sizeAt] : taille du fichier réellement présent à ce chemin depuis le
  * dossier ESAM, ou null s'il n'y est pas. Lève StorageException si le SSD ne répond plus.
+ * [indexLost] : l'index existe mais ne se lit pas. Il semble vide, sans prouver que rien n'a été copié.
+ * [sentBefore] : empreintes déjà confirmées par Drive, d'après les fiches des cartes. Null si elles ne se lisent pas.
  */
-class SsdFiles(val index: MediaIndex, private val sizeAt: (String) -> Long?) {
+class SsdFiles(
+    val index: MediaIndex, val indexLost: Boolean = false, val sentBefore: Set<String>? = emptySet(), private val sizeAt: (String) -> Long?,
+) {
     private val byPath by lazy { index.entries.associateBy { VolumeRules.foldName(storedPaths(it).first()) } }
 
     /** [path] : premier morceau, si la vidéo est découpée. */
@@ -52,7 +56,7 @@ class SsdFiles(val index: MediaIndex, private val sizeAt: (String) -> Long?) {
     fun with(saved: List<IndexEntry>): SsdFiles {
         if (saved.isEmpty()) return this
         val fresh = saved.associate { VolumeRules.foldName(it.path) to it.size }
-        return SsdFiles(MediaIndex(index.entries + saved)) { fresh[VolumeRules.foldName(it)] ?: sizeAt(it) }
+        return SsdFiles(MediaIndex(index.entries + saved), indexLost, sentBefore) { fresh[VolumeRules.foldName(it)] ?: sizeAt(it) }
     }
 }
 
@@ -63,6 +67,9 @@ class DriveFiles(val items: List<DriveItem>) {
     private val byNameAndSize by lazy { files.groupBy { it.name to it.size } }
 
     fun hasContent(sha256: String, size: Long) = bySha[sha256].orEmpty().any { it.size == size }
+
+    /** Un fichier du même nom, ou une copie écartée de cette taille : il a pu être envoyé, et n'est donc pas « pas encore envoyé ». */
+    fun mayHaveReceived(name: String, size: Long) = similar(name, size).isNotEmpty() || files.any { it.isSetAside && it.size == size }
 
     fun similar(name: String, size: Long): List<DriveItem> = byNameAndSize[name to size].orEmpty()
 }

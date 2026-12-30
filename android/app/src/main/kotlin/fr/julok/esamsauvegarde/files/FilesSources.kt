@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CardScan
 import fr.julok.esamsauvegarde.core.backup.IndexStore
 import fr.julok.esamsauvegarde.core.backup.isoInstant
@@ -14,6 +15,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
 import fr.julok.esamsauvegarde.core.index.IndexEntry
+import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.presence.CardFiles
 import fr.julok.esamsauvegarde.core.presence.DriveFiles
 import fr.julok.esamsauvegarde.core.presence.Level
@@ -54,7 +56,10 @@ internal class SsdView(context: Context, tree: Uri) {
     private val rootIsEsam = PickedFolder(tree.authority, DocumentsContract.getTreeDocumentId(tree)).isEsamFolder
     private val sizes = ConcurrentHashMap<List<String>, Map<String, Long>>()
     private val opened = ConcurrentHashMap<String, List<LocalEntry>>()
-    private val files = SsdFiles(IndexStore(store).peek(), ::sizeAt)
+    private val files = IndexStore(store).peekOrNull().let { index ->
+        val sent = CardBook(store).load()?.flatMapTo(HashSet()) { it.onDrive.orEmpty() }
+        SsdFiles(index ?: MediaIndex(), indexLost = index == null, sentBefore = sent, ::sizeAt)
+    }
 
     private fun sizeAt(path: String): Long? {
         val steps = path.split('/')

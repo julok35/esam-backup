@@ -225,7 +225,7 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
     Folded(open) { lines() }
 }
 
-/** Rappel du stockage définitif. Il se connecte dans l'onglet Envoi ou dans les réglages. */
+/** Rappel du cloud. Il se connecte dans l'onglet Envoi ou dans les réglages. */
 @Composable
 internal fun DriveLine() {
     val context = LocalContext.current
@@ -241,8 +241,8 @@ internal fun DriveLine() {
     ) {
         Ico(R.drawable.ic_cloud_upload, tint = if (folder != null) EsamColors.accent else EsamColors.textSecondary)
         Column(Modifier.weight(1f)) {
-            Detail(Place.DRIVE.role)
-            SupportName("« ${SupportNames.fallback(Place.DRIVE)} »")
+            SupportName(Place.DRIVE.label)
+            Detail("« ${SupportNames.fallback(Place.DRIVE)} »", EsamColors.text)
             Detail(folder?.let { "Dossier de l'année : ${it.name}" } ?: "Pas encore connecté. Appuyez pour vous connecter.")
             // En janvier, tant que le dossier de la nouvelle année n'a pas été choisi.
             folder?.let { yearFolderReminder(it.name, LocalDate.now().year) }?.let {
@@ -253,7 +253,7 @@ internal fun DriveLine() {
     }
 }
 
-/** Le nom du support d'abord : son rôle et son état se lisent autour. */
+/** Ce que c'est, en titre : le nom donné au support et son état se lisent dessous. */
 @Composable
 private fun SupportName(text: String) = Text(unbreakable(text), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
 
@@ -298,8 +298,11 @@ private fun SupportLine(
         Ico(icon, tint = if (chosen && plugged == true) EsamColors.accent else EsamColors.textSecondary)
         Column(Modifier.weight(1f)) {
             Column(Modifier.semantics(mergeDescendants = true) {}) {
-                Detail(place.role)
-                SupportName(if (chosen && name != null) readableCardName(name).replaceFirstChar { it.uppercase() } else SupportNames.fallback(place))
+                SupportName(place.label)
+                (name.takeIf { chosen } ?: SupportNames.fallback(place)).takeIf { SupportNames.addsToLabel(place, it) }?.let {
+                    val shown = if (chosen && name != null) readableCardName(it).replaceFirstChar { first -> first.uppercase() } else it
+                    Detail(unbreakable(shown), EsamColors.text)
+                }
                 when {
                     !chosen -> Detail(none)
                     plugged == null -> Detail("Recherche...")

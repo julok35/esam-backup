@@ -259,7 +259,8 @@ lot 1 : B4, B6, B7, A2 (point 2) et A3 à A9. Les autres essais du lot 1 semblen
 ## Hors tableaux
 
 La section 5.9 (voir les fichiers et leurs copies), ajoutée le 29 décembre, et la section 3.3 (lire les anciens
-fichiers découpés) n'étaient pas dans la demande : elles ne sont pas évaluées ligne par ligne ici. Essais F1 à F8.
+fichiers découpés) n'étaient pas dans la demande : elles ne sont pas évaluées ligne par ligne ici. Essais F1 à F8. Noms « Carte, Disque
+dur, Cloud » et signe neutre avant la première copie (décisions de Julok du 30 décembre 2026) : écrits et testés, essai R22.
 
 ## Risques connus et soupçons non prouvés
 

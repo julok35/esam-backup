@@ -44,6 +44,9 @@ le téléphone.
 - Un seul fichier en échec se relance depuis son menu (trois points) quand il y en a plusieurs.
 - Mauvais SSD branché : le bouton principal est « Changer de SSD », et non plus « Analyser la carte ».
 - SSD plein : « Changer de SSD » est le bouton principal, et ouvre tout de suite le choix.
+- Les trois supports s'appellent « Carte », « Disque dur » et « Cloud ».
+- Onglet Fichiers : avant la première copie, trois points gris « pas encore copié » au lieu d'une croix rouge. La croix
+  reste pour un fichier qui devrait être là.
 - Envoi incomplet : « Ne pas formater la carte » est en haut, même après avoir fermé l'appli.
 - Réglages : niveau de la batterie, et ce qu'il faut faire quand elle est faible.
 - Corrigé : à la fin d'un envoi avec plusieurs échecs, le bilan et son « Ne pas formater » restaient cachés au-dessus de l'écran.
