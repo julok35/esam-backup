@@ -1,7 +1,7 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `cda1144`, version
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `a2c565d`, version
   `0.8.0-bilan` (`versionCode` 9).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
@@ -34,6 +34,8 @@
   pas exécuté ; l'envoi pendant la copie n'est pas joué ; rien de ce qui dépend d'Android ou du matériel.
 - **Copie sans la file d'envoi** : analyse, copie, reprise et bilan marchent même si la file ne s'ouvre pas
   (`app:backup/BackupJob.kt`, `QueueFeeder.kt`).
+- **Présentation des écrans retouchée** (`docs/android-design-corrections.md` : constat, correction, preuve), sans
+  changement des règles de sauvegarde. Tests automatiques rapportés à `a2c565d` : 409 pour `core`, 195 pour `app`.
 - **Avant de partir** : « Sauvegarder et envoyer » contrôle l'accord Google, le dossier et le réseau sans retarder
   la copie (`app:send/SendCheck.kt`, `app:backup/DepartureNotice.kt`).
 - **Pannes** : jeton refusé, Wi-Fi seul, coupures, liste Drive en retard (pas de doublon), SSD absent longtemps.
@@ -265,7 +267,7 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 
 | Risque | Conséquence | Parade ou décision |
 |---|---|---|
-| Un fichier supprimé ou modifié directement dans Google Drive n'est pas détecté par le bilan de la carte | « Peut être formatée » alors que la copie Drive a disparu | L'onglet Fichiers le montre (voyant Cloud rouge). Ne pas toucher au dossier Drive avant d'avoir formaté |
+| Un fichier supprimé ou modifié directement dans Google Drive n'est pas détecté par le bilan de la carte | « La carte peut être formatée dans l'appareil » alors que la copie Drive a disparu | L'onglet Fichiers le montre (voyant Cloud rouge). Ne pas toucher au dossier Drive avant d'avoir formaté |
 | La corbeille Drive depuis l'appli n'est pas reliée ; `WithdrawnCopies.kt` n'est appelé nulle part | Aucun aujourd'hui | La relier devra d'abord retirer l'empreinte de la fiche de la carte (et son statut archivé) |
 | Android peut rendre une liste vide, sans erreur, pour un sous-dossier illisible de la carte | Des fichiers ignorés sans le dire | L'analyse affiche le nombre et le volume lus : à comparer avec l'appareil |
 | Même carte (ou deux cartes de même nom confondues), même chemin, même taille, date identique à la milliseconde, autre contenu | Non détecté : le fichier serait ignoré | Aucune |
@@ -284,7 +286,6 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Accès au SSD retiré par Android : le message dit « SSD débranché » | Message trompeur | Choisir de nouveau le SSD |
 | Les réponses réelles de Drive (délai de l'empreinte, reprise, refus de renommage, Drive partagé) ne sont pas vérifiées : documentation non joignable pendant la nuit | Codes d'erreur, renommage et délais reposent sur le code existant | Essais sur le vrai Drive |
 | Fiches des cartes abîmées dans leurs deux exemplaires | Signalé à l'écran, mais elles ne sont pas reconstruites : plus aucune carte n'atteint deux copies sur ce SSD | Décision de Julok : les reconstruire ou non. Garder toutes les cartes |
-| Fichier abîmé resté dans Drive : bloc rouge juste au-dessus de « Tout est arrivé et vérifié. » en vert | Les deux sont exacts (le bon est arrivé, le faux reste) mais peuvent troubler | Supprimer le faux à la main |
 | File d'envoi qui ne s'ouvre pas : pas de rappel sur les autres onglets | Seule la notification le dit hors de l'onglet Envoi | Aucune |
 | Fiches de cartes illisibles : l'accueil de l'onglet Carte n'a pas d'avertissement propre avant l'analyse | Vu seulement à l'analyse | Aucune |
 | Fichier du SSD modifié à taille égale | Vu seulement quand l'envoi le relit | Aucune |
@@ -294,3 +295,4 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Base de la file corrompue : Android la supprimerait | File vidée sans message ; la carte reste à une copie | Non essayé |
 | Fichier abîmé que Drive refuse de renommer | Il reste sous un nom normal ; l'appli le nomme (bilan et onglet Envoi) | Le supprimer soi-même dans Drive |
 | Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | Le message dit quoi faire, ou vider la file |
+| Écrans jamais vus sur le téléphone : la mise en page est vérifiée sur des images de test, pas sur un S24 Ultra, ni avec TalkBack | Texte coupé ou bouton sous le bord possibles | Fiches P22 à P24 et R9 |

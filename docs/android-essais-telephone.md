@@ -85,7 +85,8 @@ de secours.
 2. Déverrouillez, regardez les notifications et l'écran.
 
 **Réussi si** :
-- fin de copie : « Sauvegarde terminée. N copiés et vérifiés, M déjà sauvegardés, 0 échec. » ;
+- fin de copie : « Sauvegarde terminée. N copiés et vérifiés, M déjà sauvegardés, 0 échec. » ; la notification
+  dit « Copie sur le SSD terminée. Ne pas formater. » tant que Drive n'a pas tout confirmé ;
 - fin d'envoi : « N fichiers sauvegardés et vérifiés, N envoyés et vérifiés, 0 échec. » ;
 - les nombres correspondent à celui noté en C2 ;
 - aucun geste n'a été demandé en route.
@@ -97,7 +98,8 @@ de secours.
 1. Carte et SSD branchés, onglet **Carte**.
 2. Lisez le bilan de la carte branchée.
 
-**Réussi si** : en grand « La carte peut être formatée dans l'appareil », puis « Deux copies vérifiées, SSD et Drive. »
+**Réussi si** : en grand « La carte peut être formatée dans l'appareil », puis « Deux copies vérifiées, SSD et Drive. La copie dans Drive a été
+vérifiée au moment de l'envoi. » Les supports tiennent en une ligne, « Carte et SSD branchés ».
 **Ne la formatez pas encore**, continuez.
 
 - [ ] Réussi.
@@ -158,7 +160,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 |---|---|---|---|---|
 | P9 Mode avion | 5 minutes pendant une grosse vidéo (plus de 5 Go si possible) | Reprise sans geste, sans repartir de 0 %. Noter le délai : ______ | La reprise. Avant : surveiller les envois en route | [ ] |
 | P10 Réseau haché | Trajet avec au moins 5 coupures | Aucun fichier en échec. Noter la plus longue attente après le retour : ______ | L'attente d'Android double à chaque fois, elle peut devenir longue | [ ] |
-| P11 Départ sans réseau | **Sauvegarder et envoyer** en mode avion, puis rendre le Wi-Fi | La copie démarre aussitôt, l'écran dit « Vous pouvez partir » et pourquoi l'envoi attend, puis l'envoi part seul | La copie ne dépend jamais du réseau | [ ] |
+| P11 Départ sans réseau | **Sauvegarder et envoyer** en mode avion, puis rendre le Wi-Fi | La copie démarre aussitôt, l'écran dit « Vous pouvez partir, sans envoi pour l'instant » (ou « Départ possible, envoi non garanti » si Drive n'a pas répondu) avec la raison, puis l'envoi part seul | La copie ne dépend jamais du réseau | [ ] |
 | P12 4G seule | Wi-Fi coupé, **Sauvegarder et envoyer** sans « données mobiles », puis **Autoriser les données mobiles** | Avant le bouton, rien ne part (vérifier la consommation mobile de l'appli dans Android) ; après, l'envoi part | Le choix Wi-Fi seul. Avant : surveiller votre forfait | [ ] |
 | P12 bis Retour au Wi-Fi seul | Lancer un envoi avec les données mobiles (Wi-Fi coupé), puis une nouvelle sauvegarde réglée sur Wi-Fi uniquement | En quelques secondes le débit tombe à zéro et le compteur de données mobiles de l'appli n'avance plus ; l'envoi reprend au retour du Wi-Fi. Quelques Ko (contrôle, choix des dossiers) restent possibles | Le choix protège le forfait ; impossible à prouver hors du téléphone. Avant : surveiller la consommation | [ ] |
 | P13 Accord Google retiré | Sur le compte Google, retirer l'accès de l'appli, puis lancer une sauvegarde avec envoi | La copie se fait ; l'écran dit « À faire avant de partir » ou « L'envoi vers Drive ne suivra pas », avec **Se reconnecter à Drive** ou **Se connecter à Drive** ; après reconnexion, l'envoi part | Le jeton expiré. Avant : se connecter à la maison avant de partir | [ ] |
@@ -172,7 +174,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | N° | Gestes | Réussi si | Ce qu'il prouve, et quoi éviter avant | Fait et notes |
 |---|---|---|---|---|
 | P16 Batterie faible | Sous 20 %, hub sans alimentation, lancer un travail | Une notification « Batterie faible » avec sonnerie (une autre à 10 %) ; disparaît en rebranchant | Un hub qui recharge trop peu est vu comme « en charge » : surveiller le pourcentage | [ ] |
-| P17 Autre carte | Après une sauvegarde complète de la carte A (vert), brancher la carte B jamais sauvegardée | Le vert disparaît en quelques secondes, « Ne pas formater », « Carte branchée : » avec le nom de B ; le bloc du bas dit « Dernière sauvegarde : une autre carte », sans coche verte | Le vert vaut pour la carte branchée seulement | [ ] |
+| P17 Autre carte | Après une sauvegarde complète de la carte A (vert), brancher la carte B jamais sauvegardée | Le vert disparaît en quelques secondes, « Ne pas formater », « Carte branchée : » avec le nom de B ; le bloc du bas dit « Dernière sauvegarde : une autre carte », puis « Au dernier contrôle : », sans coche verte ; une carte sans nom est dite « sans nom (numéro) » | Le vert vaut pour la carte branchée seulement | [ ] |
 | P18 Deux cartes à la suite | Lancer B pendant l'envoi de A, tout laisser finir, rebrancher A | Deux copies vérifiées pour A | Chaque carte garde son bilan. Avant : ne formater qu'après avoir rebranché la carte | [ ] |
 | P19 Carte échangée après l'analyse | **Analyser**, retirer, filmer, remettre. Refaire téléphone verrouillé pendant l'échange | L'appli demande une nouvelle analyse, ou le nouveau film est copié | Une analyse faite avant un retrait n'est plus réutilisée | [ ] |
 | P19 bis Échange éclair | Carte à deux copies affichée (vert) : la retirer et en mettre une autre en moins de 3 secondes, si possible une copie conforme portant le même numéro | Le vert disparaît aussitôt | Cela suppose qu'Android annonce le retrait ; s'il se tait, l'ancien bilan peut tenir 60 secondes. Avant : toujours attendre le bilan après un échange | [ ] |
@@ -183,7 +185,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | P22 Plein soleil, thème clair | Lire à bout de bras pendant une copie, puis le bilan d'une carte à risque. Regarder le bandeau et la barre d'état en plein soleil (thème clair) et de nuit dehors (thème sombre) | Pourcentage et « Ne pas formater » lus en moins de 2 secondes ; la nuit, bandeau bleu nuit et pas d'éblouissement | La lisibilité dehors | [ ] |
 | P23 Grande police | Police et affichage Android au maximum, parcourir Carte, « Carte analysée », Envoi ; puis TalkBack sur les réponses en grand | Rien de coupé, le bouton du bas reste visible, clavier ouvert compris ; la réponse est lue avant sa raison | L'ergonomie, avec aussi G1 à G9 | [ ] |
 | P24 Gants, une main | Analyser, choisir l'intervention, démarrer | 3 essais sans appui raté | L'usage en montagne | [ ] |
-| P25 Pas de faux « aucune carte » | Carte en place : ouvrir l'appli, changer d'onglet, revenir, choisir une autre carte dans la liste, plusieurs fois | « Aucune carte branchée » n'apparaît jamais ; au pire « Ne pas formater » puis « Carte pas encore lue » pendant quelques secondes | La réponse en grand est fiable. Avant : attendre qu'elle se stabilise | [ ] |
+| P25 Pas de faux « aucune carte » | Carte en place : ouvrir l'appli, changer d'onglet, revenir, choisir une autre carte dans la liste, plusieurs fois | « Aucune carte branchée » n'apparaît jamais ; au pire « Ne pas formater » puis « Lecture de la carte en cours. » avec un signe d'attente pendant quelques secondes | La réponse en grand est fiable. Avant : attendre qu'elle se stabilise | [ ] |
 
 ## 3. Cas rares et confort
 
@@ -203,8 +205,12 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R12 Drive plein | Envoyer vers un Drive qui n'a plus de place (seulement si cela se présente) | L'envoi s'arrête et le dit, sans réessayer sans fin ; la carte reste « Ne pas formater » | [ ] |
 | R13 Onglet Fichiers, supports changés | Onglet ouvert, changer de carte puis de SSD pendant la lecture | Les voyants et le contenu sont ceux du nouveau support (un changement peut mettre quelques secondes à se voir) | [ ] |
 | R14 Nouveau téléphone (rare) | Transférer vers un autre téléphone avec Smart Switch, puis ouvrir l'appli | L'appli s'ouvre sans erreur ; refaire les réglages si elle le demande, ne rien supposer sauvegardé sans rebrancher la carte | [ ] |
-| R15 Dossier d'arrivée supprimé | Mettre le dossier d'arrivée à la corbeille dans Drive, puis envoyer | La consigne est lisible, et **Vider la file** se trouve sans chercher | [ ] |
+| R15 Dossier d'arrivée supprimé | Mettre le dossier d'arrivée à la corbeille dans Drive, puis envoyer | La consigne est lisible, et **Vider la file** (qui n'efface aucun fichier) se trouve sans chercher | [ ] |
 | R16 Téléphone plein (rare) | Remplir le stockage du téléphone, ouvrir l'appli, **Sauvegarder et envoyer** une petite carte ; libérer de la place, analyser de nouveau, envoyer | Les fichiers sont sur le SSD ; l'écran dit « La file d'envoi ne s'ouvre pas... La copie vers le SSD marche quand même. » et « Ne pas formater » ; ensuite l'envoi est proposé, sans rien recopier. Un téléphone plein n'empêche pas toujours la file de s'ouvrir : le message peut ne pas apparaître | [ ] |
+| R17 Ligne des supports | Après une sauvegarde, onglet **Carte** : toucher « Carte et SSD branchés », puis la toucher de nouveau ; débrancher le SSD | La ligne s'ouvre sur carte, SSD et Drive, chacun avec **Changer** ou **Choisir**, puis se referme ; SSD retiré, elle dit « SSD pas branché » avec un triangle orange | [ ] |
+| R18 Mauvais SSD | Carte déjà sauvegardée, brancher et choisir un autre SSD | « Ne pas formater », la ligne dit « Carte branchée, autre SSD » ; bouton plein **Changer de SSD**, **Analyser quand même** en dessous | [ ] |
+| R19 Support douteux | Choisir comme SSD un support vide, ou dont le nom n'est pas celui du SSD | La question nomme le support ; bouton plein **Choisir un autre support**, **C'est le SSD, écrire dessus** en contour. Ne confirmez que si c'est bien le SSD | [ ] |
+| R20 Batterie et notifications | Ouvrir les réglages ; couper les notifications de l'appli dans Android, puis revenir et lancer une copie | Sections « Notifications » et « Batterie » (niveau affiché) ; notifications coupées, l'appli le dit, ne promet plus de son et propose **Autoriser les notifications** | [ ] |
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des
