@@ -61,9 +61,8 @@ internal object SendCheck {
      */
     private fun SendReadiness.withArrivals(context: Context, client: DriveClient, checked: String, until: Long): SendReadiness {
         rereadArrivals(context, client)
-        val absentLeft = !askAbsent(context, client, MAX_ABSENT)
-        val state = QueueStore.getOrNull(context)?.state?.value ?: return copy(copiesUnchecked = true)
-        var lost = false
+        var lost = askAbsent(context, client, MAX_ABSENT).lost > 0
+        val state = QueueStore.getOrNull(context)?.state?.value ?: return copy(copiesLost = lost, copiesUnchecked = true)
         var complete = false
         try {
             for ((done, id) in (state.arrivalFolders() - checked).withIndex()) {
@@ -73,7 +72,7 @@ internal object SendCheck {
                     noticeGone(context, id, isFolder = true, drive = client)
                 }
             }
-            complete = !absentLeft && !BackupMemory(context).hasUnknownLoss
+            complete = !BackupMemory(context).hasUnknownLoss
         } catch (_: IOException) {
             // Le reste n'est pas contrôlé, et c'est dit.
         }

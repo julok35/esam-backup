@@ -886,6 +886,7 @@ class DeskScreensTest : PluggedScreens() {
             return json(describe(entry))
         }
         failure?.let { return if (it == 0) MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build() else MockResponse(code = it, body = "{}") }
+        refusedIds[id]?.let { return MockResponse(code = 403, body = """{"error":{"code":403,"errors":[{"reason":"$it"}]}}""") }
         if (id == silent) return MockResponse(code = 503, body = "{}")
         if (id == late) { late = null; return MockResponse(code = 404, body = "{}") }
         val entry = entries[id] ?: return MockResponse(code = 404, body = "{}")
@@ -1063,6 +1064,62 @@ class DeskScreensTest : PluggedScreens() {
         val answer = checkBeforeLeaving()
         assertTrue("$answer", answer.copiesUnchecked)
         assertFalse(canFormat())
+    }
+
+    /** Identifiant vers motif du 403 que Google répond pour lui. */
+    private val refusedIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    @Test fun `d1 refus durable d'un element, les autres sont tranches et la note se leve`() {
+        val (_, h) = savedTwice(); send(90, "z1" to "1".repeat(64))
+        refusedIds["z1"] = "appNotAuthorizedToFile"
+        entries.getValue("a1").trashed = true
+        look("dolly")
+        val lost = WithdrawnStore(context).hashes
+        assertTrue("jete, donc decompte", h[0] in lost)
+        assertTrue("refuse durablement, donc decompte", "1".repeat(64) in lost)
+        assertFalse("vivant ailleurs, il compte toujours", h[2] in lost)
+        assertFalse("cartes bloquees sans issue", BackupMemory(context).hasUnknownLoss)
+        verdict("d1")
+        assertTrue(DeskModel.state.value.message!!.text, "Google refuse de montrer 1 élément envoyé" in DeskModel.state.value.message!!.text)
+    }
+
+    @Test fun `d1b limitation de debit sur un element, rien n'est decompte pour lui et la note reste`() {
+        savedTwice(); send(90, "z1" to "1".repeat(64))
+        refusedIds["z1"] = "userRateLimitExceeded"
+        look("dolly")
+        assertFalse("1".repeat(64) in WithdrawnStore(context).hashes)
+        assertTrue(BackupMemory(context).hasUnknownLoss); assertFalse(canFormat())
+        refusedIds.clear(); entries["z1"] = Entry("z1", "z1.MP4", "vieux", folder = false, sent = true, sha = "1".repeat(64))
+        look("rex")
+        assertFalse(BackupMemory(context).hasUnknownLoss); assertTrue(canFormat())
+    }
+
+    @Test fun `refus durable d'un fichier etranger a la carte, elle redevient lisible et verte`() {
+        savedTwice(); send(90, "z1" to "1".repeat(64))
+        refusedIds["z1"] = "insufficientFilePermissions"
+        look("dolly")
+        assertFalse(BackupMemory(context).hasUnknownLoss); assertTrue(canFormat())
+    }
+
+    @Test fun `refus durable d'un fichier de la carte, elle seule est rouge`() {
+        val (_, h) = savedTwice()
+        entries.getValue("b2").parent = "vieux"; refusedIds["b2"] = "appNotAuthorizedToFile"
+        look("dolly")
+        assertEquals(setOf(h[1]), WithdrawnStore(context).hashes)
+        assertFalse(BackupMemory(context).hasUnknownLoss); verdict("b2 refusé")
+    }
+
+    @Test fun `refus qui vaut pour toute l'appli, sans motif ou panne sur un element, il attend et les autres sont tranches`() {
+        val (_, h) = savedTwice(); send(90, "z1" to "1".repeat(64))
+        entries.getValue("a1").trashed = true
+        for (reason in listOf("domainPolicy", "dailyLimitExceeded", "")) {
+            refusedIds["z1"] = reason
+            look("dolly"); assertWaiting()
+            assertEquals(reason, setOf(h[0]), WithdrawnStore(context).hashes)
+        }
+        refusedIds.clear(); silent = "z1"
+        look("dolly"); assertWaiting()
+        assertEquals(setOf(h[0]), WithdrawnStore(context).hashes)
     }
 
     // Relecture du 30 décembre 2026 : tout ce qui laissait une carte verte à tort. Voir aussi m01 à m03 dans QueueRunnerTest.

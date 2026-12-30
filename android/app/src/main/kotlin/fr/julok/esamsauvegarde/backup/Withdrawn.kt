@@ -7,6 +7,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveEntry
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.Found
 import fr.julok.esamsauvegarde.core.drive.SentFile
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.desk.DeskModel
@@ -203,26 +204,46 @@ internal fun checkMissing(context: Context, drive: DriveClient, folder: DriveIte
         BackupModel.copiesChanged(context)
     }
     BackupMemory(context).absentFrom(folder.id, state.expectedIn(folder.id) - shown, shown, MAX_ASKED)
-    if (askAbsent(context, drive)) return null
+    val refused = askAbsent(context, drive).refused
     val left = WithdrawnStore(context).absent.size
+    val notes = listOfNotNull(refusedText(refused), if (left > 0) leftText(left) else null)
+    return if (notes.isEmpty()) null else notes.joinToString("\n")
+}
+
+private fun refusedText(count: Int): String? = when (count) {
+    0 -> null
+    1 -> "Google refuse de montrer 1 élément envoyé : il ne compte plus comme copie. Ne formatez pas la carte concernée avant un nouvel envoi vérifié."
+    else -> "Google refuse de montrer $count éléments envoyés : ils ne comptent plus comme copie. Ne formatez pas les cartes concernées avant un nouvel envoi vérifié."
+}
+
+private fun leftText(left: Int): String {
     val what = if (left == 1) "1 élément envoyé n'est plus à sa place et n'a pas pu être contrôlé" else "$left éléments envoyés ne sont plus à leur place et n'ont pas pu être contrôlés"
     return "Ne formatez aucune carte : $what. L'appli en contrôle $MAX_ASKED à la fois. Rouvrez ce dossier avec du réseau pour continuer."
 }
 
+/** [lost] : éléments décomptés, dont [refused] parce que Google refuse d'en répondre. */
+internal class AbsentAnswers(val lost: Int, val refused: Int)
+
 /**
- * Demande à Drive ce que sont devenus les éléments notés absents, [limit] au plus. Vrai s'il n'en reste aucun sans réponse.
- * Une coupure ne perd rien : les réponses déjà reçues comptent, les autres restent notés.
+ * Demande à Drive ce que sont devenus les éléments notés absents, [limit] au plus. Une coupure ne perd rien : les réponses déjà
+ * reçues comptent, les autres restent notés. Absent de son dossier lu en entier ET refusé durablement par Google : dans le
+ * doute, cet élément-là est décompté, et lui seul. Un renvoi le rétablit.
  */
-internal fun askAbsent(context: Context, drive: DriveClient, limit: Int = MAX_ASKED): Boolean {
+internal fun askAbsent(context: Context, drive: DriveClient, limit: Int = MAX_ASKED): AbsentAnswers {
     val store = WithdrawnStore(context)
     val memory = BackupMemory(context)
     val asked = store.absent
-    if (asked.isEmpty()) return true
+    var gone = 0
+    var refused = 0
+    if (asked.isEmpty()) return AbsentAnswers(gone, refused)
     try {
-        val queue = QueueStore.getOrNull(context) ?: return false
-        drive.findItems(asked.take(limit)) { id, item ->
+        val queue = QueueStore.getOrNull(context) ?: return AbsentAnswers(gone, refused)
+        drive.findItems(asked.take(limit)) { id, found ->
+            val item = (found as? Found.Item)?.item
             val lost = item == null || item.trashed
             if (lost) {
+                gone++
+                if (found == Found.Refused) refused++
                 noticeGone(context, id, item?.sha256, isFolder = item?.isFolder ?: !queue.state.value.isKnownFile(id), drive = drive)
             } else if (!item.isFolder) {
                 // Déplacé avec Google Drive : sa nouvelle place compte aussi, pour le jour où elle serait jetée.
@@ -236,7 +257,7 @@ internal fun askAbsent(context: Context, drive: DriveClient, limit: Int = MAX_AS
         // Une carte lue pendant la question a pu être dite illisible pour rien, ou verte juste avant la note.
         if (store.absent.isNotEmpty() || BackupModel.state.value.plugged is PluggedCard.Unreadable) BackupModel.copiesChanged(context)
     }
-    return store.absent.isEmpty()
+    return AbsentAnswers(gone, refused)
 }
 
 private const val MAX_ASKED = 50

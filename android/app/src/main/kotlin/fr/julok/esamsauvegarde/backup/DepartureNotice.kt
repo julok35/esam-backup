@@ -77,7 +77,7 @@ internal fun DepartureNotice(departure: Departure, copying: Boolean, onConnect: 
 internal fun CardsNotice(departure: Departure?) {
     val readiness = (departure as? Departure.Checked)?.readiness ?: return
     if (readiness.copiesLost) {
-        Answer("Ne formatez pas les cartes concernées", Tone.WARNING, "Des dossiers déjà envoyés ne sont plus dans Drive : ils ne comptent plus comme copie." + if (readiness.copiesUnchecked) " $UNCHECKED" else "")
+        Answer("Ne formatez pas les cartes concernées", Tone.WARNING, "Des envois ne sont plus accessibles dans Drive : ils ne comptent plus comme copie." + if (readiness.copiesUnchecked) " $UNCHECKED" else "")
     } else if (readiness.copiesUnchecked) {
         Answer("Contrôlez Drive avant de formater une carte", Tone.WARNING, UNCHECKED)
     }

@@ -129,11 +129,23 @@ class DriveClient(
      */
     fun findItem(id: String): DriveItem? = itemOrNull(id) ?: control.pause(confirmMs).let { itemOrNull(id) }
 
-    /** Pareil pour plusieurs, avec une seule attente pour tous. [each] reçoit chaque réponse dès qu'elle est sûre : une coupure n'oublie pas les précédentes. */
-    fun findItems(ids: Collection<String>, each: (String, DriveItem?) -> Unit) {
-        val missing = ids.filter { id -> itemOrNull(id)?.let { each(id, it) } == null }
+    /**
+     * Pareil pour plusieurs, avec une seule attente pour tous. [each] reçoit chaque réponse dès qu'elle est sûre. Une erreur sur
+     * un élément n'empêche pas de trancher les autres : elle est levée à la fin. Seuls un réseau coupé ou un jeton refusé
+     * arrêtent tout de suite.
+     */
+    fun findItems(ids: Collection<String>, each: (String, Found) -> Unit) {
+        var failure: DriveException? = null
+        fun ask(id: String): Found? = try {
+            itemOrNull(id)?.let(Found::Item) ?: Found.Missing
+        } catch (e: DriveException) {
+            if (e.httpCode == null || e.kind == DriveErrorKind.TOKEN_EXPIRED) throw e
+            if (e.refusesItem) Found.Refused else null.also { failure = failure ?: e }
+        }
+        val missing = ids.filter { id -> ask(id).also { if (it != null && it != Found.Missing) each(id, it) } == Found.Missing }
         if (missing.isNotEmpty()) control.pause(confirmMs)
-        missing.forEach { each(it, itemOrNull(it)) }
+        for (id in missing) ask(id)?.let { each(id, it) }
+        failure?.let { throw it }
     }
 
     private fun itemOrNull(id: String): DriveItem? = try {
@@ -384,3 +396,14 @@ internal fun Response.readText(): String {
 }
 
 private const val MAX_ANSWER = 1L shl 20
+
+/** Réponse sûre de Drive sur un élément. Une panne n'en est pas une. */
+sealed interface Found {
+    class Item(val item: DriveItem) : Found
+
+    /** Introuvable, deux fois de suite. */
+    data object Missing : Found
+
+    /** Google refuse durablement de répondre pour lui : voir [DriveException.refusesItem]. */
+    data object Refused : Found
+}
