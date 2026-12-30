@@ -193,7 +193,7 @@ private fun text(size: Int, line: Int, weight: FontWeight) = TextStyle(
 /** Un cran au-dessus des tailles de Material : lu à bout de bras, dehors, avec des gants. */
 private val typography = Typography(
     // Un nombre seul, sans accent ni jambage : la hauteur de ligne peut serrer les chiffres.
-    displayLarge = title(84, 84), displayMedium = title(60, 68), displaySmall = title(44, 52),
+    displayLarge = title(84, 76), displayMedium = title(60, 68), displaySmall = title(44, 52),
     headlineLarge = title(30, 38), headlineMedium = title(26, 34), headlineSmall = title(21, 29),
     titleLarge = text(20, 27, FontWeight.Bold), titleMedium = text(17, 23, FontWeight.Bold), titleSmall = text(16, 22, FontWeight.Bold),
     bodyLarge = text(17, 25, FontWeight.Medium), bodyMedium = text(16, 22, FontWeight.Medium), bodySmall = text(14, 19, FontWeight.Medium),

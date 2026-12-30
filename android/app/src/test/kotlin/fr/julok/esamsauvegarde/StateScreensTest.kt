@@ -9,6 +9,11 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 import android.os.BatteryManager
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -214,6 +219,36 @@ class StateScreensTest : PluggedScreens() {
 
     @Test
     fun `reglages, batterie faible`() = battery(18, false, "etat-batterie-faible", "Batterie à 18 %, et le téléphone ne se recharge pas")
+
+    /** Entier au-dessus du bouton : [assertIsDisplayed] se contente d'un bord visible. */
+    private fun assertAbove(text: String, action: String) {
+        val bottom = screen.onNode(contains(text)).getUnclippedBoundsInRoot().bottom
+        val top = screen.onNode(contains(action)).getBoundsInRoot().top
+        assertTrue("« $text » finit à $bottom, « $action » commence à $top", bottom < top)
+    }
+
+    /** Le seul écran où l'on tape : date, animal et lieu se voient ensemble. */
+    @Test
+    fun `carte analysee, les trois champs tiennent sans defiler`() {
+        refresh()
+        waitFor("Analyser la carte")
+        screen.onNodeWithText("Analyser la carte").performClick()
+        waitFor("Même intervention ?")
+        assertAbove("Commune ou lieu", "Sans animal ni lieu")
+    }
+
+    @Test
+    fun `essai B, son bouton est fixe en bas`() {
+        refresh()
+        screen.onNode(hasContentDescription("Réglages")).performClick()
+        screen.onNodeWithText("Essais techniques").performScrollTo().performClick()
+        waitFor("1. Carte mémoire")
+        waitFor("Il manque la vidéo : voir le point 3.")
+        assertAbove("Chercher les vidéos", "Il manque la vidéo")
+        val root = screen.onRoot().getBoundsInRoot().bottom
+        assertTrue(screen.onNodeWithText("Copier et vérifier").getBoundsInRoot().bottom < root - 80.dp)
+        screen.onNodeWithText("Copier et vérifier").assertIsDisplayed()
+    }
 
     /** Une notification ne se rend pas en image ici : ses mots, au moins, sont relus. */
     @Test

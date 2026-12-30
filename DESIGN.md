@@ -166,8 +166,8 @@ Les grands nombres prennent une espace (« 10 000 fichiers »), et un nombre ne 
 ## Layout
 
 - `ScreenFrame` : bandeau, contenu qui défile, action fixe en bas. Téléphone couché, l'action passe à droite pour laisser la hauteur au contenu, et le titre de l'écran remplace le nom de l'appli dans le bandeau.
-- Bords de 16 dp, 12 dp entre deux éléments, 8 dp entre deux boutons. Largeur du contenu limitée sur grand écran.
-- L'ordre d'un écran : la réponse, en Anton, puis ce qui l'explique, puis l'état des supports, puis le détail replié.
+- Bords de 16 dp, 8 dp à l'intérieur d'un groupe (pourcentage, barre, compte), 12 dp entre deux éléments, 20 à 24 dp avant un nouveau groupe, 8 dp entre deux boutons. Largeur du contenu limitée sur grand écran.
+- L'ordre d'un écran : la réponse, en Anton, puis ce qui l'explique, puis l'état des supports, puis le détail replié. S'il y a un bilan à lire, les supports se résument en une ligne (`Supports`), avant lui.
 - Le geste annoncé par le texte est le bouton fixe en bas, jamais un bouton que la police agrandie pousse hors de l'écran.
 - Une longue liste passe par `ListBody`, qui ne construit que ce qui se voit.
 
@@ -198,7 +198,10 @@ Le mouvement montre ce qui change, il ne décore pas.
 - **Réponse** (`Answer`) : la réponse en Anton, la raison dessous, une précision au besoin. Pour le bilan d'une carte, le départ, un support débranché, une carte vide. Lue par TalkBack dès qu'elle change.
 - **Bilan d'une carte** (`CardVerdict`) : les mots du moteur. Orange tant qu'il n'y a pas deux copies vérifiées. En vert seulement, l'ordre s'inverse : « La carte peut être formatée dans l'appareil », puis « Deux copies vérifiées, SSD et Drive. »
 - **De quelle carte parle-t-on** : la réponse nomme la carte branchée (l'appareil, sinon le nom du support). Si la dernière sauvegarde concerne une autre carte, son titre le dit et ses coches perdent le vert.
-- **Question sur le SSD** (`SupportQuestion`, `SsdAnswers`) : la question en haut, les deux réponses fixes en bas.
+- **Question sur le SSD** (`SupportQuestion`, `SsdAnswers`) : la question en haut, les deux réponses fixes en bas. Tant qu'elle est posée, la consigne « Ne pas formater » reste, mais sur une ligne : une seule alerte encadrée.
+- **Supports** (`Supports`) : trois lignes, ou une seule qui s'ouvre à côté d'un bilan. Jamais repliée s'il reste un choix à faire.
+- **Saisie de l'intervention** : date, animal et lieu se voient ensemble sans défiler, en taille normale. Un texte ajouté au-dessus se paie ailleurs.
+- **Échec dans la file** : un bouton commun relance tout. Un fichier seul se relance depuis son menu, pas par un bouton sur chaque ligne.
 - **Message** (`Notice`) : encadré avec icône. TalkBack ne lit de lui-même que les échecs et les réponses : trop d'annonces couvrent celle qui compte.
 - **Confirmation brève** (`LocalSnackbar`) : au-dessus de l'action fixe, pour un geste déjà fait et sans suite (« Retiré de la file. Le fichier reste sur le SSD. »). Jamais pour une erreur ni pour une consigne.
 - **État vide** (`EmptyState`) : une icône, ce qui manque, la première chose à faire. Le bouton fixe en bas fait cette chose. **Lecture** (`Loading`) : une phrase, pas un écran vide.

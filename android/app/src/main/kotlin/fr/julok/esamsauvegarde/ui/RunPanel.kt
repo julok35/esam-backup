@@ -59,7 +59,7 @@ private val RunState.percent: Int?
 /** Ce qui compte pendant un travail : où il en est, combien de temps encore, et s'il faut agir. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RunProgress(state: RunState) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+internal fun RunProgress(state: RunState) = Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val percent = state.percent
     if (state.needsAction) ToDo(state.message)
     // Police agrandie : le temps restant passe à la ligne au lieu d'être coupé.

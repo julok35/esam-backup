@@ -40,6 +40,9 @@ le téléphone.
 - Fichier à recopier depuis la carte : le bouton « Ouvrir l'onglet Carte » remplace une relance inutile.
 - Notifications coupées : l'appli le dit et mène au réglage, au lieu de promettre un son.
 - Ce que vous avez saisi reste en place quand vous changez d'onglet.
+- Accueil : avec un bilan à lire, la carte, le SSD et Drive tiennent en une ligne. Appuyez dessus pour en changer.
+- Un seul fichier en échec se relance depuis son menu (trois points) quand il y en a plusieurs.
+- Réglages : niveau de la batterie, et ce qu'il faut faire quand elle est faible.
 - Corrigé : à la fin d'un envoi avec plusieurs échecs, le bilan et son « Ne pas formater » restaient cachés au-dessus de l'écran.
 
 ### Corrigé

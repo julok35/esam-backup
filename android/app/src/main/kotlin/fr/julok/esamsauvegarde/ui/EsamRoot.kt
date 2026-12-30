@@ -90,6 +90,7 @@ class Screens(
     val send: @Composable () -> Unit,
     val files: @Composable () -> Unit,
     val copyEssay: @Composable () -> Unit,
+    val copyAction: @Composable () -> Unit,
     val driveEssay: @Composable () -> Unit,
 )
 
@@ -220,12 +221,12 @@ private fun Rail(place: Place, go: (Place) -> Unit) = NavigationRail(containerCo
 @Composable
 private fun Essays(screens: Screens, runs: Runs, onBack: () -> Unit, onCancel: (RunKind) -> Unit) {
     var drive by rememberSaveable { mutableStateOf(runs.send?.kind == RunKind.UPLOAD) }
-    ScreenFrame(Place.ESSAYS.label, onBack) {
+    ScreenFrame(Place.ESSAYS.label, onBack, action = if (drive) null else { { screens.copyAction() } }) {
         ScrollBody {
             runs.all.filter { it.kind.place == Place.ESSAYS }.forEach { run -> key(run.runId) { RunPanel(run) { onCancel(run.kind) } } }
-            Body("Ces essais mesurent la vitesse avec un seul gros fichier. Pour une intervention, utilisez l'onglet Carte.")
+            Body("Mesure de vitesse, avec un gros fichier. Pour une intervention : onglet Carte.")
             RadioLine(RunKind.UPLOAD.label, drive, "Envoie un fichier du SSD vers Drive.") { drive = true }
-            RadioLine(RunKind.COPY.label, !drive, "Copie une vidéo de la carte vers le SSD.") { drive = false }
+            RadioLine(RunKind.COPY.label, !drive, "Copie de la carte vers le SSD.") { drive = false }
             if (drive) screens.driveEssay() else screens.copyEssay()
         }
     }

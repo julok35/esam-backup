@@ -365,7 +365,7 @@ class SendScreensTest : PluggedScreens() {
 
     @Test
     fun `dossier d'arrivee perdu, consigne entiere sans defiler`() {
-        val elsewhere = "Pour un autre dossier : appuyez sur « Vider la file », qui n'efface aucun fichier, puis choisissez de nouveau quoi envoyer."
+        val elsewhere = "Pour un autre dossier : « Vider la file » (rien n'est effacé), puis choisissez de nouveau."
         val causes = listOf(
             "Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
             "Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi.",

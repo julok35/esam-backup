@@ -2,6 +2,7 @@
 package fr.julok.esamsauvegarde.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -49,9 +50,12 @@ internal fun InterventionFields(
     enabled: Boolean,
     last: Boolean = false,
 ) {
-    DateLine(date, enabled, onMoveDate)
-    Field("Animal ou animaux", animals, onAnimals)
-    Field("Commune ou lieu", place, onPlace, last)
+    // Le champ garde déjà 8 dp au-dessus de lui pour son libellé.
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DateLine(date, enabled, onMoveDate)
+        Field("Animal ou animaux", animals, onAnimals)
+        Field("Commune ou lieu", place, onPlace, last)
+    }
 }
 
 /** [last] : le clavier se ferme au lieu de passer au champ suivant. */

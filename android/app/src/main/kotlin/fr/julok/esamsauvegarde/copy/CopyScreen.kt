@@ -80,7 +80,7 @@ fun CopyScreen() {
 
         SectionTitle("2. SSD")
         Detail(
-            if (state.hasSsd) "SSD choisi. Aucun fichier existant ne sera modifié."
+            if (state.hasSsd) "SSD choisi. Aucun fichier ne sera modifié."
             else "Choisissez le SSD lui-même. Si Android le refuse, choisissez son dossier ESAM, ou créez-le.",
         )
         SecondaryAction(if (state.hasSsd) "Changer de SSD" else "Choisir le SSD", free) { pickSsd.launch(null) }
@@ -97,21 +97,6 @@ fun CopyScreen() {
         SectionTitle("3. Vidéo à copier")
         Videos(state, free)
 
-        val selected = state.selected
-        MainAction(
-            "Copier et vérifier",
-            enabled = free && state.hasCard && state.hasSsd && selected != null,
-        ) { if (selected != null) CopyService.startCopy(context, selected) }
-
-        val missing = when {
-            running -> "Attendez la fin du travail en cours."
-            !state.hasCard -> "Il manque la carte : voir le point 1."
-            !state.hasSsd -> "Il manque le SSD : voir le point 2."
-            selected == null -> "Il manque la vidéo : voir le point 3."
-            else -> null
-        }
-        if (missing != null) Detail(missing)
-
         state.done?.let { done ->
             SectionTitle("Contrôle après rebranchement")
             val date = Date(done.dateMs)
@@ -126,6 +111,25 @@ fun CopyScreen() {
             SecondaryAction("Contrôler après rebranchement", free) { CopyService.startRecheck(context) }
         }
     }
+}
+
+/** L'action de l'essai B, fixe en bas, avec ce qui manque encore. */
+@Composable
+internal fun CopyAction() {
+    val context = LocalContext.current
+    val state by CopyModel.state.collectAsStateWithLifecycle()
+    val runs by RunHub.runs.collectAsStateWithLifecycle()
+    val running = runs.active.isNotEmpty()
+    val selected = state.selected
+    val missing = when {
+        running -> "Attendez la fin du travail en cours."
+        !state.hasCard -> "Il manque la carte : voir le point 1."
+        !state.hasSsd -> "Il manque le SSD : voir le point 2."
+        selected == null -> "Il manque la vidéo : voir le point 3."
+        else -> null
+    }
+    if (missing != null) Detail(missing)
+    MainAction("Copier et vérifier", enabled = missing == null && !state.checking) { if (selected != null) CopyService.startCopy(context, selected) }
 }
 
 @Composable
