@@ -6,6 +6,7 @@ import fr.julok.esamsauvegarde.crash.CrashActivity
 import fr.julok.esamsauvegarde.crash.CrashReport
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,6 +36,32 @@ class CrashReportTest {
         assertTrue(report, "Fil : DefaultDispatcher-worker-1" in report)
         assertTrue(report, "java.lang.IllegalStateException: bilan" in report)
         assertTrue(report, "Caused by: java.lang.IllegalArgumentException: Not a tree" in report)
+    }
+
+    @Test
+    fun `le rapport ne porte ni adresse de fichier, ni session d'envoi, ni identifiant de dossier`() {
+        val folder = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+        val report = CrashReport.describe(
+            "main",
+            IllegalStateException(
+                "Invalid URI: content://com.android.externalstorage.documents/document/5678-EF00%3A2026-10-18%20Dolly%2Ffilm.MP4",
+                IllegalArgumentException("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=ABCdef123456 dans $folder"),
+            ),
+        )
+        for (secret in listOf("content://", "Dolly", "film.MP4", "upload_id=ABC", "ABCdef123456", folder)) assertFalse("$secret dans\n$report", secret in report)
+        assertTrue(report, "java.lang.IllegalStateException: Invalid URI: [adresse masquée]" in report)
+        assertTrue(report, "Caused by: java.lang.IllegalArgumentException" in report)
+        // Les lignes de code restent entières : c'est elles qui disent où chercher.
+        assertTrue(report, "at fr.julok.esamsauvegarde.CrashReportTest" in report)
+    }
+
+    @Test
+    fun `rapport impossible a garder, c'est dit pour laisser la main au message d'Android`() {
+        assertTrue(CrashReport.record(app, "main", IllegalStateException("bilan")))
+        assertTrue(CrashReport.pending(app)!!.contains("bilan"))
+        File(app.filesDir, "panne.txt").run { delete(); mkdirs() }
+        assertFalse(CrashReport.record(app, "main", IllegalStateException("bilan")))
+        assertNull(CrashReport.pending(app))
     }
 
     @Test
