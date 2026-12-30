@@ -287,6 +287,25 @@ class SendOrdersTest {
         assertNotNull(job)
     }
 
+    /** Dernier fichier arrivé, notification encore à l'écran, et l'appli occupée qui prépare l'envoi suivant. */
+    @Test
+    fun `pause perimee pendant une autre action, l'envoi suivant n'est pas en pause`() {
+        whileBusy {
+            onWorker { queue.state.value.items.forEach { item -> queue.modify(item.id) { it.copy(status = ItemStatus.SENT) } } }
+            SendOrderReceiver.pause(context).actionIntent.send()
+            shadowOf(Looper.getMainLooper()).idle()
+            val scope = SendModel::class.java.getDeclaredField("scope").apply { isAccessible = true }.get(null) as CoroutineScope
+            waitUntil { scope.coroutineContext.job.children.count() == 1 }
+            assertNotNull("l'autre action attend toujours", SendModel.state.value.busy)
+            onWorker {
+                val file = PlannedFile(emptyList(), "C.MP4", listOf(SourcePart("content://ssd/C.MP4", 10)), 10, 1, "video/mp4")
+                queue.add(SendPlan("Max", listOf(file)), TargetFolder("annee", "2026"), 2)
+            }
+        }
+        assertFalse(queue.state.value.settings.paused)
+        assertNull(paused)
+    }
+
     @Test
     fun `telephone redemarre pendant une pause, la notification revient et rien ne repart`() {
         fun restart() {
