@@ -1,7 +1,7 @@
 # Passe de design Android : constats, corrections, preuves
 
 Images de test, sans carte, compte ni SSD réels. **Rien n'a été vu sur un téléphone.** « Avant » est le commit `64ab060`.
-Les constats P0-1 à P2-14 viennent de `docs/android-critique-ecrans.md` (branche `claude/nuit-critique-ecrans`) ;
+Les constats P0-1 à P2-14 viennent de `docs/android-critique-ecrans.md` (les deux passes de la critique indépendante) ;
 ceux en « D » ont été trouvés pendant cette passe.
 
 Preuve : un nom d'image, sous `captures-design/avant/` et `captures-design/apres/` s'il est en **gras**, sinon à
