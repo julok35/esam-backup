@@ -102,6 +102,9 @@ components:
 
 # Design System: ESAM Sauvegarde
 
+> Règles d'interface de Julok, à appliquer avec cette charte : `REGLES-INTERFACE.md`. En cas de conflit,
+> le cahier des charges passe d'abord, puis cette charte, puis le skill impeccable, puis ces règles.
+
 Tiré du code Android (`android/app/src/main/kotlin/fr/julok/esamsauvegarde/ui`, surtout `Theme.kt`, `Components.kt` et `ScreenFrame.kt`). Le code fait foi : changer une valeur là-bas, puis ici.
 
 ## Overview
