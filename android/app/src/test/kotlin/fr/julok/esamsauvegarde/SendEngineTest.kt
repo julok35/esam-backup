@@ -119,6 +119,25 @@ class SendEngineTest {
         assertTrue(reopened.items.all { it.upload.expectedSha256 == "ab".repeat(32) })
     }
 
+    /** Base de la version installée : mêmes tables, aucune ligne pour ces exemplaires. */
+    @Test
+    fun `exemplaire sans ligne garde apres un retrait, une file videe et un redemarrage`() = onWorker {
+        val file = File(temporary.root, "envoi.db")
+        fun open() = UploadQueue(openPersistence(context, file))
+        val queue = open()
+        queue.add(plan("A.MP4", "B.MP4"), TargetFolder("annee", "2026"), 1)
+        queue.updateSettings { it.copy(paused = true) }
+        assertEquals(queue.state.value, open().state.value)
+        queue.state.value.items.forEach { item -> queue.modify(item.id) { it.copy(upload = it.upload.copy(sessionUri = "https://exemple/${item.id}")) } }
+        queue.remove(setOf(queue.state.value.items.first().id))
+        assertEquals(1, queue.state.value.loose.size)
+        assertEquals(queue.state.value, open().state.value)
+        queue.clear()
+        assertEquals(2, queue.state.value.loose.size)
+        assertEquals(queue.state.value, open().state.value)
+        assertFalse("les réglages repartent de zéro", open().state.value.settings.paused)
+    }
+
     @Test
     fun `dossier change, deux lignes du meme fichier reunies, puis relues a l'identique`() = onWorker {
         val file = File(temporary.root, "envoi.db")

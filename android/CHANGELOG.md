@@ -69,7 +69,8 @@ le téléphone.
   dossier vivant.
 - Drive ne reçoit plus deux fois le même fichier après un retrait annulé, un changement de dossier, ou quand le même dossier a
   été choisi de deux façons.
-- Fichier arrivé abîmé alors qu'il venait d'être retiré ou envoyé ailleurs : il est renommé dans Drive, ou l'appli le dit.
+- Fichier arrivé abîmé alors qu'il venait d'être retiré ou envoyé ailleurs : il est renommé dans Drive, ou l'appli le dit,
+  même après une pause ou un redémarrage.
 - Droit d'écriture retiré sur un dossier déjà utilisé : l'envoi s'arrête et l'explique, au lieu d'échouer fichier par fichier.
 - Un fichier marqué « abîmé, ne pas utiliser » ne compte plus comme copie dans Drive : il est renvoyé.
 - Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double.

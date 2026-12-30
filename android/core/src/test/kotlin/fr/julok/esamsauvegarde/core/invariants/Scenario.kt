@@ -513,6 +513,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
 
     private fun send(withFaults: Boolean, everywhere: Boolean = false) {
         val drive = drive ?: return
+        disks.forEach { disk -> disk.store.files.values.mapTo(genuine, ::sha256) }
         tell("envoi")
         val lostAt = if (withFaults && chance(20)) AtomicInteger(1 + random.nextInt(60)).also { tell("  SSD retiré pendant l'envoi") } else null
         val support = object : QueueSupport {
@@ -758,6 +759,19 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
 
     // --- Vérité ---
 
+    /** Tout ce que les SSD ont contenu au départ d'un envoi. Autre chose dans Drive est arrivé abîmé. */
+    private val genuine = HashSet<String>()
+
+    /** Un fichier faux sous un vrai nom ne se tait jamais : une ligne, ou la liste des exemplaires sans ligne, s'en souvient. */
+    private fun checkWrongNames(drive: FakeDrive) {
+        val state = queue.state.value
+        val uploads = state.items.map { it.upload } + state.loose.map { it.upload }
+        synchronized(drive.files) { drive.files.values.filter { "abîmé" !in it.name && sha256(it.content) !in genuine } }.forEach { file ->
+            val known = uploads.any { it.fileId == file.id || it.attemptId == file.attempt || it.damaged.any { copy -> copy.id == file.id } }
+            if (!known) broken(3, "${file.name} est faux dans Drive, garde son nom, et l'appli ne le sait plus")
+        }
+    }
+
     private fun snapshot(disk: Disk) = disk.store.files.filterKeys { !it.startsWith("$SYSTEM/") && it !in disk.store.noted }
 
     private fun onSsd(bytes: ByteArray, disk: Disk = this.disk) = disk.store.files.any { (path, content) ->
@@ -825,6 +839,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         }
         if (drive.files.size < driveCount) broken(4, "fichier supprimé de Drive")
         driveCount = drive.files.size
+        checkWrongNames(drive)
         // Un envoi arrêté peut encore recevoir sa réponse : le faux Drive écrit pendant ce contrôle.
         synchronized(drive.requests) { drive.requests.firstOrNull { it.method !in setOf("GET", "POST", "PUT", "PATCH") } }?.let { broken(4, "demande ${it.method} à Drive") }
         if (!resendsAllowed && !duplicatesAllowed) {

@@ -101,9 +101,8 @@ class QueueRunner(
     private val clock = { System.nanoTime() / 1_000_000 }
     private val flights = ConcurrentHashMap<Long, Flight>()
     private val folderControl = UploadControl()
-    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http), flights::containsKey)
-    /** Fichiers faux dont la ligne n'est plus dans la file : personne d'autre ne s'en souvient. */
-    private val strays = ConcurrentHashMap.newKeySet<DamagedCopy>()
+    private val client = DriveClient(tokens, baseUrl, folderControl, http)
+    private val destination = Destination(queue, client, flights::containsKey)
     private val hashed = AtomicLong()
     private val sent = AtomicLong()
     private val lock = ReentrantLock()
@@ -112,6 +111,8 @@ class QueueRunner(
     /** Première raison d'arrêter toute la file. */
     @Volatile private var ending: QueueOutcome? = null
     @Volatile private var lastAnswer = clock()
+
+    private val looseCheck = LooseCheck(queue, client, destination, journal, config.upload.checksumWaitMs, config.upload.checksumPollMs, clock)
 
     val limit = ParallelLimit(clock)
 
@@ -136,12 +137,13 @@ class QueueRunner(
             val before = sent.get()
             launchReady()
             if (flights.isEmpty()) {
-                val outcome = ending ?: if (coming() == null && nothingLeft()) finished() else null
+                val outcome = ending ?: if (coming() == null && nothingLeft() && looseIsOver()) finished() else null
                 // Attendre le prochain fichier copié n'est pas une panne de réseau.
                 if (!queue.state.value.hasWork) lastAnswer = clock()
                 if (outcome != null) {
                     journal.log("queue_ended", counts() + ("status" to outcome.status.name))
-                    return outcome
+                    return outcome.takeIf { it.status == QueueStatus.FINISHED }
+                        ?: outcome.copy(damaged = damagedInDrive(queue.state.value.items, queue.state.value.loose.filter { it.isWrong }))
                 }
             }
             lock.withLock { changed.awaitNanos(config.pollMs * 1_000_000) }
@@ -220,7 +222,11 @@ class QueueRunner(
 
     /** Dernier essai de renommage des fichiers faux que Google avait refusé de renommer. */
     private fun setDamagedAside() {
-        strays.removeIf(destination::setAside)
+        saving {
+            queue.state.value.loose.filter { it.isWrong }.forEach { copy ->
+                if (copy.asDamaged?.let(destination::setAside) == true) queue.settled(copy.upload)
+            }
+        }
         queue.state.value.items.filter { it.upload.damaged.isNotEmpty() }.forEach(::setDamagedAside)
     }
 
@@ -232,15 +238,23 @@ class QueueRunner(
         }
     }
 
+    private fun looseIsOver(): Boolean {
+        var over = false
+        saving { over = looseCheck.isOver() }
+        return over && ending == null
+    }
+
     private fun finished(): QueueOutcome {
         setDamagedAside()
+        ending?.let { return it }
         val items = queue.state.value.items
+        val loose = queue.state.value.loose
         val totals = QueueTotals.of(items)
         val text = when (totals.filesFailed) {
-            0 -> "Envoi terminé : ${totals.filesArrived} fichier(s) dans Drive, tous vérifiés."
+            0 -> "Envoi terminé : ${totals.filesArrived} fichier(s) dans Drive, " + if (loose.any { !it.isWrong }) "vérifiés." else "tous vérifiés."
             else -> "${totals.filesArrived} fichier(s) dans Drive, vérifiés. ${totals.filesFailed} en échec, à relancer."
         }
-        val damaged = damagedInDrive(items, strays)
+        val damaged = damagedInDrive(items, loose)
         return QueueOutcome(QueueStatus.FINISHED, listOfNotNull(text, incompleteFlights(items), damaged).joinToString(" "), damaged)
     }
 
@@ -325,6 +339,7 @@ class QueueRunner(
                     setAside(item, upload)
                     return fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
                 }
+                queue.settled(upload)
                 destination.arrived(item.folderId, item.id, upload)
             }
             UploadStatus.ALREADY_THERE ->
@@ -375,7 +390,7 @@ class QueueRunner(
         journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
         val left = wrong.takeUnless { renamed }
         change(item) { it.copy(upload = it.upload.restarted()) }
-        if (left != null && queue.modify(item.id) { it.withDamaged(left) } == null) strays += left
+        if (left != null && queue.modify(item.id) { it.withDamaged(left) } == null) queue.leave(upload, isWrong = true) else queue.settled(upload)
     }
 
     private fun QueueItem.withDamaged(copy: DamagedCopy) = copy(upload = upload.copy(damaged = (upload.damaged + copy).distinct()))
@@ -431,7 +446,7 @@ class QueueRunner(
         override fun save(state: UploadState) {
             flight.upload = state
             // La taille suit le fichier, qui a pu changer depuis la mise en file : le total reste exact.
-            change(item) { it.copy(upload = it.upload.withProgressOf(state), size = state.size ?: it.size) }
+            change(item) { it.copy(upload = it.upload.withProgressOf(state), size = state.size ?: it.size) } ?: queue.leave(state)
         }
 
         /** L'état du fichier dans la file est décidé par [settle]. */
@@ -450,9 +465,22 @@ class QueueRunner(
         }
 
         /** Fichiers faux restés dans Drive sous un vrai nom, en une phrase qui dit quoi faire, ou null. */
-        fun damagedInDrive(items: List<QueueItem>, strays: Collection<DamagedCopy> = emptyList()): String? {
+        fun damagedInDrive(items: List<QueueItem>, loose: List<LooseCopy> = emptyList()): String? {
             val known = items.flatMap { item -> item.upload.damaged.map { it to item } }
-            val wrong: List<Pair<DamagedCopy, QueueItem?>> = known + strays.filter { stray -> known.none { it.first.id == stray.id } }.map { it to null }
+            val alone = loose.filter { it.isWrong }.mapNotNull { it.asDamaged }.filter { copy -> known.none { it.first.id == copy.id } }
+            val wrong: List<Pair<DamagedCopy, QueueItem?>> = known + alone.map { it to null }
+            return listOfNotNull(wrongText(wrong), uncheckedText(loose.filterNot { it.isWrong }.map { it.upload.name })).joinToString(" ").ifEmpty { null }
+        }
+
+        /** Envois abandonnés en route, que Drive a pu recevoir quand même : ni bons ni faux tant qu'il ne répond pas. */
+        private fun uncheckedText(names: List<String>): String? {
+            if (names.isEmpty()) return null
+            val more = names.size - MAX_FLIGHTS
+            return "Dans Drive, l'appli n'a pas pu contrôler " + names.take(MAX_FLIGHTS).joinToString(", ") { "« $it »" } +
+                (if (more > 0) " et $more autre(s) fichier(s)" else "") + ", d'un envoi abandonné : ne vous y fiez pas. Elle réessaiera au prochain envoi."
+        }
+
+        private fun wrongText(wrong: List<Pair<DamagedCopy, QueueItem?>>): String? {
             if (wrong.isEmpty()) return null
             val named = wrong.take(MAX_FLIGHTS).joinToString(" ") { (copy, item) ->
                 val good = if (item?.status == ItemStatus.SENT) " Le bon est « ${item.upload.name} »." else ""

@@ -92,6 +92,8 @@ data class QueueSnapshot(
     val folders: List<QueueFolder> = emptyList(),
     val items: List<QueueItem> = emptyList(),
     val settings: QueueSettings = QueueSettings(),
+    /** Exemplaires dans Drive, ou presque, dont plus aucune ligne ne répond. */
+    val loose: List<LooseCopy> = emptyList(),
 ) {
     val hasWork: Boolean get() = items.any { it.status == ItemStatus.PENDING }
 

@@ -36,5 +36,6 @@ class MemoryPersistence(@Volatile var saved: QueueSnapshot = QueueSnapshot()) : 
 
     override fun save(settings: QueueSettings) = write { it.copy(settings = settings) }
     override fun remove(itemIds: Set<Long>) = write { old -> old.copy(items = old.items.filterNot { it.id in itemIds }) }
-    override fun clear() = write { QueueSnapshot() }
+    override fun saveLoose(copies: List<LooseCopy>) = write { it.copy(loose = copies) }
+    override fun clear() = write { QueueSnapshot(loose = it.loose) }
 }

@@ -243,7 +243,9 @@ class SendJobService : JobService() {
         } else {
             null
         }
-        session.finish(result, if (execution.pausedByUser) PAUSED else summary ?: outcome.message)
+        // Quel que soit l'arrêt : un fichier faux sous un vrai nom dans Drive se dit tout de suite.
+        val stopped = if (outcome.status == QueueStatus.FINISHED && !execution.pausedByUser) null else listOfNotNull(if (execution.pausedByUser) PAUSED else outcome.message, outcome.damaged).joinToString("\n")
+        session.finish(result, stopped ?: summary ?: outcome.message)
         val needsUser = outcome.status == QueueStatus.BLOCKED || outcome.status == QueueStatus.SSD_LOST
         try {
             queue.updateSettings {
