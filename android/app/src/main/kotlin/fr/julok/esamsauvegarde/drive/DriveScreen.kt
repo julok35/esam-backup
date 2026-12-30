@@ -93,7 +93,7 @@ private fun rememberPending(running: Boolean, upload: UploadState?): Boolean {
 @Composable
 private fun Feedback(action: String?, message: ActionMessage?) = when {
     action != null -> Notice(action, Tone.INFO)
-    message != null -> Notice(message.text, if (message.isError) Tone.FAILURE else Tone.SUCCESS)
+    message != null -> Notice(message.text, if (message.isError) Tone.FAILURE else Tone.INFO)
     else -> Unit
 }
 
@@ -123,9 +123,14 @@ private fun FolderStep(settings: DriveSettings, enabled: Boolean) {
         else Body("Dossier de test : ${folder.name}")
         val run = { DriveEssay.testFolder(context) }
         val ready = enabled && settings.folder != null
-        if (folder == null) MainAction("Créer le dossier de test", ready, onClick = run)
+        // Un seul bouton plein à la fois : l'étape suivante.
+        if (folder == null && settings.folder != null) MainAction("Créer le dossier de test", ready, onClick = run)
+        else if (folder == null) {
+            SecondaryAction("Créer le dossier de test", false, onClick = run)
+            Detail("Faites d'abord le point 1.")
+        }
         else SecondaryAction("Recommencer avec un nouveau dossier", ready, onClick = run)
-        Body("L'appli ne supprime rien sur Drive : effacez ces dossiers à la main après les essais.")
+        Body("L'appli ne supprime rien dans Drive : effacez ces dossiers à la main après les essais.")
     }
 }
 
@@ -173,22 +178,26 @@ private fun UploadStep(
                 NetworkChoice(mobile, upload.size?.minus(upload.confirmedBytes)) { mobile = it }
                 MainAction("Reprendre l'envoi", enabled) { launch { DriveEssay.resumeUpload(context, mobile) } }
                 SecondaryAction("Oublier cet envoi", enabled) { DriveEssay.cancel(context, forget = true) }
-                Body("Oublier ne supprime rien, ni sur le SSD ni sur Drive.")
+                Body("Oublier ne supprime rien, ni sur le SSD ni dans Drive.")
             }
             else -> {
                 val file = settings.file
                 val choose = { picker.launch(arrayOf("*/*")) }
                 if (file == null) {
                     Body("Choisissez sur le SSD une vidéo de plus de 5 Go. Elle est seulement lue.")
-                    MainAction("Choisir un fichier du SSD", enabled, onClick = choose)
+                    if (settings.testFolder != null) MainAction("Choisir un fichier du SSD", enabled, onClick = choose)
+                    else SecondaryAction("Choisir un fichier du SSD", enabled, onClick = choose)
                 } else {
                     Body("Fichier : ${file.name} (${Formatter.formatFileSize(context, file.size)})")
                     if (file.size < FIVE_GB) Warning("Ce fichier fait moins de 5 Go : l'essai ne sera pas complet.")
                     SecondaryAction("Choisir un autre fichier", enabled, onClick = choose)
                     NetworkChoice(mobile, file.size) { mobile = it }
                     SlowChoice(slow) { slow = it }
-                    MainAction("Envoyer vers le dossier de test", enabled && settings.testFolder != null) {
-                        launch { DriveEssay.startUpload(context, mobile, slow) }
+                    val send = { launch { DriveEssay.startUpload(context, mobile, slow) } }
+                    if (settings.testFolder != null) MainAction("Envoyer vers le dossier de test", enabled, onClick = send)
+                    else {
+                        SecondaryAction("Envoyer vers le dossier de test", false, onClick = send)
+                        Detail("Faites d'abord le point 2.")
                     }
                 }
             }
@@ -233,7 +242,7 @@ private fun Checks(settings: DriveSettings, enabled: Boolean) {
         SecondaryAction("Vérifier l'autorisation", enabled && settings.email != null) {
             DriveEssay.checkAuthorization(context)
         }
-        Point("4. Le jeton se renouvelle seul, écran éteint, pendant un envoi", settings.renewsAlone)
+        Point("4. L'autorisation se renouvelle seule, écran éteint, pendant un envoi", settings.renewsAlone)
     }
 }
 

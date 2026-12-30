@@ -2,19 +2,30 @@
 package fr.julok.esamsauvegarde.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
@@ -32,11 +43,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -49,14 +62,24 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.core.metrics.unbreakable
 import java.util.Locale
 
+/** Grandit avec la police du téléphone, un peu moins qu'elle : le mot à côté garde la place. */
 @Composable
-internal fun Ico(@DrawableRes icon: Int, description: String? = null, tint: Color = EsamColors.text, modifier: Modifier = Modifier) =
-    Icon(painterResource(icon), description, modifier.size(24.dp), tint)
+internal fun Ico(@DrawableRes icon: Int, description: String? = null, tint: Color = EsamColors.text, modifier: Modifier = Modifier, size: Dp = 24.dp) =
+    Icon(painterResource(icon), description, modifier.size(size * LocalDensity.current.fontScale.coerceIn(1f, LARGEST_ICON)), tint)
+
+/** Icône posée devant un texte, au milieu de sa première ligne quelle que soit la taille de la police. */
+@Composable
+internal fun LeadIcon(@DrawableRes icon: Int, tint: Color, style: TextStyle = MaterialTheme.typography.bodyLarge, size: Dp = 24.dp) = Box(
+    Modifier.heightIn(min = with(LocalDensity.current) { style.lineHeight.toDp() }), contentAlignment = Alignment.Center,
+) { Ico(icon, tint = tint, size = size) }
+
+private const val LARGEST_ICON = 1.6f
 
 @Composable
 internal fun SectionTitle(text: String) =
@@ -96,26 +119,31 @@ internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(
     content = content,
 )
 
-/** Problème, consigne ou résultat important, lu à voix haute par TalkBack dès son apparition. */
+/** Consigne ou information. Seul un problème est lu dès son apparition par TalkBack, comme [Answer] : plusieurs blocs ne parlent pas à la suite. */
 @Composable
 internal fun Notice(text: String, tone: Tone = Tone.FAILURE) = Row(
-    Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { if (tone == Tone.FAILURE) liveRegion = LiveRegionMode.Polite },
     horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    Ico(tone.icon, tint = EsamColors.of(tone))
+    LeadIcon(tone.icon, EsamColors.of(tone))
     Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.text, style = MaterialTheme.typography.bodyLarge)
 }
 
-/** La réponse que Julok vient chercher : quelques mots en grand, la raison dessous. Une seule par écran. */
+/** La réponse que Julok vient chercher : quelques mots en grand, la raison dessous. Une seule par écran. [reading] : elle peut encore changer. */
 @Composable
-internal fun Answer(title: String, tone: Tone, reason: String? = null, note: String? = null) = Row(
+internal fun Answer(title: String, tone: Tone, reason: String? = null, note: String? = null, reading: Boolean = false) = Row(
     Modifier.fillMaxWidth().notice(tone).padding(16.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    Ico(tone.icon, tint = EsamColors.of(tone), modifier = Modifier.size(36.dp))
+    LeadIcon(tone.icon, EsamColors.of(tone), MaterialTheme.typography.headlineMedium, size = 36.dp)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Title(title, MaterialTheme.typography.headlineMedium)
-        if (!reason.isNullOrEmpty()) Body(reason)
+        if (!reason.isNullOrEmpty()) {
+            if (reading) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spinner()
+                Body(reason)
+            } else Body(reason)
+        }
         if (note != null) Detail(note, EsamColors.text)
     }
 }
@@ -129,7 +157,7 @@ internal fun Modifier.notice(tone: Tone): Modifier = this
 @Composable
 internal fun StatusLine(text: String, tone: Tone, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyLarge) =
     Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Ico(tone.icon, tint = EsamColors.of(tone))
+        LeadIcon(tone.icon, EsamColors.of(tone), style)
         Text(unbreakable(text), Modifier.weight(1f), color = EsamColors.of(tone), style = style)
     }
 
@@ -163,7 +191,8 @@ internal fun MainAction(text: String, enabled: Boolean = true, busy: String? = n
         contentPadding = BUTTON_PADDING,
     ) {
         if (busy != null) {
-            CircularProgressIndicator(Modifier.padding(end = 12.dp).size(22.dp), color = EsamColors.text, strokeWidth = 3.dp)
+            Spinner()
+            Spacer(Modifier.width(12.dp))
         }
         Text(busy ?: text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     }
@@ -186,9 +215,61 @@ private val BUTTON_PADDING = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
 /** Action rare ou de repli. */
 @Composable
 internal fun QuietAction(text: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    TextButton(onClick, modifier.heightIn(min = 56.dp), enabled = enabled, shape = ButtonShape) {
-        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    TextButton(onClick, modifier.heightIn(min = 56.dp), enabled = enabled, shape = ButtonShape, contentPadding = PaddingValues(horizontal = QUIET_PADDING)) {
+        // Calé à gauche, il le reste sur deux lignes, en police agrandie.
+        Text(text, style = MaterialTheme.typography.titleMedium, textAlign = if (modifier == FlushStart) TextAlign.Start else TextAlign.Center)
     }
+
+private val QUIET_PADDING = 12.dp
+
+/** Pour une [QuietAction] seule sur sa ligne : son texte, et non son fond invisible, s'aligne sur le reste de l'écran. */
+internal val FlushStart = Modifier.offset(x = -QUIET_PADDING)
+
+/** Attente dont la durée est inconnue. Le texte à côté dit toujours ce qui se passe. */
+@Composable
+internal fun Spinner() = CircularProgressIndicator(Modifier.size(22.dp), color = EsamColors.text, strokeWidth = 3.dp)
+
+/** Support ou dossier en cours de lecture : ce que l'appli fait, à la place d'une liste qui semblerait vide. */
+@Composable
+internal fun Loading(text: String) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Spinner()
+    Body(text)
+}
+
+/** Rien à montrer : ce qu'on trouvera ici, et comment l'obtenir. Le geste est le bouton fixe en bas. */
+@Composable
+internal fun EmptyState(@DrawableRes icon: Int, title: String, text: String?) = Column(
+    Modifier.fillMaxWidth().padding(vertical = 16.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Ico(icon, tint = EsamColors.accent, size = 40.dp)
+    Text(unbreakable(title), Modifier.padding(top = 4.dp), color = EsamColors.text, style = MaterialTheme.typography.titleLarge)
+    if (text != null) Body(text)
+}
+
+/** Une ligne qui s'ouvre, dossier ou fichier : la même partout, cernée d'un trait pour qu'on voie où finit chacune. */
+@Composable
+internal fun Modifier.rowPanel(selected: Boolean = false): Modifier = this.fillMaxWidth().clip(PanelShape).panel(selected)
+
+/** Dossier à ouvrir, ou à créer. */
+@Composable
+internal fun FolderRow(name: String, @DrawableRes icon: Int = R.drawable.ic_folder, enabled: Boolean = true, onOpen: () -> Unit) = Row(
+    Modifier.rowPanel().clickable(enabled, onClickLabel = "Ouvrir", role = Role.Button, onClick = onOpen).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 14.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Ico(icon, tint = EsamColors.accent)
+    Text(name, Modifier.weight(1f), color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+    Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
+}
+
+/** Une intervention et son appareil : toujours les deux ensemble, dans le même ordre. */
+@Composable
+internal fun InterventionName(intervention: String, source: String) = Column(Modifier.semantics(mergeDescendants = true) {}) {
+    Text(intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+    Detail(source)
+}
 
 @Composable
 internal fun RadioLine(label: String, selected: Boolean, detail: String? = null, onSelect: () -> Unit) = Row(
@@ -248,8 +329,23 @@ internal fun FoldLine(label: String, open: Boolean, onToggle: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-    Ico(R.drawable.ic_expand_more, tint = EsamColors.textSecondary, modifier = Modifier.rotate(if (open) 180f else 0f))
+    FoldSign(open)
 }
+
+/** Le chevron tourne avec la liste qui s'ouvre. Android coupe ce mouvement si l'utilisateur a retiré les animations. */
+@Composable
+internal fun FoldSign(open: Boolean) {
+    val angle by animateFloatAsState(if (open) 180f else 0f, tween(FOLD_MS), label = "chevron")
+    Ico(R.drawable.ic_expand_more, tint = EsamColors.textSecondary, modifier = Modifier.rotate(angle))
+}
+
+/** Ce que [FoldLine] montre ou cache : la suite de l'écran se déplace au lieu de sauter. */
+@Composable
+internal fun Folded(open: Boolean, content: @Composable ColumnScope.() -> Unit) = AnimatedVisibility(
+    open, enter = expandVertically(tween(FOLD_MS)) + fadeIn(tween(FOLD_MS)), exit = shrinkVertically(tween(FOLD_MS)) + fadeOut(tween(FOLD_MS / 2)),
+) { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
+
+private const val FOLD_MS = 200
 
 /** Avant un geste sans retour. Le bouton plein ne fait rien perdre : un appui trop rapide, avec des gants, tombe dessus. */
 @Composable

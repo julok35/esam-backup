@@ -52,7 +52,7 @@ data class CardBalance(
     val advice: String
         get() = when (state) {
             CardState.EMPTY -> "Rien à sauvegarder : cette carte est vide."
-            CardState.NEVER_SAVED -> "Ne pas formater : carte jamais sauvegardée."
+            CardState.NEVER_SAVED -> "Ne pas formater : aucun fichier de cette carte n'est sur ce SSD."
             CardState.INCOMPLETE ->
                 if (plugged) "Ne pas formater : ${files(missing)} de cette carte ${if (missing > 1) "ne sont pas sauvegardés" else "n'est pas sauvegardé"}."
                 else "Ne pas formater : sauvegarde à refaire, des fichiers de cette carte manquent sur le SSD."

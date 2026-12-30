@@ -158,7 +158,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         const val TARGET_UNAVAILABLE = "targetUnavailable"
 
         /** La file garde le dossier choisi au départ : en choisir un autre ailleurs ne change rien pour elle. */
-        private const val ELSEWHERE = "Pour un autre dossier : appuyez sur « Vider la file », puis relancez l'envoi vers le nouveau."
+        private const val ELSEWHERE = "Pour un autre dossier : appuyez sur « Vider la file », qui n'efface aucun fichier, puis choisissez de nouveau quoi envoyer."
         private val SHIFTED = Regex("_\\d{1,6}")
     }
 }

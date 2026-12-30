@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +41,7 @@ import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.RadioLine
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
+import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.SwitchLine
@@ -49,7 +51,10 @@ import fr.julok.esamsauvegarde.ui.number
 
 @Composable
 internal fun PreparedScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) =
-    if (prepared.plan.nothingNew) NothingNewScreen(ui, prepared, free) else InterventionScreen(ui, prepared, free)
+    // Les saisies survivent à un changement d'onglet, mais jamais à une autre analyse : ce serait peut-être une autre carte.
+    key(System.identityHashCode(prepared)) {
+        if (prepared.plan.nothingNew) NothingNewScreen(ui, prepared, free) else InterventionScreen(ui, prepared, free)
+    }
 
 internal fun cardTitle(prepared: PreparedBackup) = prepared.known?.label?.let { "Carte reconnue : $it" } ?: "Carte analysée"
 
@@ -70,15 +75,18 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
     ScreenFrame(
         cardTitle(prepared),
         onBack = { BackupModel.leave() },
+        name = prepared.known?.label != null,
         action = {
             if (folder == null) StatusLine("Sans animal ni lieu, le dossier sera nommé « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
             else Text(
                 unbreakable("Dossier : $folder"), color = EsamColors.text,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            MainAction(if (send) "Sauvegarder et envoyer" else "Sauvegarder", free && prepared.hasRoom, ui.busy) {
-                BackupModel.start(context, existing, animals, place, source, send, mobile)
-            }
+            MainAction(
+                if (!prepared.hasRoom) "Pas assez de place sur le SSD" else if (send) "Sauvegarder et envoyer" else "Sauvegarder", free && prepared.hasRoom, ui.busy,
+            ) { BackupModel.start(context, existing, animals, place, source, send, mobile) }
+            // Un autre SSD demande une autre analyse : le choix se fait à l'accueil de l'onglet.
+            if (!prepared.hasRoom) SecondaryAction("Changer de SSD", free) { BackupModel.leave() }
         },
     ) {
         ScrollBody {
@@ -97,6 +105,7 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
 
             SectionTitle("Intervention")
             if (ui.nearby.isNotEmpty()) {
+                if (existing == null) Body("Le SSD a déjà un dossier de ces jours-là. Si c'est la même intervention, choisissez-le.")
                 ui.nearby.forEach { nearby -> RadioLine(nearby.name, nearby == existing) { chosen = nearby.name } }
                 RadioLine("Nouvelle intervention", existing == null) { chosen = null }
             }
@@ -159,7 +168,8 @@ internal fun CardContent(prepared: PreparedBackup) {
     val counts = listOf(MediaType.VIDEO to "vidéo", MediaType.PHOTO to "photo", null to "autre").mapNotNull { (type, word) ->
         types[type]?.let { "${number(it)} $word${if (it > 1) "s" else ""}" }
     }
-    Detail((if (counts.isEmpty()) "" else "${counts.joinToString(", ")}. ") + "Comparez avec l'appareil : s'il en montre plus, rebranchez la carte et analysez de nouveau.")
+    if (counts.isNotEmpty()) Detail("${counts.joinToString(", ")}.")
+    Body("Comparez avec l'appareil : s'il en montre plus, rebranchez la carte et analysez de nouveau.")
 }
 
 /** Le SSD n'a plus tout son suivi. En tête : une carte formatée entre-temps ne se rattrape pas. */
@@ -173,7 +183,7 @@ internal fun SsdWarning(prepared: PreparedBackup) {
 /** Ce qu'il faut savoir avant de démarrer. */
 @Composable
 internal fun CardWarnings(prepared: PreparedBackup) {
-    if (!prepared.hasRoom) Notice("Le SSD n'a plus assez de place : ${formatBytes(prepared.freeBytes ?: 0)} libres. Branchez-en un autre.")
+    if (!prepared.hasRoom) Notice("Le SSD n'a plus assez de place : ${formatBytes(prepared.freeBytes ?: 0)} libres. Revenez en arrière pour en choisir un autre, ou faites de la place.")
     if (prepared.scan.unreadable.isNotEmpty()) {
         Notice("Illisible sur la carte : ${prepared.scan.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis analysez de nouveau.")
     }

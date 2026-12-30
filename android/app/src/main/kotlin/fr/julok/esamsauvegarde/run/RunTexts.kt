@@ -25,8 +25,9 @@ val RunKind.label: String
 /** Essai du lot 1, par opposition à l'usage normal de l'appli. */
 val RunKind.isEssay: Boolean get() = this == RunKind.COPY || this == RunKind.UPLOAD
 
-fun outcomeLabel(outcome: RunOutcome): String = when (outcome) {
-    RunOutcome.VERIFIED -> "Réussi et vérifié"
+/** [kind] : la copie d'une carte sur le SSD n'est que la première des deux copies. Elle ne se présente donc jamais comme une réussite entière. */
+fun outcomeLabel(outcome: RunOutcome, kind: RunKind? = null): String = when (outcome) {
+    RunOutcome.VERIFIED -> if (kind == RunKind.BACKUP) "Copiée sur le SSD et vérifiée" else "Réussi et vérifié"
     RunOutcome.MATCH_UNPROVEN -> "Copie identique, preuve incomplète"
     RunOutcome.SENT_UNVERIFIED -> "Transfert terminé, non vérifié"
     RunOutcome.PARTIAL -> "Terminé avec des échecs"
@@ -68,5 +69,12 @@ fun progressText(state: RunState): String = state.overall?.let {
 fun withoutFormatPermission(text: String): String = text.replace(
     FORMAT_PERMISSION, "Deux copies vérifiées ce jour-là, SSD et Drive. Rebranchez la carte avant de la formater : elle a pu resservir.",
 )
+
+/** Titre de la notification de fin, souvent lu seul, téléphone verrouillé. [message] : phrase du moteur, seule à savoir si Drive a tout confirmé. */
+internal fun finishedTitle(outcome: RunOutcome, kind: RunKind, message: String): String = when {
+    outcome != RunOutcome.VERIFIED || kind != RunKind.BACKUP -> outcomeLabel(outcome, kind)
+    FORMAT_PERMISSION in message -> "Deux copies vérifiées. Ouvrez l'appli avant de formater."
+    else -> "Copie sur le SSD terminée. Ne pas formater."
+}
 
 private val FORMAT_PERMISSION = Regex("Deux copies vérifiées, SSD et Drive : la carte peut être formatée[^.\\n]*\\.?")

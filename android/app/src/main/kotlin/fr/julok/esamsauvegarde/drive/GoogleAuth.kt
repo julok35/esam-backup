@@ -100,8 +100,8 @@ class GoogleAuth(context: Context) : AccessTokens {
 
         private fun temporary(reason: String, cause: Throwable) = DriveException(
             DriveErrorKind.TEMPORARY, reason,
-            "Google n'a pas pu répondre (code : $reason). Si le réglage Google Cloud n'est pas encore fait, ou date " +
-                "de moins de quelques heures, c'est la cause la plus probable. Sinon, vérifiez le réseau.",
+            "Google n'a pas répondu. Vérifiez le réseau, puis réessayez. Si cela continue, le réglage Google Cloud de " +
+                "l'appli est à vérifier (code : $reason).",
             cause = cause, noAnswer = true,
         )
 

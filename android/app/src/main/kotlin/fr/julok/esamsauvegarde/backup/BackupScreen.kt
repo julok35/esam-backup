@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,14 +19,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import fr.julok.esamsauvegarde.copy.CardLine
+import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.copy.CopyEssay
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyUiState
-import fr.julok.esamsauvegarde.copy.DriveLine
 import fr.julok.esamsauvegarde.copy.SsdAnswers
-import fr.julok.esamsauvegarde.copy.SsdLine
 import fr.julok.esamsauvegarde.copy.SupportQuestion
+import fr.julok.esamsauvegarde.copy.Supports
 import fr.julok.esamsauvegarde.copy.rememberCardPicker
 import fr.julok.esamsauvegarde.copy.rememberPresence
 import fr.julok.esamsauvegarde.copy.rememberSsdPicker
@@ -44,8 +41,10 @@ import fr.julok.esamsauvegarde.ui.Answer
 import fr.julok.esamsauvegarde.ui.Body
 import fr.julok.esamsauvegarde.ui.ConfirmDialog
 import fr.julok.esamsauvegarde.ui.Detail
+import fr.julok.esamsauvegarde.ui.EmptyState
 import fr.julok.esamsauvegarde.ui.EsamColors
-import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.InterventionName
+import fr.julok.esamsauvegarde.ui.LeadIcon
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.MessageLines
 import fr.julok.esamsauvegarde.ui.Notice
@@ -56,6 +55,7 @@ import fr.julok.esamsauvegarde.ui.RunProgress
 import fr.julok.esamsauvegarde.ui.RunVerdict
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
+import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.StopAction
 import fr.julok.esamsauvegarde.ui.Tone
@@ -63,6 +63,8 @@ import fr.julok.esamsauvegarde.ui.Verdict
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.icon
 import fr.julok.esamsauvegarde.ui.of
+import fr.julok.esamsauvegarde.ui.openNotificationSettings
+import fr.julok.esamsauvegarde.ui.rememberNotificationsAllowed
 
 @Composable
 internal fun BackupScreen() {
@@ -94,6 +96,7 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
     val context = LocalContext.current
     val operation = ui.operation
     val departure = ui.departure
+    val notified = rememberNotificationsAllowed()
     ScreenFrame(
         "Sauvegarde de la carte",
         action = {
@@ -108,22 +111,23 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
             if (departure != null && !run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
             RunProgress(run)
             if (departure?.needsAction == true && run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
-            if (operation != null) {
-                Panel {
-                    Body(operation.target.intervention)
-                    Detail(operation.target.source)
-                }
-            }
+            // La consigne avant le nom du dossier : elle se lit avant de verrouiller, et ne doit pas passer sous le bouton.
             if (!run.needsAction) {
-                Detail(
+                Body(
                     (if (departure is Departure.Checked && !departure.needsAction) "" else "Laissez la carte et le SSD branchés. ") +
-                        (if (departure is Departure.Checking) "Un son" else "Vous pouvez verrouiller le téléphone : un son") + " annoncera la fin de la copie." +
-                        // Tant que Drive n'a pas répondu, rien ne dit que l'envoi suivra.
-                        if (departure is Departure.Checking || departure?.needsAction == true || ui.sendBlocked) ""
+                        // Sans l'accord d'Android, aucun son ne viendra : ne pas en promettre un.
+                        (if (!notified) "Revenez voir ici : les notifications sont coupées, aucun son n'annoncera la fin."
+                        else (if (departure is Departure.Checking) "Un son" else "Vous pouvez verrouiller le téléphone : un son") + " annoncera la fin de la copie.") +
+                        // Tant que Drive n'a pas répondu, ou si l'envoi doit attendre, rien ne dit qu'il suivra.
+                        if (departure is Departure.Checking || departure?.isReady == false || ui.sendBlocked) ""
                         else if (operation?.sendWhileCopying == true) " L'envoi avance en même temps."
                         else if (operation?.send == true) " L'envoi suivra tout seul."
                         else "",
                 )
+                if (!notified) SecondaryAction("Autoriser les notifications") { openNotificationSettings(context) }
+            }
+            if (operation != null) {
+                Panel { InterventionName(operation.target.intervention, operation.target.source) }
             }
             RunDetails(run)
         }
@@ -145,12 +149,15 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
     val otherCard = plugged is PluggedCard.Known && !plugged.isLast
 
     val empty = ui.error == EMPTY_CARD
-    ScreenFrame("Sauvegarder une carte", action = { HomeActions(ui, supports, presence.toPlug, otherCard, free, pickCard, pickSsd) }) {
+    ScreenFrame("Sauvegarder une carte", action = { HomeActions(ui, supports, presence.toPlug, plugged, free, pickCard, pickSsd) }) {
         ScrollBody {
             if (empty) answerOf(EMPTY_CARD, Tone.WARNING).let { (answer, reason) -> Answer(answer, Tone.WARNING, reason) }
             else ui.error?.let { Notice(it, ui.errorTone) }
             if (running) Notice("Un essai technique est en cours. La sauvegarde sera possible ensuite.", Tone.INFO)
             SupportQuestion()
+            if (!supports.hasCard && !supports.hasSsd && supports.error == null && supports.ssdQuestion == null && !supports.checking) {
+                EmptyState(R.drawable.ic_sd_card, "Pour commencer", "Branchez la carte et le SSD, puis choisissez la carte, et ensuite le SSD. La carte est seulement lue : rien n'y est écrit ni effacé.")
+            }
             val safety = operation?.safety
             val departure = ui.departure
             if (departure?.needsAction == true && operation?.send == true && (safety == null || safety.sent < safety.toSend)) {
@@ -158,18 +165,16 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             }
             // D'abord la carte branchée : peut-elle être formatée ?
             val answered = showsVerdict(ui, plugged, supports.hasCard, running)
-            if (answered) CardVerdict(plugged, supports.cardName ?: presence.cardName)
+            // Un support vient d'être refusé ou mis en question : cette réponse-là passe devant, la consigne tient en une ligne.
+            if (answered) CardVerdict(plugged, supports.cardName ?: presence.cardName, brief = supports.ssdQuestion != null || supports.error != null)
+            // Avec un bilan à lire dessous, les supports se résument : leur état reste visible sans défiler.
+            val folded = ui.interrupted != null || safety != null
             ui.interrupted?.let { Interrupted(it, run, otherCard, answered) }
-            if (safety != null) LastBackup(ui, operation, safety, run)
+            if (folded) Supports(presence, free, pickCard, pickSsd, summed = true)
+            if (safety != null) LastBackup(ui, plugged, operation, safety, run)
             // Arrêt avant tout début de copie : la seule explication est ici.
             else if (operation == null && run?.outcome != null) RunVerdict(run)
-            Panel {
-                CardLine(presence, free, pickCard)
-                HorizontalDivider(color = EsamColors.grid)
-                SsdLine(presence, free, pickSsd)
-                HorizontalDivider(color = EsamColors.grid)
-                DriveLine()
-            }
+            if (!folded) Supports(presence, free, pickCard, pickSsd, summed = false)
             KnownCards(ui.cards)
             if (run?.outcome != null) RunDetails(run)
         }
@@ -188,7 +193,7 @@ private fun showsVerdict(ui: BackupUi, plugged: PluggedCard, hasCard: Boolean, r
 /** Un seul bouton plein : l'étape suivante. [toPlug] : ce qui manque, dit par le bouton lui-même. */
 @Composable
 private fun ColumnScope.HomeActions(
-    ui: BackupUi, supports: CopyUiState, toPlug: String?, otherCard: Boolean, free: Boolean,
+    ui: BackupUi, supports: CopyUiState, toPlug: String?, plugged: PluggedCard, free: Boolean,
     pickCard: () -> Unit, pickSsd: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -199,10 +204,13 @@ private fun ColumnScope.HomeActions(
         !supports.hasCard -> MainAction("Choisir la carte", ready, busy, pickCard)
         !supports.hasSsd -> MainAction("Choisir le SSD", ready, busy, pickSsd)
         // La reprise refuserait cette carte.
-        ui.interrupted != null && !otherCard -> {
+        ui.interrupted != null && (plugged !is PluggedCard.Known || plugged.isLast) -> {
             MainAction(toPlug ?: "Reprendre la sauvegarde", ready && toPlug == null, busy) { BackupModel.resume(context) }
             Abandon(ready) { BackupModel.forget(context) }
         }
+        // Deux copies vérifiées : plus rien à faire ici, aucun bouton ne doit laisser croire le contraire.
+        plugged is PluggedCard.Known && plugged.balance.canFormat && toPlug == null && busy == null ->
+            SecondaryAction("Analyser de nouveau", ready) { BackupModel.analyse(context) }
         else -> MainAction(toPlug ?: "Analyser la carte", ready && toPlug == null, busy) { BackupModel.analyse(context) }
     }
 }
@@ -228,10 +236,7 @@ private fun Interrupted(operation: Operation, run: RunState?, otherCard: Boolean
     if (!answered) answerOf(advice, Tone.WARNING).let { (answer, reason) -> Answer(answer, Tone.WARNING, reason) }
     Panel {
         Verdict("Sauvegarde interrompue", Tone.WARNING)
-        Column {
-            Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
-            Detail(operation.target.source)
-        }
+        InterventionName(operation.target.intervention, operation.target.source)
         // La réponse en tête d'écran parle de la carte branchée, pas forcément de celle-ci.
         if (answered) MessageLines(listOf(advice))
         if (otherCard) Body("Ce n'est pas sa carte qui est branchée. Pour la reprendre, branchez la bonne.")
@@ -242,35 +247,35 @@ private fun Interrupted(operation: Operation, run: RunState?, otherCard: Boolean
 
 /** Ce qu'est devenue la dernière sauvegarde. Jamais une autorisation de formater : elle ne dit rien de la carte branchée. */
 @Composable
-private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, run: RunState?) {
+private fun LastBackup(ui: BackupUi, card: PluggedCard, operation: Operation, safety: CardSafety, run: RunState?) {
     // Écrit à la fin de la copie : l'envoi a pu avancer depuis, et le conseil changer.
     val outdated = setOf(safety.advice, safety.copy(sent = 0, sendFailed = 0).advice, SEND_STARTS, SEND_CONTINUES)
     val lines = run?.message.orEmpty().lines().filter { it.isNotBlank() && it !in outdated && withoutFormatPermission(it) == it }
-    val plugged = ui.plugged as? PluggedCard.Known
+    val plugged = card as? PluggedCard.Known
     val isPlugged = plugged?.isLast == true
     val otherCard = plugged?.isLast == false
+    // Vert seulement si la carte et le SSD branchés viennent de le confirmer. Sinon, c'est un souvenir.
+    val copies = if (isPlugged) plugged.balance.copies else 0
     SectionTitle(if (otherCard) "Dernière sauvegarde : une autre carte" else "Dernière sauvegarde")
     Panel {
-        Column {
-            Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
-            Detail(operation.target.source)
-        }
+        InterventionName(operation.target.intervention, operation.target.source)
         HorizontalDivider(color = EsamColors.grid)
+        if (copies == 0) Detail("Au dernier contrôle :")
         CopyPlace(
             "SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}",
-            if (safety.complete) reached(otherCard) else Tone.WARNING,
+            if (safety.complete) reached(copies >= 1) else Tone.WARNING,
             // Réussite : la première phrase détaille ce nombre, ou ne fait que le répéter. Sinon, elle dit quoi faire.
             lines.firstOrNull()?.takeIf { safety.complete && NOTHING_MORE !in it },
         )
-        CopyPlace("Drive : ${driveText(safety)}", driveTone(safety).let { if (it == Tone.SUCCESS) reached(otherCard) else it })
+        CopyPlace("Drive : ${driveText(safety)}", driveTone(safety).let { if (it == Tone.SUCCESS) reached(copies == 2) else it })
         MessageLines(lines.drop(if (safety.complete) 1 else 0))
         // Branchée, sa réponse est déjà en tête d'écran.
         if (!isPlugged) MessageLines(listOf(awayAdvice(operation, safety, ui.cards)))
     }
 }
 
-/** Une autre carte est branchée : sans vert, rien ici ne peut passer pour son verdict. */
-private fun reached(otherCard: Boolean) = if (otherCard) Tone.INFO else Tone.SUCCESS
+/** Sans vert, rien ici ne peut passer pour le verdict d'une autre carte, ou d'un support qui n'est pas là. */
+private fun reached(confirmed: Boolean) = if (confirmed) Tone.SUCCESS else Tone.INFO
 
 /** Le SSD relu passe avant le souvenir du téléphone : un fichier a pu en disparaître. */
 private fun awayAdvice(operation: Operation, safety: CardSafety, cards: List<CardBalance>): String =
@@ -280,7 +285,7 @@ private fun awayAdvice(operation: Operation, safety: CardSafety, cards: List<Car
 @Composable
 private fun CopyPlace(text: String, tone: Tone, detail: String? = null) =
     Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Ico(tone.icon, tint = EsamColors.of(tone))
+        LeadIcon(tone.icon, EsamColors.of(tone))
         Column(Modifier.weight(1f)) {
             Body(text)
             if (detail != null) Detail(detail)

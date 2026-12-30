@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -117,8 +115,7 @@ internal fun PresenceLights(presences: Map<Place, Presence>, phase: State<Float>
 @Composable
 internal fun Legend() {
     val phase = blinkPhase(moving = true)
-    // Téléphone couché ou police agrandie : la légende dépasse la hauteur de l'écran.
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (signal in Signal.entries) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Light(signal, phase)

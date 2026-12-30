@@ -6,11 +6,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import fr.julok.esamsauvegarde.core.journal.Redactor
+import androidx.compose.ui.graphics.toArgb
 import fr.julok.esamsauvegarde.MainActivity
 import fr.julok.esamsauvegarde.R
+import fr.julok.esamsauvegarde.core.journal.Redactor
 import fr.julok.esamsauvegarde.core.metrics.percentDone
 import fr.julok.esamsauvegarde.core.metrics.phaseLabel
+import fr.julok.esamsauvegarde.ui.EsamBrand
 
 /** Notifications des essais. Appeler [ensureChannels] avant toute autre méthode. */
 object RunNotifications {
@@ -70,7 +72,7 @@ object RunNotifications {
         val text = listOfNotNull(state.message.takeIf(String::isNotBlank), outcome?.let(::outcomeGap)).distinct().joinToString("\n")
             .let(::withoutFormatPermission).let(Redactor::text)
         val notification = builder(context, FINISHED_CHANNEL)
-            .setContentTitle(if (outcome == null) "Action nécessaire" else outcomeLabel(outcome))
+            .setContentTitle(if (outcome == null) "Action nécessaire" else finishedTitle(outcome, state.kind, state.message))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setSubText(state.kind.label)
@@ -122,6 +124,7 @@ object RunNotifications {
         )
         return Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(EsamBrand.glacier.toArgb())
             .setContentIntent(open)
     }
 

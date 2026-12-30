@@ -108,13 +108,7 @@ private fun DrawScope.drawChart(samples: List<Sample>, showNetwork: Boolean, mea
     }
     if (showNetwork) {
         bandTop += bandHeight + bandGap
-        drawBand(samples, ::x, bandTop, bandHeight, measurer, look, { it.device.network ?: "Aucun réseau" }) {
-            when (it.device.network) {
-                "Wi-Fi" -> Color(0xFF0F4A96)
-                null -> Color(0xFF6B6B6B)
-                else -> Color(0xFF4B4B4B)
-            }
-        }
+        drawBand(samples, ::x, bandTop, bandHeight, measurer, look, { it.device.network ?: "Aucun réseau" }) { networkColor(it.device.network) }
     }
 
     val axisTop = bandTop + bandHeight + 2.dp.toPx()

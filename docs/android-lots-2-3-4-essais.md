@@ -48,7 +48,7 @@ Quatre onglets en bas : **Carte** (sauvegarde), **Envoi** (Drive), **Fichiers** 
 
 | N° | Essai | Réussite si | Résultat et date |
 |---|---|---|---|
-| S1 | Carte entière avec une vidéo de plus de 1 Go, écran éteint | « Réussi et vérifié », tous les fichiers dans `ESAM/01 - Secours/<année>/<intervention>/<appareil>/`, vidéos en un seul fichier | |
+| S1 | Carte entière avec une vidéo de plus de 1 Go, écran éteint | « Copiée sur le SSD et vérifiée », tous les fichiers dans `ESAM/01 - Secours/<année>/<intervention>/<appareil>/`, vidéos en un seul fichier | |
 | S2 | Même carte relancée | « Rien de nouveau », en quelques secondes, et carte reconnue par son nom | |
 | S3 | Ajouter une vidéo sur la carte, relancer | Seule la nouvelle vidéo est copiée | |
 | S4 | Débrancher la carte pendant la copie, attendre le son, rebrancher | Reprise **toute seule**, rien de recopié, bilan complet, aucun fichier vide | |

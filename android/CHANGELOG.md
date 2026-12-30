@@ -34,7 +34,13 @@ le téléphone.
   formatée dans l'appareil ».
 - Après « Se reconnecter à Drive », l'envoi reprend seul.
 - Mots communs : « Reprendre » pour ce qui est arrêté ou en pause, « Relancer » pour ce qui a échoué.
-- Historique : le nom de l'intervention et de l'appareil en titre.
+- Historique : le nom de l'intervention et de l'appareil en titre, les travaux rangés par jour.
+- Premier lancement : chaque onglet vide dit quoi faire en premier.
+- Une sauvegarde sur le SSD seul n'est plus annoncée en vert ni par « Réussi » : elle dit « Copiée sur le SSD et vérifiée ».
+- Fichier à recopier depuis la carte : le bouton « Ouvrir l'onglet Carte » remplace une relance inutile.
+- Notifications coupées : l'appli le dit et mène au réglage, au lieu de promettre un son.
+- Ce que vous avez saisi reste en place quand vous changez d'onglet.
+- Corrigé : à la fin d'un envoi avec plusieurs échecs, le bilan et son « Ne pas formater » restaient cachés au-dessus de l'écran.
 
 ### Corrigé
 
