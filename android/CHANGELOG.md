@@ -1,5 +1,34 @@
 # Notes de version, appli Android
 
+## 0.9.0-lot5 (versionCode 10)
+
+**Pas encore essayée sur un téléphone ni sur le Drive réels.** Contient tout le contenu de la `0.8.0-bilan`, ci-dessous, y
+compris ses consignes de mise à jour. Essais : [lot 5](../docs/android-lot-5-essais.md), après l'essai de confiance.
+
+### Nouveau
+
+- **Ranger dans Drive**, depuis l'onglet Envoi : ouvrir, chercher, favoris et récents, créer un dossier ou une
+  intervention, renommer, déplacer, mettre à la corbeille. Seulement les fichiers envoyés par l'appli.
+- **Ajouter un dossier existant** : garder en favori le dossier d'un autre bénévole, choisi dans l'écran de Google.
+- « Ranger dans Drive » remplace le bouton « Créer un dossier dans Drive » de la version précédente.
+- Historique : durée, courbe, réseau et matériel de chaque travail, et **Comparer les vitesses**.
+
+### Sécurité
+
+- Un fichier mis à la corbeille depuis l'appli ne compte plus comme copie : la carte repasse à « Ne pas formater » avant même
+  la demande à Google, et jusqu'à un nouvel envoi vérifié. Jamais de suppression définitive.
+- Corbeille refusée sans le SSD qui a servi pour la carte, ou si la file d'envoi ne s'ouvre pas.
+- Aucun rangement pendant une copie ou un envoi.
+- Un fichier renommé ou déplacé avec l'appli est reconnu : il n'est pas renvoyé en double.
+- Un fichier marqué « (abîmé, ne pas utiliser) » ne peut pas être renommé et ne compte jamais comme copie.
+
+### À savoir
+
+- Une mise à la corbeille faite directement dans Google Drive n'est pas détectée. Pour une carte pas encore formatée,
+  passer par l'appli.
+- Un fichier ressorti de la corbeille ne compte de nouveau qu'après un renvoi par l'appli, qui ne transfère rien s'il est
+  toujours dans Drive.
+
 ## 0.8.0-bilan (versionCode 9)
 
 **Pas encore essayée sur un téléphone, une carte, un SSD ou le Drive réels.** Tout repose sur des tests sur
@@ -47,6 +76,8 @@ le téléphone.
   s'enregistre pas pendant une copie.
 - Une toute première écriture des fiches de cartes coupée à moitié ne bloque plus « deux copies ».
 - Des voyants verts à tort dans l'onglet Fichiers.
+- Une file d'envoi qui ne s'ouvre pas (téléphone plein) n'empêche plus la copie vers le SSD. Ensuite, l'envoi ne
+  part pas tout seul : analysez de nouveau la carte, ou passez par l'onglet Envoi.
 - La copie ne peut plus annoncer un faux succès. En particulier : deux fichiers de même nom, taille et date dans
   deux dossiers ne sont plus confondus après un échec (dans l'onglet Fichiers, deux vrais doublons restent orange).
 - Une carte remplacée par une autre efface aussitôt le bilan affiché, quand Android annonce le retrait.
@@ -75,7 +106,7 @@ le téléphone.
 ### À savoir
 
 - Une suppression faite directement dans Google Drive n'est pas détectée par le bilan de la carte.
-- La corbeille, le renommage et le déplacement dans Drive ne sont toujours pas dans l'appli. Les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
+- La corbeille, le renommage et le déplacement dans Drive n'étaient pas dans cette version : voir `0.9.0-lot5`.
 
 ## Versions précédentes
 

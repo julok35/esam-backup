@@ -1,10 +1,10 @@
 # ESAM Sauvegarde, appli Android
 
-Lots 1 à 4 du [cahier des charges](../CAHIER-DES-CHARGES.md) : essais de faisabilité, envoi vers Drive,
-sauvegarde d'une carte, enchaînement des deux. Essais, point d'entrée :
-[fiche d'essais](../docs/android-essais-telephone.md) (puis [lot 1](../docs/android-lot-1-essais.md) et
-[lots 2 à 4](../docs/android-lots-2-3-4-essais.md)). [Fiche d'usage](../docs/android-fiche-usage.md),
-[notes de version](CHANGELOG.md). Rien de la version `0.8.0-bilan` n'est validé sur un téléphone.
+Lots 1 à 5 du [cahier des charges](../CAHIER-DES-CHARGES.md) : essais de faisabilité, envoi vers Drive,
+sauvegarde d'une carte, enchaînement des deux, rangement dans Drive. Essais, point d'entrée :
+[fiche d'essais](../docs/android-essais-telephone.md) (puis [lot 1](../docs/android-lot-1-essais.md),
+[lots 2 à 4](../docs/android-lots-2-3-4-essais.md) et [lot 5](../docs/android-lot-5-essais.md)). [Fiche d'usage](../docs/android-fiche-usage.md),
+[notes de version](CHANGELOG.md). Rien de la version `0.9.0-lot5` n'est validé sur un téléphone.
 
 | Dossier | Contenu |
 |---|---|
@@ -33,7 +33,7 @@ Java 21 et le SDK Android (`platforms;android-37.1`, `build-tools;37.0.0`), avec
 ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-Voir les écrans sans téléphone : `ScreensTest` et `FilesTest` parcourent l'appli avec des supports simulés et gardent une image de
+Voir les écrans sans téléphone : les classes `...ScreensTest` et `FilesTest` parcourent l'appli avec des supports simulés et gardent une image de
 chaque écran, si un dossier est donné.
 
 ```
@@ -63,7 +63,9 @@ Les tests d'écran partent d'une appli remise à neuf par la règle `FreshApp`
 ## Choix du lot 5
 
 - Mise à la corbeille : la copie est retirée du bilan de la carte **avant** la demande à Google (`backup/Withdrawn.kt`).
-  Si l'appli s'arrête entre les deux, le bilan annonce une copie de moins, jamais une de trop.
+  Si l'appli s'arrête entre les deux, le bilan annonce une copie de moins, jamais une de trop. Refusée sans le SSD de la
+  carte ou sans la file d'envoi : une fiche ou un envoi arrivé rendrait plus tard la copie perdue.
+- Un fichier déplacé porte une note avec son premier dossier : renvoyé, il est reconnu au lieu d'arriver en double.
 - Un rangement et un travail (copie, envoi) ne se croisent jamais : `RunHub.whileIdle`.
 - Un favori se choisit dans l'écran de Google, le seul moyen de donner accès à un dossier créé par un autre sans
   demander l'accès complet au Drive.

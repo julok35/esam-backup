@@ -1,8 +1,8 @@
 # Appli Android : où en est-on, exigence par exigence
 
 - **Date de la lecture :** 30 décembre 2026.
-- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `5690503`, version
-  `0.8.0-bilan` (`versionCode` 9).
+- **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `cda1144` ; puis, pour le lot 5 seulement, branche
+  `claude/nuit-lot5-integre`, version `0.9.0-lot5` (`versionCode` 10).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
   [`android-essais-telephone.md`](android-essais-telephone.md).
@@ -13,9 +13,9 @@
 2. **Données :** le bilan « deux copies » est gardé pour chaque carte du SSD et recalculé à chaque branchement, mais il ne réinterroge pas Drive : un fichier supprimé ensuite dans Drive ne se voit pas sur l'écran Carte.
 3. **Données :** après la mise à jour, chaque carte déjà connue est relue une fois en entier (sans recopie) avant de retrouver son bilan.
 4. **Temps perdu :** il faut toucher le téléphone après un redémarrage ou une appli fermée pendant la copie, et après un support absent plus de 30 minutes pendant la copie.
-5. **Temps perdu :** pas de sous-dossier libre (`Jour3`) sur le SSD ; rangement dans Drive (renommer, déplacer, corbeille) toujours pas relié aux écrans.
-6. **Confort :** historique sans courbe ni durée, ralentissements non expliqués, pas de conseil « câble ou hub » si la copie est lente.
-7. **Acquis (dans le code et les tests) :** carte en lecture seule, copie avec relecture, reprise sans recopie, aucun écrasement, file d'envoi durable, empreinte comparée à Drive et à la carte, contrôle avant de partir, alerte batterie.
+5. **Temps perdu :** pas de sous-dossier libre (`Jour3`) sur le SSD.
+6. **Confort :** ralentissements non expliqués, pas de conseil « câble ou hub » si la copie est lente.
+7. **Acquis (dans le code et les tests) :** carte en lecture seule, copie avec relecture, reprise sans recopie, aucun écrasement, file d'envoi durable, empreinte comparée à Drive et à la carte, contrôle avant de partir, alerte batterie, rangement dans Drive qui ne fausse pas le bilan.
 
 ## Ce que la nuit du 29 au 30 décembre 2026 a changé
 
@@ -32,6 +32,8 @@
   2 000 histoires sans envoi et 200 avec envoi jouées à chaque `:core:test`, six promesses contrôlées à chaque
   étape (`core/src/test/.../invariants/`). Réserves : l'enchaînement propre à l'appli est recopié dans `Scenario.kt`,
   pas exécuté ; l'envoi pendant la copie n'est pas joué ; rien de ce qui dépend d'Android ou du matériel.
+- **Copie sans la file d'envoi** : analyse, copie, reprise et bilan marchent même si la file ne s'ouvre pas
+  (`app:backup/BackupJob.kt`, `QueueFeeder.kt`).
 - **Avant de partir** : « Sauvegarder et envoyer » contrôle l'accord Google, le dossier et le réseau sans retarder
   la copie (`app:send/SendCheck.kt`, `app:backup/DepartureNotice.kt`).
 - **Pannes** : jeton refusé, Wi-Fi seul, coupures, liste Drive en retard (pas de doublon), SSD absent longtemps.
@@ -41,7 +43,8 @@
   reconnexion (`PRODUCT.md`, `DESIGN.md`).
 - **Rien n'a été essayé sur un téléphone.**
 
-Lot 5 : les écrans du lot 5 existent dans la demande n° 7 et, réunis au travail de la nuit, dans la branche `claude/nuit-lot5-integre` : ils ne sont pas dans cette version.
+Lot 5, relié aux écrans dans la version `0.9.0-lot5` : rangement dans Drive (`app:desk`), courbe et comparaison dans
+l'historique. Essais : `docs/android-lot-5-essais.md`, notés « lot 5 R5 »...
 
 ## Comment lire les tableaux
 
@@ -123,14 +126,14 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | Exigence | État | Où | Reste à prouver sur le téléphone |
 |---|---|---|---|
 | Dossier de l'année désigné une fois par an, puis proposé | Fait, sans test sur le vrai Drive : un rappel s'affiche au changement d'année, et un envoi va dans le dossier de l'année de l'intervention s'il a déjà été désigné | `app:drive/DriveStore.kt` (`folderFor`), `core:drive/YearFolder.kt`, `app:copy/SupportLines.kt` | A1, fiche R4 |
-| Intervention d'un autre bénévole : choisie dans le sélecteur, gardée en favori | Absent | aucun sélecteur pour autre chose que le dossier de l'année | aucun essai prévu |
-| « Nouveau dossier » utilisable hors d'un envoi | Partiel : « Créer un dossier dans Drive » dans l'onglet Envoi, seulement quand la file est vide | `app:send/SendScreen.kt` | fiche R5 |
-| Sous-dossier créé dans Google Drive : à désigner une fois | Absent | aucun moyen de le désigner | aucun essai prévu |
+| Intervention d'un autre bénévole : choisie dans le sélecteur, gardée en favori | Fait, sans test : passe par les écrans de Google | `app:desk/DeskModel.kt` (`addFavorite`) | lot 5 R9, R10 |
+| « Nouveau dossier » utilisable hors d'un envoi | Fait et testé : dans « Ranger dans Drive », avec « Nouvelle intervention » dans le dossier de l'année | `app:desk` ; `DeskScreensTest` | lot 5 R1b, R4 |
+| Sous-dossier créé dans Google Drive : à désigner une fois | Fait, sans test : « Ajouter un dossier existant » | `app:desk/DeskModel.kt` (`addFavorite`) | lot 5 R9 |
 | Sous-dossier créé dans l'appli visible tout de suite | Fait, sans test sur le vrai Drive | `core:drive/DriveClient.kt` ; `DriveClientTest`, « dossier cree dans un Drive partage » | E2 |
-| Navigation et recherche, favoris et récents | Partiel : navigation dans l'onglet Fichiers et au choix de destination ; ni recherche, ni favoris, ni récents | `app:files`, `app:send/DestinationScreen.kt` ; `FilesTest` | F2 |
-| Renommer, sélection multiple, déplacer les fichiers envoyés | Logique écrite, pas reliée aux écrans (renommage et déplacement) ; sélection multiple absente | `core:drive/DriveOrganizer.kt` ; `DriveOrganizerTest` | aucun essai prévu |
-| Bouton « Ouvrir dans Google Drive » | Logique écrite, pas reliée aux écrans (l'adresse est calculée) | `core:drive/DriveOrganizer.kt` (`webAddress`) | aucun essai prévu |
-| Corbeille seulement, avec confirmation, et la carte repasse à « Ne pas formater » | Logique écrite, pas reliée aux écrans | `core:drive/DriveOrganizer.kt`, `core:backup/WithdrawnCopies.kt` ; `DriveOrganizerTest`, `WithdrawnCopiesTest` | aucun essai prévu |
+| Navigation et recherche, favoris et récents | Fait et testé, sauf la recherche depuis l'écran (testée dans le coeur) | `app:desk`, `app:files` ; `DeskScreensTest`, `DriveOrganizerTest`, `FilesTest` | F2, lot 5 R1, R2 |
+| Renommer, sélection multiple, déplacer les fichiers envoyés | Fait et testé ; le bilan de la carte et « déjà dans Drive » n'en sont pas faussés | `app:desk`, `core:drive/DriveOrganizer.kt`, `core:queue/Destination.kt` ; `DeskScreensTest`, `DriveOrganizerTest`, `QueueRunnerTest` | lot 5 R3, R4, R4b |
+| Bouton « Ouvrir dans Google Drive » | Fait, sans test de l'ouverture | `app:desk/DeskScreen.kt`, `core:drive/DriveOrganizer.kt` (`webAddress`) | lot 5 R11 |
+| Corbeille seulement, avec confirmation, et la carte repasse à « Ne pas formater » | Fait et testé : la fiche est corrigée avant la demande à Google | `app:backup/Withdrawn.kt`, `core:drive/DriveOrganizer.kt`, `core:backup/CardBook.kt` ; `DeskScreensTest`, `DriveOrganizerTest`, `WithdrawnCopiesTest` | lot 5 R5 à R7c |
 
 ## 5.6 Vitesse de transfert
 
@@ -141,7 +144,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | Réseau utilisé indiqué sur la courbe d'envoi | Fait, sans test | `app:ui/SpeedChart.kt`, `app:ui/RunPanel.kt` (file d'envoi comprise) | aucun essai prévu |
 | Copie et relecture distinguées sur la courbe | Fait, sans test | `app:ui/SpeedChart.kt` | aucun essai prévu |
 | Expliquer les ralentissements, sur une frise commune (température, réseau, fichier, volume) | Partiel : température et mesures enregistrées, avertissement si le téléphone chauffe ; aucune cause donnée, fichier en cours absent de la frise | `app:ui/RunPanel.kt`, `core:metrics` | P8 (chaleur seulement) |
-| Historique : courbe, durée, volume, vitesse moyenne de chaque transfert | Partiel : résultat, vitesse moyenne et maximale, journal à partager ; ni courbe, ni durée affichée, ni comparaison | `app:ui/HistoryScreen.kt` ; `core:journal/RunComparison.kt` non relié, `RunComparisonTest` | aucun essai prévu |
+| Historique : courbe, durée, volume, vitesse moyenne de chaque transfert | Fait et testé | `app:ui/HistoryScreen.kt`, `app:ui/CompareScreen.kt`, `core:journal/RunComparison.kt` ; `HistoryScreensTest`, `RunComparisonTest` | lot 5 H2 à H4 |
 | Temps restant calculé sur la vitesse récente | Fait, sans test sur téléphone : un seul calcul sur les dernières minutes, partout | `app:run/RemainingTime.kt`, `app:run/RunTexts.kt`, `app:send/QueueHeader.kt` | G6, fiche R7 |
 | Mesures locales, sans GPS, une par seconde au plus | Fait et testé (rythme) ; aucune permission de position | `core:metrics` ; `SampleHistoryTest` | aucun essai prévu |
 
@@ -249,7 +252,7 @@ lot 1 : B4, B6, B7, A2 (point 2) et A3 à A9. Les autres essais du lot 1 semblen
 | Dossier avec sous-dossiers, en un choix, identique sur Drive | Fait et testé | `SendPlanTest`, `QueueRunnerTest` | E1 |
 | Pourcentage, nombre et volume exacts, même après coupure ou redémarrage | Fait et testé (calcul), écran à voir | `core:queue`, `QueueRunnerTest` | E9 |
 | Objectifs de vitesse atteints, mesures à l'appui | Absent : aucune mesure | à mesurer | E10, A9, P2 |
-| Vitesse et courbe affichées, complètes même écran éteint | Partiel : affichées pendant le travail, pas gardées dans l'historique | `app:ui/SpeedChart.kt` | aucun essai prévu |
+| Vitesse et courbe affichées, complètes même écran éteint | Fait, sans test écran éteint : affichées pendant le travail, puis dans l'historique | `app:ui/SpeedChart.kt`, `app:ui/HistoryScreen.kt` | lot 5 H2 |
 | Une seule saisie, plus aucune action jusqu'au bilan | Partiel : voir 5.8 | `app:backup`, `app:send` | T1, P1 |
 
 ## Hors tableaux
@@ -264,12 +267,15 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Risque | Conséquence | Parade ou décision |
 |---|---|---|
 | Un fichier supprimé ou modifié directement dans Google Drive n'est pas détecté par le bilan de la carte | « Peut être formatée » alors que la copie Drive a disparu | L'onglet Fichiers le montre (voyant Cloud rouge). Ne pas toucher au dossier Drive avant d'avoir formaté |
-| La corbeille Drive depuis l'appli n'est pas reliée ; `WithdrawnCopies.kt` n'est appelé nulle part | Aucun aujourd'hui | La relier devra d'abord retirer l'empreinte de la fiche de la carte (et son statut archivé) |
+| Corbeille depuis l'appli, avec un autre SSD que celui de la carte, quand le téléphone ne se souvient plus de l'envoi | La fiche de l'autre SSD n'est corrigée qu'à son retour ; si l'appli a été réinstallée entre-temps, la carte peut s'afficher à tort en deux copies | Brancher le SSD qui a servi pour la carte ; ne pas réinstaller |
 | Android peut rendre une liste vide, sans erreur, pour un sous-dossier illisible de la carte | Des fichiers ignorés sans le dire | L'analyse affiche le nombre et le volume lus : à comparer avec l'appareil |
 | Même carte (ou deux cartes de même nom confondues), même chemin, même taille, date identique à la milliseconde, autre contenu | Non détecté : le fichier serait ignoré | Aucune |
 | Même contenu sous deux noms et coupure avant l'index | Deux exemplaires sur le SSD, rien de perdu | Aucune |
 | Fichier sans date sur la carte | La carte n'est jamais dite formatable | Voulu |
 | Relecture unique des cartes après la mise à jour | Longue sur une carte pleine, durée non mesurée ; « Ne pas formater » jusque-là | La faire à la maison (fiche P20 bis) |
+| File d'envoi fermée : un échec « différent de la carte » pas encore reporté sur le SSD n'est pas lisible | Ce fichier peut compter comme sauvegardé jusqu'à la réouverture ; jamais de feu vert pour formater | Libérer de la place, puis analyser de nouveau |
+| Téléphone plein au point de ne plus écrire les réglages, puis appli tuée pendant la copie | « Reprendre la sauvegarde » peut manquer (lu dans le code, pas essayé) | Analyser de nouveau |
+| File d'envoi fermée : l'onglet Fichiers, côté Drive, affiche « Lecture impossible » ; l'écran de copie dans cet état n'a pas été vu en image | Confort | Fiche R16 |
 | La preuve de relecture accepte 99 % d'octets lus sur le disque | Une petite part peut venir de la mémoire du téléphone | À observer (fiche R1) |
 | Vidéo découpée sans index dont le dernier morceau manque, les autres de même taille | Indétectable | Cas de l'ancienne appli web seulement |
 | Android n'annonce pas le retrait d'une carte vite remplacée | L'ancien bilan peut rester jusqu'à 60 secondes | Fiche P19 bis |
