@@ -58,34 +58,16 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
         // date dit quelle copie du SSD l'envoi a relue, donc laquelle ne plus croire s'il la trouve abîmée.
         val addedAtMs = maxOf(nowMs, now())
         val batch = existing ?: QueueBatch(lastBatch + 1, plan.title, nowMs)
-        var nextFolder = lastFolder + 1
         var nextItem = lastItem + 1
 
-        // Un dossier déjà dans la file est repris : deux envois à la suite ne créent pas deux dossiers.
-        val known = before.folders.toMutableList()
-        val created = mutableListOf<QueueFolder>()
-        fun reuseOrAdd(parentId: Long?, name: String, driveId: String?): QueueFolder {
-            known.firstOrNull {
-                if (parentId == null) it.parentId == null && it.driveId == driveId
-                else it.parentId == parentId && it.name == name
-            }?.let { return it }
-            return QueueFolder(nextFolder++, parentId, name, driveId).also {
-                known += it
-                created += it
-            }
-        }
-        val root = reuseOrAdd(null, target.name, target.driveId)
-        val folderOf = HashMap<List<String>, QueueFolder>().apply { put(emptyList(), root) }
-        fun folderFor(path: List<String>): QueueFolder = folderOf.getOrPut(path) {
-            reuseOrAdd(folderFor(path.dropLast(1)).id, path.last(), null)
-        }
+        val folders = Folders(target)
         fun key(folderId: Long, parts: List<SourcePart>) = folderId to parts.map { it.uri }
         val waiting = before.items.filter { !it.status.isArrived || it.batchId == existing?.id }
             .associateByTo(HashMap()) { key(it.folderId, it.parts) }
         val seen = HashSet<Any>()
         val joined = mutableListOf<QueueItem>()
         val items = plan.files.mapNotNull { file ->
-            val folderId = folderFor(file.path).id
+            val folderId = folders.at(file.path).id
             val key = key(folderId, file.parts)
             if (!seen.add(key)) return@mapNotNull null
             waiting[key]?.let { old ->
@@ -117,16 +99,64 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
             )
         }
         if (items.isEmpty() && joined.isEmpty()) return null
-        persistence.add(batch.takeIf { existing == null }, created, items, joined)
+        persistence.add(batch.takeIf { existing == null }, folders.created, items, joined)
         val moved = joined.associateBy { it.id }
         lastBatch = maxOf(lastBatch, batch.id)
-        lastFolder = nextFolder - 1
+        lastFolder += folders.created.size
         lastItem = nextItem - 1
         mutable.value = before.copy(
-            batches = if (existing == null) before.batches + batch else before.batches, folders = before.folders + created,
+            batches = if (existing == null) before.batches + batch else before.batches, folders = before.folders + folders.created,
             items = before.items.map { moved[it.id] ?: it } + items,
         )
         return batch
+    }
+
+    /** Dossiers d'arrivée sous [target]. Un dossier déjà dans la file est repris : deux envois à la suite n'en créent pas deux. */
+    private inner class Folders(target: TargetFolder) {
+        private val known = mutable.value.folders.toMutableList()
+        val created = mutableListOf<QueueFolder>()
+        private val byPath = HashMap<List<String>, QueueFolder>().apply { put(emptyList(), reuseOrAdd(null, target.name, target.driveId)) }
+
+        fun at(path: List<String>): QueueFolder = byPath.getOrPut(path) { reuseOrAdd(at(path.dropLast(1)).id, path.last(), null) }
+
+        private fun reuseOrAdd(parentId: Long?, name: String, driveId: String?): QueueFolder {
+            known.firstOrNull {
+                if (parentId == null) it.parentId == null && it.driveId == driveId
+                else it.parentId == parentId && it.name == name
+            }?.let { return it }
+            return QueueFolder(lastFolder + created.size + 1, parentId, name, driveId).also {
+                known += it
+                created += it
+            }
+        }
+    }
+
+    /**
+     * Change l'arrivée de tout ce qui n'est pas encore dans Drive sous le dossier désigné [rootId], avec les mêmes
+     * sous-dossiers. Un fichier commencé repart de zéro : sa session écrirait encore dans l'ancien dossier. Ce qui est
+     * arrivé y reste et compte toujours. Rien n'est supprimé. Retourne les fichiers déplacés.
+     */
+    @Synchronized
+    fun retarget(rootId: Long, target: TargetFolder): Set<Long> {
+        val before = mutable.value
+        // Le même dossier, rétabli entre-temps : les envois commencés y restent bons.
+        if (folder(rootId)?.driveId == target.driveId) return emptySet()
+        val folders = Folders(target)
+        val moved = before.leftUnder(rootId).map { item ->
+            val path = before.pathOf(item.folderId).drop(1).map { it.name }
+            item.copy(
+                folderId = folders.at(path).id, location = (listOf(target.name) + path).joinToString(" / "),
+                attempts = if (item.status == ItemStatus.PENDING) 0 else item.attempts, retryAtMs = 0,
+                // L'empreinte du SSD reste vraie : le fichier n'a pas à être relu.
+                upload = item.upload.restarted().copy(sha256 = item.upload.sha256),
+            )
+        }
+        if (moved.isEmpty()) return emptySet()
+        persistence.add(null, folders.created, emptyList(), moved)
+        lastFolder += folders.created.size
+        val byId = moved.associateBy { it.id }
+        mutable.value = before.copy(folders = before.folders + folders.created, items = before.items.map { byId[it.id] ?: it })
+        return byId.keys
     }
 
     /** Modifie un fichier à partir de son état actuel. Null s'il a été retiré de la file. */

@@ -117,6 +117,9 @@ data class DriveSettings(
         olderFolders = (listOfNotNull(folder) + olderFolders).distinctBy { it.id }.filter { it.id != next.id },
     )
 
+    /** Oublie un ancien dossier qui ne reçoit plus rien : il reviendrait sinon pour les interventions de son année. */
+    fun forgetting(id: String): DriveSettings = copy(olderFolders = olderFolders.filter { it.id != id })
+
     override fun toString() = "DriveSettings(connecté=${email != null})"
 }
 

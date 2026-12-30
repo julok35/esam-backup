@@ -23,7 +23,7 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | P1-7 Il manque une copie, seul « Fermer » est proposé | « Se connecter à Drive » ou « Ouvrir l'onglet Envoi » | `dur-deja-sauvegardee` |
 | P1-8 « Puis relancez » sans bouton de ce nom | Le texte nomme le bouton « Analyser la carte », ou dit « reprenez » | `dur-incomplete` |
 | P1-9 SSD plein, bouton éteint sans raison | « Pas assez de place sur le SSD » et « Changer de SSD » | **dur-ssd-plein** |
-| P1-10 Dossier Drive disparu | **Textes seulement** : la suite est dite, et « Vider la file » n'efface aucun fichier. Refonte décrite plus bas | `envoi-dossier-perdu-1` |
+| P1-10 Dossier Drive disparu | « Choisir un autre dossier » garde la liste, décrit plus bas | `envoi-dossier-perdu-1` |
 | P1-11 Coches vertes sans relecture | Vert seulement si la carte et le SSD branchés le confirment ; sinon « Au dernier contrôle » | **raccord-1-autre-carte**, **carte-8-deux-copies** |
 | P2-1 Trois noms de plus pour les supports | **Fait, décision de Julien** du 30 décembre 2026 : « Carte », « Disque dur », « Cloud » en titre, le nom du support dessous | **carte-1-prete**, **etat-fichiers-ssd** |
 | P2-2 Bouton plein alors que tout est fini | Contour, « Analyser de nouveau » | **carte-8-deux-copies** |
@@ -137,10 +137,11 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 
 ## Propositions qui demandent de la logique, non codées
 
-**Dossier Drive disparu (P1-10)**
-- Aujourd'hui : vider la file, puis tout choisir de nouveau.
-- Il faudrait : un bouton « Choisir un autre dossier » qui garde la liste et change son arrivée dans `UploadQueue`.
-- Coût : une opération nouvelle et ses tests, surtout pour un fichier déjà commencé dans l'ancien dossier.
+**Dossier Drive disparu (P1-10) : fait**
+- « Choisir un autre dossier » garde la liste et change son arrivée (`UploadQueue.retarget`). « Vider la file » reste disponible.
+- Un fichier commencé repart de zéro. Un fichier arrivé reste dans l'ancien dossier, compté, jamais renvoyé.
+- Dossier de l'année perdu : l'appli mène d'abord au choix de Google, et les sauvegardes suivantes vont dans le nouveau.
+- Images : `envoi-dossier-perdu-1` à `-3`, `envoi-autre-dossier-1` à `-5` (à produire avec les essais d'écran).
 
 **Annuler un retrait de la file**
 - Aujourd'hui : « Retiré de la file » sans retour ; le fichier reste sur le SSD.
@@ -154,7 +155,7 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 
 ## Le concept tient-il ?
 
-Oui : une réponse en grand, un geste en bas, des supports nommés. Seul le parcours du dossier disparu mérite une refonte.
+Oui : une réponse en grand, un geste en bas, des supports nommés. Le parcours du dossier disparu a été refait depuis.
 
 ## Les images
 

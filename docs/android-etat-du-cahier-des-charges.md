@@ -106,6 +106,7 @@ Essais : C, P1 à P24 et R dans `docs/android-essais-telephone.md` (notés « fi
 | File en base locale, survit à la fermeture et au redémarrage | Fait et testé (relecture) ; le redémarrage réel reste à voir | `app:send/QueueDatabase.kt` ; `AppSmokeTest`, « file relue a l'identique apres fermeture » | E6, A6 |
 | États : attente, cours, pause, vérification, terminé, échec | Fait et testé ; la pause vaut pour toute la file, pas par fichier | `core:queue` ; `QueueRunnerTest` | E8 |
 | Actions : pause, reprise, annulation, relance | Fait, sans test pour les boutons | `app:send/SendModel.kt` | E8, P6, P7, T5 |
+| Dossier d'arrivée perdu ou refusé : la liste continue ailleurs | Fait et testé, histoires aléatoires comprises ; le choix de Google reste à voir | `core:queue` (`retarget`), `app:send/SendModel.kt` ; `QueueRunnerTest`, `SendScreensTest` | R15 |
 | Coupure réseau : reprise automatique | Fait et testé | `DriveUploadTest`, « changement de reseau reprend aussitot » ; `QueueRunnerTest`, « sans reseau, aucun fichier n'est declare en echec » | E4, A4 |
 | SSD débranché : pause, notification, reprise au rebranchement | Fait et testé pour la pause ; reprise seule jusqu'à 30 minutes, puis un appui | `app:send/SendJobService.kt` ; « SSD debranche... » | fiche P7, P8 |
 | Un échec ne bloque pas les suivants | Fait et testé | `QueueRunnerTest` | aucun essai prévu |
@@ -295,5 +296,5 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Pas de règles d'extraction de données : un transfert vers un nouveau téléphone pourrait emporter les réglages sans la file | Non essayé | Fiche R14 |
 | Base de la file corrompue : Android la supprimerait | File vidée sans message ; la carte reste à une copie | Non essayé |
 | Fichier abîmé que Drive refuse de renommer | Il reste sous un nom normal ; l'appli le nomme (bilan et onglet Envoi) | Le supprimer soi-même dans Drive |
-| Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | Le message dit quoi faire, ou vider la file |
+| Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | « Choisir un autre dossier » garde la liste. Si l'ancien est à la corbeille, les fichiers déjà arrivés y sont aussi : sortez-les-en, ils comptent toujours comme envoyés |
 | Écrans jamais vus sur le téléphone : la mise en page est vérifiée sur des images de test, pas sur un S24 Ultra, ni avec TalkBack | Texte coupé ou bouton sous le bord possibles | Fiches P22 à P24 et R9 |

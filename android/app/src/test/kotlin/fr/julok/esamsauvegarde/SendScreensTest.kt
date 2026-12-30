@@ -11,27 +11,36 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.UploadSource
+import fr.julok.esamsauvegarde.core.journal.Journal
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.QueueItem
+import fr.julok.esamsauvegarde.core.queue.QueueRunner
 import fr.julok.esamsauvegarde.core.queue.QueueSettings
+import fr.julok.esamsauvegarde.core.queue.QueueStatus
+import fr.julok.esamsauvegarde.core.queue.QueueSupport
 import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
+import fr.julok.esamsauvegarde.core.storage.ReadChannel
 import fr.julok.esamsauvegarde.drive.DriveEssay
+import fr.julok.esamsauvegarde.drive.DriveFolder
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.run.Overall
 import fr.julok.esamsauvegarde.run.RunHub
@@ -46,11 +55,14 @@ import fr.julok.esamsauvegarde.send.SendUi
 import fr.julok.esamsauvegarde.send.UNREADABLE_LINE
 import fr.julok.esamsauvegarde.ui.EsamTheme
 import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -367,7 +379,7 @@ class SendScreensTest : PluggedScreens() {
 
     @Test
     fun `dossier d'arrivee perdu, consigne entiere sans defiler`() {
-        val elsewhere = "Pour un autre dossier : « Vider la file » (rien n'est effacé), puis choisissez de nouveau."
+        val elsewhere = "Ou appuyez sur « Choisir un autre dossier » : la liste est gardée."
         val causes = listOf(
             "Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
             "Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi.",
@@ -378,12 +390,156 @@ class SendScreensTest : PluggedScreens() {
         causes.forEachIndexed { rank, cause ->
             queue { it.updateSettings { s -> s.copy(blockedBy = "$cause $elsewhere") } }
             waitFor(cause)
-            assertSeen(cause, above = "Reprendre l'envoi")
+            // Le bouton plein suit la phrase, la reprise reste à côté.
+            assertSeen("$cause $elsewhere", above = "Choisir un autre dossier")
+            screen.onNodeWithText("Reprendre l'envoi").assertIsEnabled()
             shot("envoi-dossier-perdu-${rank + 1}")
         }
-        // Le bouton nommé par la consigne existe, plus bas dans la liste.
+        // Tout oublier reste possible, plus bas dans la liste.
         screen.onNode(hasScrollToIndexAction()).performScrollToNode(contains("Vider la file"))
         screen.onNodeWithText("Vider la file").assertIsDisplayed()
+    }
+
+    private val lost = QueueSettings(blockedBy = "Le dossier d'arrivée est dans la corbeille de Drive. Ou appuyez sur « Choisir un autre dossier » : la liste est gardée.")
+
+    private fun drive(vararg folders: FolderDrive.Folder) = FolderDrive().also { drive ->
+        drive.folders += folders
+        SendModel.askDrive = { drive.client }
+    }
+
+    /** L'envoi lui-même : Android simulé ne lance pas le service, le vrai moteur vide la vraie file. */
+    private fun sendAll(drive: FolderDrive) = queue { queue ->
+        val support = object : QueueSupport {
+            override fun isReachable(item: QueueItem) = true
+            override fun source(item: QueueItem) = object : UploadSource {
+                private val bytes = item.name.encodeToByteArray()
+                override val name = item.name
+                override val declaredSize = bytes.size.toLong()
+                override fun lastModified() = 1L
+                override fun open() = object : ReadChannel {
+                    private var at = 0
+                    override val size = declaredSize
+                    override fun read(buffer: ByteBuffer): Int {
+                        if (at == bytes.size) return -1
+                        val count = minOf(buffer.remaining(), bytes.size - at)
+                        buffer.put(bytes, at, count)
+                        at += count
+                        return count
+                    }
+                    override fun seek(position: Long) { at = position.toInt() }
+                    override fun close() = Unit
+                }
+            }
+        }
+        val outcome = QueueRunner(queue, support, drive.tokens, { _, _, _ -> }, object : Journal { override fun log(event: String, data: Map<String, Any?>) = Unit }) { drive.http }.run()
+        assertEquals(outcome.message, QueueStatus.FINISHED, outcome.status)
+    }
+
+    @Test
+    fun `dossier de l'annee perdu, un autre est choisi et la meme liste y arrive`() {
+        val drive = drive(FolderDrive.Folder("annee", "2026", null, trashed = true), FolderDrive.Folder("neuf", "2026", null))
+        fill("A.MP4" to null, "B.MP4" to null, "C.MP4" to null, settings = lost)
+        change("A.MP4") { it.copy(status = ItemStatus.SENT) }
+        openSend()
+        waitFor("Choisir un autre dossier")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        waitFor("Le dossier de l'année a disparu de Drive")
+        waitFor("2 fichiers à envoyer : la liste est gardée.")
+        shot("envoi-autre-dossier-1-annee")
+        // Le simulateur n'a pas les écrans de Google : la demande échoue, puis le nouveau dossier est posé à la main.
+        val settings = DriveSettingsStore.get(context)
+        screen.onNodeWithText("Choisir le dossier de l'année").performClick()
+        screen.waitUntil(20_000) { settings.settings.value.consentAtMs == null && DriveEssay.busy.value == null }
+        settings.update { it.choosing(DriveFolder("neuf", "2026", null)).copy(consentAtMs = 2) }
+
+        waitFor("« $INTERVENTION » sera créé dans « 2026 »")
+        waitFor("Le fichier déjà arrivé reste dans l'ancien dossier « 2026 » et n'est pas renvoyé.")
+        screen.onNodeWithText("Utiliser aussi les données mobiles").assertDoesNotExist()
+        shot("envoi-autre-dossier-2-choix")
+        screen.onNode(contains("Envoyer ici")).performClick()
+        screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
+        waitFor("Mettre en pause")
+        gone("Choisir un autre dossier")
+        shot("envoi-autre-dossier-3-reparti")
+        queue { assertNull(it.state.value.settings.blockedBy) }
+        sendAll(drive)
+        assertEquals(setOf("2026/$INTERVENTION/Drone M30T/B.MP4", "2026/$INTERVENTION/Drone M30T/C.MP4"), drive.paths())
+        assertTrue(drive.folders.none { it.parent == "annee" })
+        assertEquals("GET, POST, PUT", drive.methods.toSortedSet().joinToString())
+        assertEquals("la prochaine sauvegarde suit", "neuf", settings.settings.value.folderFor(2026)?.id)
+    }
+
+    @Test
+    fun `dossier d'une intervention perdu, l'annee s'ouvre et l'intervention existante est completee`() {
+        val drive = drive(
+            FolderDrive.Folder("annee", "2026", null), FolderDrive.Folder("perdu", "Essais", "annee", open = false),
+            FolderDrive.Folder("deja", INTERVENTION, "annee"),
+        )
+        queue { queue ->
+            queue.add(SendPlan(INTERVENTION, listOf(video("A.MP4"))), TargetFolder("perdu", "Essais"), 1)
+            queue.updateSettings { lost }
+        }
+        openSend()
+        waitFor("Choisir un autre dossier")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        // Ouvrir l'intervention elle-même ne la range pas dans une autre du même nom.
+        waitFor("sera créé dans « 2026 »")
+        screen.onNodeWithText(INTERVENTION).performClick()
+        waitFor("Google Drive / 2026 / $INTERVENTION")
+        waitFor("sera créé dans « 2026 », ou complété")
+        screen.onNode(contains("Envoyer ici")).performClick()
+        screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
+        sendAll(drive)
+        assertEquals(setOf("2026/$INTERVENTION/Drone M30T/A.MP4"), drive.paths())
+        assertEquals("aucune intervention en double", 1, drive.folders.count { it.name == INTERVENTION })
+    }
+
+    @Test
+    fun `ancien dossier de l'annee perdu, oublie pour les sauvegardes suivantes`() {
+        drive(FolderDrive.Folder("annee", "2026", null, trashed = true), FolderDrive.Folder("suivant", "2027", null))
+        fill("A.MP4" to null, settings = lost)
+        openSend()
+        val settings = DriveSettingsStore.get(context)
+        settings.update { it.choosing(DriveFolder("suivant", "2027", null)) }
+        waitFor("Choisir un autre dossier")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        // Le rappel d'année reste : rien ne part en silence dans le dossier d'une autre année.
+        waitFor("L'intervention est de 2026, mais l'envoi irait dans le dossier « 2027 »")
+        shot("envoi-autre-dossier-4-autre-annee")
+        assertEquals("suivant", settings.settings.value.folderFor(2026)?.id)
+    }
+
+    @Test
+    fun `dossier plein, le bouton suit la consigne et les fichiers repartent ailleurs`() {
+        val drive = drive(FolderDrive.Folder("annee", "2026", null))
+        fill("A.MP4" to "Ce dossier contient trop de fichiers. Choisissez un autre dossier.")
+        openSend()
+        waitFor("Appuyez sur « Choisir un autre dossier » : la liste est gardée.")
+        shot("envoi-autre-dossier-5-plein")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        waitFor("Nouveau dossier")
+        screen.onNodeWithText("Nouveau dossier").performClick()
+        waitFor("Nom du dossier")
+        screen.onNode(hasSetTextAction()).performTextInput("Suite")
+        screen.onNodeWithText("Créer ce dossier").performClick()
+        waitFor("sera créé dans « Suite »")
+        screen.onNode(contains("Envoyer ici")).performClick()
+        screen.waitUntil(20_000) { scheduler.getPendingJob(SendJobService.JOB_ID) != null }
+        sendAll(drive)
+        assertEquals(setOf("2026/Suite/$INTERVENTION/Drone M30T/A.MP4"), drive.paths())
+    }
+
+    @Test
+    fun `Google muet, la liste et l'ancien dossier restent`() {
+        SendModel.askDrive = { DriveClient(FolderDrive().tokens) { OkHttpClient.Builder().addInterceptor { throw IOException("coupé") }.build() } }
+        fill("A.MP4" to null, settings = lost)
+        openSend()
+        waitFor("Choisir un autre dossier")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        waitFor("Pas de réponse. Vérifiez la connexion Internet")
+        screen.onNodeWithText("Choisir un autre dossier").assertIsEnabled()
+        queue { assertEquals(listOf("annee"), it.state.value.folders.mapNotNull { folder -> folder.driveId }) }
+        assertEquals("annee", DriveSettingsStore.get(context).settings.value.folderFor(2026)?.id)
     }
 
     private val login = QueueSettings(blockedBy = "Google demande votre accord. Ouvrez l'appli, puis reconnectez-vous dans l'onglet Envoi.")

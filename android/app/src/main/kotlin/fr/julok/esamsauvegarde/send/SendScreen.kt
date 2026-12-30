@@ -243,10 +243,16 @@ private fun ColumnScope.QueueActions(queue: QueueSnapshot, active: Boolean, stan
     val context = LocalContext.current
     val retryable = remember(queue.items) { failureGroups(queue.items).filter { it.canRetry }.sumOf { it.items.size } }
     val needsBackup = remember(queue.items) { failureGroups(queue.items).any { it.needsBackup } }
+    val elsewhere = remember(queue.items) { failureGroups(queue.items).any { it.otherFolder } }
     val openBackup = LocalOpenBackup.current
     val add = { SendModel.startChoosing(context) }
     when {
         busy != null -> MainAction(busy, false, busy) {}
+        // Rétabli dans Drive entre-temps, le dossier convient de nouveau : la reprise reste à côté.
+        standing?.needsFolder == true -> {
+            MainAction(OTHER_FOLDER, free) { SendModel.chooseElsewhere(context) }
+            QuietAction("Reprendre l'envoi", free, Modifier.fillMaxWidth()) { SendModel.resume(context) }
+        }
         standing?.needsResume == true -> {
             MainAction("Reprendre l'envoi", free) { SendModel.resume(context) }
             QuietAction("Ajouter des fichiers", free, Modifier.fillMaxWidth(), add)
@@ -258,6 +264,10 @@ private fun ColumnScope.QueueActions(queue: QueueSnapshot, active: Boolean, stan
         }
         retryable > 0 -> {
             MainAction(if (retryable > 1) "Relancer ${number(retryable)} échecs" else "Relancer l'échec", free) { SendModel.retry(context) }
+            QuietAction("Envoyer autre chose", free, Modifier.fillMaxWidth(), add)
+        }
+        elsewhere -> {
+            MainAction(OTHER_FOLDER, free) { SendModel.chooseElsewhere(context) }
             QuietAction("Envoyer autre chose", free, Modifier.fillMaxWidth(), add)
         }
         // Le message dit de refaire la sauvegarde : le bouton plein y mène.
@@ -322,6 +332,10 @@ private fun QueueList(
         for (group in groups) {
             // Plus d'air avant une nouvelle cause qu'entre une cause et ses fichiers.
             item(key = "cause-${group.cause}") { Box(Modifier.padding(top = if (group === groups.first()) 0.dp else 12.dp)) { FailureNotice(group) } }
+            // Le bouton du bas a déjà un autre rôle : celui que la phrase nomme est juste dessous.
+            if (group.otherFolder && (active || retryable > 0)) {
+                item(key = "ailleurs-${group.cause}") { SecondaryAction(OTHER_FOLDER, free) { SendModel.chooseElsewhere(context) } }
+            }
             val open = group.items.size <= FEW_FILES || group.cause in unfolded
             // Une cause ne doit pas repousser la suivante hors de l'écran.
             lines(if (open) group.items else group.items.take(FEW_FILES), live, free, remove, group.canRetry, inMenu = retryable > 1 || !active, settled = group.settled)
@@ -435,6 +449,8 @@ private fun stateOf(item: QueueItem, progress: FileProgress?, percent: Int?): Pa
     item.confirmedBytes > 0 -> "reprendra à ${percentDone(item.confirmedBytes, item.size) ?: 0} %" to null
     else -> null to null
 }
+
+private const val OTHER_FOLDER = "Choisir un autre dossier"
 
 /** Montrés d'office pour chaque cause d'échec. */
 private const val FEW_FILES = 3

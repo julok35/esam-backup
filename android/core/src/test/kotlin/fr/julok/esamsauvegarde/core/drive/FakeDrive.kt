@@ -31,7 +31,10 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
         var expired = false
     }
 
-    class Folder(val id: String, val name: String, val parent: String, @Volatile var trashed: Boolean = false)
+    class Folder(val id: String, val name: String, val parent: String, @Volatile var trashed: Boolean = false) {
+        /** Faux : le compte n'a plus le droit d'y ajouter des fichiers. */
+        @Volatile var open = true
+    }
 
     data class Seen(val method: String, val url: HttpUrl, val token: String?, val contentRange: String?, val bodySize: Long)
 
@@ -65,7 +68,7 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
     /** Transforme la fiche renvoyée par files.get. */
     var describe: (StoredFile) -> String = { file ->
         """{"id":"${file.id}","name":"${file.name}","mimeType":"video/mp4","driveId":"drive-1","parents":["${file.parent}"],
-           "size":"${file.content.size}","sha256Checksum":"${sha256(file.content)}"}"""
+           "trashed":${isTrashed(file.parent)},"size":"${file.content.size}","sha256Checksum":"${sha256(file.content)}"}"""
     }
     var incompleteSearch = false
     var getFailure: (() -> MockResponse)? = null
@@ -113,6 +116,7 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
     private fun open(request: RecordedRequest, body: ByteArray): MockResponse {
         onOpen.removeFirstOrNull()?.let { return it() }
         val metadata = Json.parseToJsonElement(body.decodeToString()).jsonObject
+        if (above(metadata.getValue("parents").jsonArray.single().jsonPrimitive.content).any { !it.open }) return error(403, "insufficientFilePermissions")
         val id = "session-${nextId++}"
         sessions[id] = Session(
             metadata.getValue("name").jsonPrimitive.content,
@@ -165,11 +169,11 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
         return json("""{"incompleteSearch":$incompleteSearch,"files":[${found.joinToString(",") { describe(it) }}]}""")
     }
 
-    private fun everything() = synchronized(folders) { folders.values.filterNot { it.trashed }.map(::describe) } +
+    private fun everything() = synchronized(folders) { folders.values.filterNot { isTrashed(it.id) }.map(::describe) } +
         synchronized(files) { files.values.map { describe(it) } }
 
     private fun children(parent: String, start: Int): MockResponse = page(
-        synchronized(folders) { folders.values.filter { it.parent == parent && !it.trashed }.map(::describe) } +
+        synchronized(folders) { folders.values.filter { it.parent == parent && !isTrashed(it.id) }.map(::describe) } +
             synchronized(files) { files.values.filter { it.parent == parent && it.id !in notListedYet }.map { describe(it) } },
         start,
     )
@@ -182,7 +186,11 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
 
     private fun describe(folder: Folder) =
         """{"id":"${folder.id}","name":"${folder.name}","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1","parents":["${folder.parent}"],
-           "trashed":${folder.trashed},"capabilities":{"canAddChildren":true}}"""
+           "trashed":${isTrashed(folder.id)},"capabilities":{"canAddChildren":${above(folder.id).all { it.open }}}}"""
+
+    /** Ce dossier, puis ceux qui le contiennent : la corbeille et les droits d'un dossier valent pour tout son contenu. */
+    private fun above(id: String) = generateSequence(folders[id]) { folders[it.parent] }
+    private fun isTrashed(id: String) = above(id).any { it.trashed }
 
     private fun get(id: String): MockResponse {
         folders[id]?.let { return json(describe(it)) }
@@ -207,7 +215,7 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
     private fun createFolder(body: ByteArray): MockResponse {
         val metadata: JsonObject = Json.parseToJsonElement(body.decodeToString()).jsonObject
         val parent = (metadata.getValue("parents") as JsonArray).single().jsonPrimitive.content
-        val id = "dossier-${nextId++}"
+        val id = "dossier-cree-${nextId++}"
         folders[id] = Folder(id, metadata.getValue("name").jsonPrimitive.content, parent)
         if (losesFolderAnswers > 0) {
             losesFolderAnswers--

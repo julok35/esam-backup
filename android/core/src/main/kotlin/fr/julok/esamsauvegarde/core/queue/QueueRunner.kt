@@ -88,7 +88,7 @@ class QueueRunner(
     private val coming: () -> Coming? = { null },
     private val http: () -> OkHttpClient,
 ) {
-    private class Flight(val control: UploadControl, val big: Boolean, val content: Any?) {
+    private class Flight(val control: UploadControl, val big: Boolean, val folderId: Long, val content: Any?) {
         @Volatile var progress: FileProgress? = null
     }
 
@@ -138,8 +138,8 @@ class QueueRunner(
             }
             lock.withLock { changed.awaitNanos(config.pollMs * 1_000_000) }
             limit.onBytes(sent.get() - before, flights.size >= limit.value)
-            // Un fichier retiré de la file pendant son envoi s'arrête aussitôt.
-            flights.forEach { (id, flight) -> if (queue.item(id) == null) flight.control.cancel() }
+            // Un fichier retiré de la file, ou envoyé ailleurs, s'arrête aussitôt.
+            flights.forEach { (id, flight) -> if (queue.item(id)?.folderId != flight.folderId) flight.control.cancel() }
             report()
         }
     }
@@ -159,7 +159,7 @@ class QueueRunner(
     private fun launchReady() {
         while (ending == null && flights.size < limit.value) {
             val item = next() ?: return
-            val flight = Flight(UploadControl(), item.size > config.bigFileBytes, content(item))
+            val flight = Flight(UploadControl(), item.size > config.bigFileBytes, item.folderId, content(item))
             flights[item.id] = flight
             // Un arrêt demandé à l'instant n'a peut-être pas vu ce nouvel envoi.
             if (ending != null) flight.control.cancel()
@@ -254,7 +254,7 @@ class QueueRunner(
 
     private fun upload(item: QueueItem, flight: Flight): UploadResult = DriveUpload(
         source = support.source(item),
-        store = ItemStore(item.id),
+        store = ItemStore(item),
         tokens = tokens,
         control = flight.control,
         progress = { phase, done, _ -> onFileProgress(flight, phase, done) },
@@ -298,12 +298,16 @@ class QueueRunner(
         }
     }
 
+    /** Ce que cet envoi a fait ne concerne plus un fichier qui part maintenant vers un autre dossier. */
+    private fun change(item: QueueItem, change: (QueueItem) -> QueueItem): QueueItem? =
+        queue.modify(item.id) { if (it.folderId == item.folderId) change(it) else it }
+
     private fun settle(item: QueueItem, result: UploadResult) {
         when (result.status) {
-            UploadStatus.VERIFIED -> queue.modify(item.id) { it.copy(status = ItemStatus.SENT, problem = null) }
+            UploadStatus.VERIFIED -> change(item) { it.copy(status = ItemStatus.SENT, problem = null) }
                 ?.let(destination::arrived)
             UploadStatus.ALREADY_THERE ->
-                queue.modify(item.id) { it.copy(status = ItemStatus.ALREADY_THERE, problem = null) }
+                change(item) { it.copy(status = ItemStatus.ALREADY_THERE, problem = null) }
             UploadStatus.CANCELLED -> Unit
             UploadStatus.AUTHORIZATION_REQUIRED -> end(QueueStatus.BLOCKED, result.message)
             UploadStatus.SOURCE_LOST -> sourceLost(item, result)
@@ -312,11 +316,11 @@ class QueueRunner(
             UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
             UploadStatus.MISMATCH -> {
                 // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera.
-                val wrong = queue.item(item.id)
+                val wrong = queue.item(item.id)?.takeIf { it.folderId == item.folderId }
                 val renamed = wrong?.let(destination::setAside) == true
                 journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
                 val left = wrong?.upload?.takeUnless { renamed }?.let { DamagedCopy(it.fileId ?: return@let null, it.name) }
-                queue.modify(item.id) { it.copy(upload = it.upload.restarted().copy(damaged = it.upload.damaged + listOfNotNull(left))) }
+                change(item) { it.copy(upload = it.upload.restarted().copy(damaged = it.upload.damaged + listOfNotNull(left))) }
                 retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
             }
             UploadStatus.ACTION_REQUIRED ->
@@ -333,14 +337,14 @@ class QueueRunner(
 
     /** Une coupure de réseau n'est la faute d'aucun fichier : elle ne compte pas comme un essai raté. */
     private fun offline(item: QueueItem) {
-        queue.modify(item.id) { it.copy(retryAtMs = now() + config.retryBaseMs) }
+        change(item) { it.copy(retryAtMs = now() + config.retryBaseMs) }
         if (clock() - lastAnswer >= config.maxOfflineMs) {
             end(QueueStatus.OFFLINE, "Pas de réseau depuis trop longtemps. L'envoi reprendra tout seul.")
         }
     }
 
     private fun retryLater(item: QueueItem, problem: String) {
-        queue.modify(item.id) {
+        change(item) {
             // Drive a gardé de nouveaux octets : le fichier avance, ses essais ratés d'avant ne comptent plus.
             val before = if (it.upload.confirmedBytes > item.upload.confirmedBytes) 0 else it.attempts
             val attempts = before + 1
@@ -353,7 +357,7 @@ class QueueRunner(
     /** Réessayer tout de suite ne servirait à rien. */
     private fun fail(item: QueueItem, problem: String) {
         destination.forget(item.folderId)
-        queue.modify(item.id) { it.copy(status = ItemStatus.FAILED, attempts = it.attempts + 1, problem = problem) }
+        change(item) { it.copy(status = ItemStatus.FAILED, attempts = it.attempts + 1, problem = problem) }
     }
 
     /** La file ne s'enregistre plus : continuer empêcherait une reprise sûre. */
@@ -369,13 +373,13 @@ class QueueRunner(
     }
 
     /** Avancement d'un fichier, gardé dans la file. */
-    private inner class ItemStore(private val id: Long) : UploadStateStore {
-        override fun load(): UploadState? = queue.item(id)?.upload
+    private inner class ItemStore(private val item: QueueItem) : UploadStateStore {
+        override fun load(): UploadState? = queue.item(item.id)?.upload
 
         override fun save(state: UploadState) {
             // Retiré de la file : son envoi vient d'être arrêté, il n'y a plus rien à garder.
             // La taille suit le fichier, qui a pu changer depuis la mise en file : le total reste exact.
-            queue.modify(id) { it.copy(upload = state, size = state.size ?: it.size) }
+            change(item) { it.copy(upload = state, size = state.size ?: it.size) }
         }
 
         /** L'état du fichier dans la file est décidé par [settle]. */
