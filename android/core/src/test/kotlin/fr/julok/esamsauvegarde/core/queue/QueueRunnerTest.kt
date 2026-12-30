@@ -129,6 +129,23 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `meme contenu venu de deux SSD vers le meme dossier, envoye une seule fois`() {
+        // Le premier traîne assez pour que l'autre parte à côté.
+        drive.onOpen += { Thread.sleep(200); error(503, "backendError") }
+        val content = Random(5).nextBytes(20_000)
+        val sha256 = FakeDrive.sha256(content)
+        val copies = listOf("A.MP4", "B.MP4").map { name ->
+            val uri = "ssd:$name"
+            sources[uri] = MemorySource(content)
+            PlannedFile(listOf("Dolly"), name, listOf(SourcePart(uri, 20_000)), 20_000, 1_000, "video/mp4", sha256)
+        }
+        add(*copies.toTypedArray())
+        runner().run()
+        assertEquals(setOf(ItemStatus.SENT, ItemStatus.ALREADY_THERE), statuses().toSet())
+        assertEquals("Drive le garde en double", 1, drive.files.size)
+    }
+
+    @Test
     fun `file oubliee puis meme dossier, les dossiers de Drive sont repris`() {
         add(file("A.MP4", 5_000, "Dolly"))
         runner().run()
