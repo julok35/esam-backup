@@ -16,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Une panne laisse un rapport, et ce rapport passe avant l'appli à l'ouverture suivante. */
 @RunWith(RobolectricTestRunner::class)
@@ -61,6 +62,20 @@ class CrashReportTest {
         assertNull(CrashReport.pending(app))
         val next: Intent = shadowOf(screen).nextStartedActivity
         assertEquals(MainActivity::class.java.name, next.component?.className)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = PHONE)
+    fun `l'ecran de panne s'ouvre sur ses boutons, pas au milieu du rapport`() {
+        write("ligne\n".repeat(400))
+        val screen = Robolectric.buildActivity(CrashActivity::class.java).setup().get()
+        val buttons = ArrayList<Button>().also { found -> collect(screen.window.decorView, found) }
+        val place = IntArray(2)
+        for (button in buttons) {
+            button.getLocationInWindow(place)
+            assertTrue("${button.text} hors de vue : ${place[1]}", place[1] >= 0 && place[1] + button.height <= screen.window.decorView.height)
+        }
     }
 
     private fun collect(view: android.view.View, found: MutableList<Button>) {
