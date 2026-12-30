@@ -296,3 +296,218 @@ P1-11 en viennent. Règle proposée : un seul verdict coloré par écran, et le 
 
 **Choix prudents :** les archives de notes du skill n'ont pas été écrites, pour ne pas ajouter d'autres fichiers au
 dépôt. Le skill signale aussi que `DESIGN.md` cite un dossier `assets/licences` qu'il ne trouve pas : non corrigé.
+
+# Seconde passe
+
+- **Date :** 30 décembre 2026, après la passe de design (commit `ed205de`). Même méthode, même grille, skill `impeccable`
+  réellement lancé (`critique`, puis `audit` pour appli native). `Method: design review only (detector not applicable, native platform)`.
+- **Preuves : 163 images refaites et regardées**, à côté des 129 de la première passe. Elles viennent des tests :
+  **toujours rien de vu sur un téléphone.** `:app:testDebugUnitTest` complet : réussi. Sept images sont restées identiques
+  (moins de 0,4 % d'écart calculé) et n'ont pas été rejugées. Le tableau de `docs/android-design-avant-apres.md` a servi de liste, pas de preuve.
+- **Rien n'a été corrigé dans l'appli.** Les paragraphes 1 à 8 ci-dessus décrivent l'ancienne version.
+
+| | Première passe | Seconde passe | Niveau |
+|---|---|---|---|
+| Critique | 29/40 | **32/40** | Bon |
+| Audit technique | 16/20 | **17/20** | Bon |
+
+**Les 3 constats P0 ne sont plus là, et aucun nouveau P0 n'a été trouvé.** Il reste **4 constats P1** : un nouveau, créé par la
+passe de design, et trois qui viennent de corrections incomplètes. Le plus gênant : sur « Carte analysée », le champ
+« Commune ou lieu » n'est plus visible sans défiler.
+
+## A. Contre-vérification
+
+« Remède » : le constat est corrigé, mais la correction crée un autre problème.
+
+| Verdict | P0 et P1 | P2 | Audit | Total |
+|---|---|---|---|---|
+| Corrigé | 9 | 7 | 1 | **17** |
+| Corrigé en partie | 3 | 2 | 1 | **6** |
+| Pas corrigé | 0 | 2 | 1 | **3** |
+| Remède | 2 | 3 | 0 | **5** |
+
+| Constat | Verdict | Ce qui le montre |
+|---|---|---|
+| P0-1 | Corrigé | `envoi-abime`, `envoi-abime-police-2` : un seul bloc orange, plus de vert. En police doublée, il remplit presque l'écran |
+| P0-2 | Corrigé | `clair-5-historique`, `raccord-14-historique` : « Copiée sur le SSD et vérifiée », neutre. Titre de notification « Copie sur le SSD terminée. Ne pas formater. » lu dans le code, jamais vu |
+| P0-3 | **Remède** | `carte-7-bilan`, `carte-autre-ssd` : la raison est juste, le vert a disparu. Mais le bouton ne suit pas le conseil (S-2) |
+| P1-1 | Corrigé | `carte-1-prete`, `clair-1-bilan` : « Lecture de la carte en cours. » avec un signe d'attente |
+| P1-2 | Corrigé | `dur-question-ssd` : « Choisir un autre support » est le bouton plein. « Ne pas formater » tient en une ligne |
+| P1-3 | Corrigé | `raccord-10-depart-avertissement` : bloc neutre, « sans envoi pour l'instant », et « L'envoi suivra » est retiré |
+| P1-4 | Corrigé | `envoi-recopier`, `envoi-ouvrir-carte` : bouton plein « Ouvrir l'onglet Carte » |
+| P1-5 | **En partie** | Visible dans `envoi-bilan-1-rouvert`, avec une seule cause. Absent de l'écran dans `envoi-echecs-1-haut` et `double-police-3-file` (S-3) |
+| P1-6 | Corrigé | Phrase « Les fichiers de cette liste... » lue dans `SendScreen.kt` ; aucune image ne la montre |
+| P1-7 | Corrigé | `dur-deja-sauvegardee`, `raccord-21-fiches-illisibles-rien` : « Se connecter à Drive » en bouton plein |
+| P1-8 | **En partie** | `dur-incomplete` nomme le bon bouton. « Relancez » reste dans `BackupJob.kt` (2 phrases), `BackupRunner.kt` (contrôle final) et `CopyService.kt` |
+| P1-9 | **Remède** | `dur-ssd-plein` : raison sur le bouton. Mais le texte dit « Revenez en arrière » alors que « Changer de SSD » est dessous, et les champs sont repoussés |
+| P1-10 | **En partie** | `envoi-dossier-perdu-1` à `-3` : texte plus clair, même détour, et effet de bord en R-4 (S-4) |
+| P1-11 | Corrigé | `raccord-3-sans-ssd`, `raccord-4-sans-carte` : lignes neutres, « Au dernier contrôle : ». `carte-8-deux-copies` date la copie Drive |
+| P2-1 | Pas corrigé | Refus fondé : noms fixés par `CAHIER-DES-CHARGES.md`, lignes 205 et 206. La gêne reste |
+| P2-2 | Corrigé | `carte-8-deux-copies` : « Analyser de nouveau » en contour. Pas de bouton plein, et c'est juste : tout est fini |
+| P2-3 | Corrigé | `carte-1-prete`, `etat-supports-ouverts` : chevron et « Appuyez pour vous connecter. » |
+| P2-4 | En partie | « sans nom (5678-EF00) » dans `raccord-1-autre-carte`. `dur-question-ssd` dit encore « 9999-0000 » tout seul |
+| P2-5 | **Remède** | `carte-2-analysee` : phrase utile, mais elle repousse les champs (R-1) |
+| P2-6 | **Remède** | `carte-2-analysee` : consigne lisible, mais plus haute de deux lignes (R-1) |
+| P2-7 | Corrigé | `envoi-cours-3-ssd` : « SSD débranché » |
+| P2-8 | Corrigé | `envoi-dix-mille` : bouton commun en tête, plus de gros bouton par fichier |
+| P2-9 | Corrigé | `envoi-abime`, `envoi-pause-1-demandee` : guillemet et bord gauche |
+| P2-10 | Pas corrigé | Refus fondé : couleurs fixées par le cahier des charges, ligne 209. La croix rouge normale reste (`fichiers-2-voyants`) |
+| P2-11 | Corrigé | `fichiers-2-voyants` : les fichiers commencent tout en haut |
+| P2-12 | **Remède** | `essais` : bon ordre et phrases claires, mais le bouton est coupé (R-2) |
+| P2-13 | Corrigé | `reglages-notifications-coupees`, `etat-batterie-faible` : notifications **et batterie**. La table du designer dit encore « Batterie non faite » |
+| P2-14 | En partie | Marge correcte en police normale, encore juste en police doublée |
+| Audit, annonces | En partie | Seuls réponses, lectures et échecs s'annoncent. Deux réponses à la suite parlent encore (`raccord-21-fiches-illisibles-rien`). TalkBack jamais écouté |
+| Audit, police plafonnée | Pas corrigé | Refus acceptable : le bandeau se couperait |
+| Audit, couleurs de courbe | Corrigé | `SpeedChart.kt` n'a plus de couleur fixe, tout est dans `Theme.kt` |
+
+**Points N du designer :**
+
+| Point | Verdict | Preuve et réserve |
+|---|---|---|
+| N1 Bilan d'échec caché | Corrigé | `envoi-bilan-2-fin`, `etat-envoi-fini-echec` : bilan en tête. Pas après réouverture (S-3) |
+| N2 Saisies perdues | Corrigé | Code et test seulement, rien à voir sur une image |
+| N3 Son promis à tort | Corrigé | `copie-notifications-coupees` : clair, bouton au bon endroit |
+| N4 Premier lancement | Corrigé | `premier-1`, `-2` et `-4`. `premier-3-fichiers` est pris pendant « Lecture en cours... » : état final non vu |
+| N5 Jargon de Drive | En partie | `etat-fichiers-drive` : bon geste d'abord, mais « réglage Google Cloud de l'appli » reste |
+| N6 Calendrier couché | Corrigé | `calendrier-paysage` tient. Textes anglais et date « 10/18/2026 » : langue du test, à regarder sur le téléphone |
+| N7 Jours dans l'historique | Corrigé | `historique`, `etat-historique-ouvert` |
+
+**Les quatre refus sont justifiés.** P2-1 et P2-10 sont dans le cahier des charges : c'est à Julien de décider. P1-2 est mieux
+résolu que ma proposition. P1-10 touche la logique de la file et doit être décidé à part, mais reste un P1.
+
+## B. Régressions
+
+**Les deux signalées sont confirmées.** Mesures en points d'une image de 400 de large.
+
+| # | Images | Avant | Après | Gravité |
+|---|---|---|---|---|
+| R-1 | `carte-2-analysee`, `raccord-13-annee` | « Animal » et « Commune ou lieu » visibles | « Commune ou lieu » sorti, « Animal » collé au bord. Tout est descendu d'environ 94 points | **P1** (S-1) |
+| R-1 | `raccord-7-analyse` | Les deux champs commencent à l'écran | « Animal » coupé, « Commune ou lieu » sorti | **P1** (S-1) |
+| R-1 | `raccord-20-fiches-illisibles`, `grands-caracteres` | « Nouvelle intervention » visible | Le choix sélectionné est sorti de l'écran | **P1** (S-1) |
+| R-1 | `dur-ssd-plein`, `carte-file-fermee`, `clair-3-analysee` | - | Même effet : champs sortis ou coupés | **P1** (S-1) |
+| R-2 | `essais`, `etat-essais-clair` | « Copier et vérifier » entier | Bouton coupé, et la raison de son extinction est cachée dessous | P2 (T-1) |
+| R-3 | `raccord-1-police-2`, `raccord-1-clair-grand`, `double-police-1-bilan` | Dernière sauvegarde visible | La ligne pliée des supports la repousse en grande police | P2 (T-2) |
+| R-4 | `envoi-dossier-perdu-3` | « Vider la file » visible | Coupé par la barre, alors que le texte dit d'appuyer dessus | P1, avec S-4 |
+| R-5 | `envoi-recopier`, `envoi-ligne-illisible` | Une alerte rouge, une orange | Une rouge et deux triangles orange dans le même bloc | P2 (T-3) |
+
+**« Carte et SSD branchés » plié : bon choix.** L'état se comprend d'un coup d'oeil : titre complet, place libre, et triangle orange
+avec « SSD pas branché » ou « Carte pas branchée » (`raccord-3-sans-ssd`, `raccord-4-sans-carte`). Il se déplie seul si un support
+reste à choisir. Deux limites : « Changer » est caché quand on en a besoin (S-2), et la grande police (R-3).
+
+**Vérifié, pas de régression :** l'absence de bouton plein sur une copie en cours, un envoi en cours ou une carte finie est
+voulue et juste. L'ordre « consigne, puis nom du dossier » de `carte-4-en-cours` est meilleur qu'avant.
+
+## C. Nouvelles notes
+
+| # | Critère | Avant | Après | Pourquoi |
+|---|---|---|---|---|
+| 1 | État visible | 3 | **4** | Lecture signalée, « SSD débranché » dit, supports résumés, notifications coupées annoncées |
+| 2 | Langage de l'utilisateur | 3 | 3 | « Source originelle » reste par choix, « Google Cloud » aussi. Le reste a bien progressé |
+| 3 | Contrôle et retour | 3 | 3 | Les saisies sont gardées, mais un dossier Drive perdu oblige toujours à vider la file |
+| 4 | Cohérence | 2 | **3** | Plus de vert contre rouge. Pas 4 : texte et bouton se contredisent encore (`carte-autre-ssd`, `dur-ssd-plein`) |
+| 5 | Prévention des erreurs | 3 | 3 | Le bouton prudent est devant, mais les champs qui nomment le dossier sont cachés : plus de dossiers « à renommer » |
+| 6 | Reconnaître plutôt que se souvenir | 3 | 3 | « Ne pas formater » revient dans Envoi, mais sous les échecs |
+| 7 | Rapidité d'usage | 3 | 3 | Relance groupée en haut : gagné. Défilement obligatoire à chaque nouvelle intervention : perdu |
+| 8 | Sobriété | 3 | 3 | Accueil plus court, mais plusieurs corrections ont ajouté du texte |
+| 9 | Sortir d'une erreur | 3 | 3 | Les bons boutons sont là dans trois cas. Restent le mauvais SSD et le dossier perdu |
+| 10 | Aide | 3 | **4** | Premier lancement, onglets vides et essais expliqués en peu de mots |
+| | **Total** | **29** | **32/40** | **Bon** (28 à 35) |
+
+| # | Audit | Avant | Après | Pourquoi |
+|---|---|---|---|---|
+| 1 | Accessibilité | 3 | 3 | Icônes à la taille du texte et moins d'annonces, mais TalkBack jamais écouté |
+| 2 | Performance | 3 | 3 | Rien de nouveau mesuré |
+| 3 | Couleurs et thèmes | 3 | **4** | Plus de couleur fixe hors du thème, clair et sombre complets |
+| 4 | Conformité Android | 4 | 4 | Toujours une vraie appli Android |
+| 5 | Adaptation à l'écran | 3 | 3 | Téléphone couché et grande largeur meilleurs. En grande police, l'essentiel descend encore |
+| | **Total** | **16** | **17/20** | **Bon** (14 à 17) |
+
+**Ce qui ferait passer à 35 :** S-1 (critères 5 et 7) et S-2 avec T-4 (critère 4). Pas besoin de refonte.
+
+## D. Constats P1 restants
+
+Chemins : `android/app/src/main/kotlin/fr/julok/esamsauvegarde/`, sauf mention contraire.
+
+### S-1. Les champs qui nomment le dossier sont sous le bord
+
+- **Images :** `carte-2-analysee`, `raccord-7-analyse`, `raccord-13-annee`, `grands-caracteres`.
+- **Problème :** avec un dossier du même jour, on voit une date et « Sauvegarder et envoyer », pas où écrire le lieu.
+  Fatigué, on appuie, et le dossier s'appelle « à renommer ». L'alerte orange du bas prévient, sans montrer le champ.
+- **Correction, trois raccourcis :**
+  1. une seule ligne : « Lu sur la carte : 3 fichiers (2 vidéos, 1 autre), 120 Ko. » ;
+  2. « Comparez avec l'appareil. S'il en montre plus, rebranchez la carte. » ;
+  3. « Même intervention ? Choisissez son dossier. »
+- **Gain estimé :** environ 80 points ; il en faut 75 pour retrouver les deux champs dans `carte-2-analysee`. `raccord-7-analyse` a une
+  ligne de plus et demandera davantage. À contrôler sur l'image, avec un essai qui vérifie que « Commune ou lieu » est visible sans défiler.
+- **Fichier :** `backup/PreparedScreen.kt`.
+
+### S-2. Mauvais SSD : le texte dit de le changer, le bouton dit d'analyser
+
+- **Images :** `carte-autre-ssd`, `carte-7-bilan`.
+- **Vu :** « Branchez celui de la dernière sauvegarde. » Bouton plein : « Analyser la carte ». « Changer » est caché dans la
+  ligne pliée « Carte et SSD branchés », qui paraît tout approuver.
+- **Problème :** suivre le bouton mène à recopier toute la carte sur un autre SSD. Aucun fichier n'est perdu, mais le temps
+  et la place le sont, et les copies se dispersent.
+- **Correction :** bouton plein « Changer de SSD », puis « Analyser quand même » en contour. Ligne pliée : « Carte branchée,
+  autre SSD », avec le triangle orange.
+- **Fichiers :** `backup/BackupScreen.kt` (`HomeActions`), `copy/SupportLines.kt` (`Supports`).
+
+### S-3. Après réouverture, « Ne pas formater » est sous les échecs
+
+- **Images :** `envoi-echecs-1-haut`, `double-police-3-file`. À comparer avec `envoi-bilan-2-fin`, correct.
+- **Problème :** le bilan ne passe en tête que si l'appli n'a pas été fermée. Avec plusieurs causes, ou en grande police, la
+  consigne est hors de l'écran, alors que c'est la réponse attendue.
+- **Cause :** `summed` exige `run?.outcome == RunOutcome.PARTIAL`. Rouverte, l'appli n'a plus ce résultat.
+- **Correction :** même place dans les deux cas : le bilan en tête dès que l'envoi est arrêté avec un échec à traiter. Textes inchangés.
+- **Fichier :** `send/SendScreen.kt` (`QueueList`).
+
+### S-4. Dossier Drive perdu : toujours quatre étapes, et la sortie est coupée
+
+- **Images :** `envoi-dossier-perdu-1` à `-3`.
+- **Problème :** la phrase ajoutée rassure, mais fait passer « Vider la file » sous la barre dans le troisième cas.
+- **Correction immédiate :** « Pour un autre dossier : « Vider la file » plus bas, puis choisissez de nouveau. Aucun fichier n'est
+  effacé. » Mettre « Vider la file » juste sous le bloc, avant l'interrupteur des données mobiles.
+- **Correction de fond :** le bouton « Choisir un autre dossier » décrit par le designer. **À décider par Julien.**
+- **Fichiers :** `send/SendScreen.kt`, `android/core/.../core/queue/Destination.kt` (`ELSEWHERE`).
+
+## E. Constats P2 restants
+
+| # | Image | Problème | Correction | Fichier |
+|---|---|---|---|---|
+| T-1 | `essais` | « Copier et vérifier » coupé, raison invisible | Remplacer l'introduction par « Mesure de vitesse, avec un seul fichier. » et l'essai B par « Copie de la carte vers le SSD. » | `copy/CopyScreen.kt` |
+| T-2 | `raccord-1-police-2`, `double-police-1-bilan` | En grande police, la ligne des supports passe avant la dernière sauvegarde | À partir de 1,5x, la placer après | `backup/BackupScreen.kt` |
+| T-3 | `envoi-recopier` | Trois alertes proches pour un seul problème | Un seul triangle par bloc : titre en couleur du texte, triangle sur « Ne pas formater » | `send/SendScreen.kt` (`Finished`) |
+| T-4 | `dur-ssd-plein` | Le texte dit « Revenez en arrière », le bouton le fait déjà. Aucun bouton plein | « Le SSD n'a plus assez de place : 120 Go libres. » et « Changer de SSD » en bouton plein | `backup/PreparedScreen.kt` |
+| T-5 | code seulement | « Relancez » sans bouton de ce nom | « Appuyez sur « Analyser la carte ». » | `backup/BackupJob.kt`, `android/core/.../core/backup/BackupRunner.kt` |
+| T-6 | `dur-question-ssd` | « 9999-0000 » sans explication | « L'appli va écrire sur un support sans nom (9999-0000). » | `android/core/.../core/copy/VolumeRules.kt` |
+| T-7 | `etat-fichiers-drive` | « Réglage Google Cloud de l'appli » ne dit rien à un bénévole | « Google n'a pas répondu. Vérifiez le réseau, puis réessayez. Si cela continue, prévenez le responsable de l'appli (code : ...). » | `drive/GoogleAuth.kt` |
+| T-8 | `carte-8-deux-copies`, `etat-large-carte` | « Drive pas connecté » juste sous « Deux copies vérifiées, SSD et Drive » : fait douter | Sous une réponse verte, ne garder que la place libre | `copy/SupportLines.kt` |
+| T-9 | `dur-dossier-vide` | Dossier vide, et bouton « Cochez ce qu'il faut envoyer » | Bouton « Revenir au dossier précédent » | `send/ChooseScreens.kt` |
+| T-10 | barre du bas, police doublée | « Historique » encore près du bord | À juger sur le téléphone avant de changer | `ui/EsamRoot.kt` |
+
+P2-1 et P2-10 ne sont pas repris : ils demandent d'abord une décision sur le cahier des charges.
+
+## F. Écrans ajoutés depuis la première passe
+
+- **Premier lancement (`premier-*`) : bon.** Une consigne, un bouton, « rien n'y est écrit ni effacé » au bon moment. Tient en police
+  doublée et téléphone couché. L'ordre des gestes est clair.
+- **États vides et `envoi-retire` : bons.** Le message « Le fichier reste sur le SSD » répond à la bonne inquiétude.
+- **`copie-notifications-coupees` : très bon.** Dit la conséquence, puis donne le bouton.
+- **`carte-autre-ssd` :** texte bon, bouton mauvais (S-2).
+- **`carte-file-fermee` :** l'explication est claire, mais date et champs sont sortis de l'écran (S-1).
+- **Batterie (`etat-batterie-*`) : bon.** Dit le risque et le geste. Rien à changer.
+- **Fichiers du SSD :** clair. **Fichiers de Drive :** seul le cas d'échec est montré (T-7). La liste réelle n'a pas été vue.
+- **Historique ouvert : bon.** « Ne pas formater » y est. Fermée, la ligne ne le dit pas : acceptable, l'historique ne sert pas à décider.
+- **Envoi en cours : bon.** Fichiers, vérification et reste se distinguent, aussi en clair et en police doublée.
+- **`etat-envoi-fini-echec` :** bon ordre. « 8 fichiers sauvegardés, 8 échecs » se lit mal, mais c'est une phrase écrite par le test :
+  l'appli ajoute « 0 envoyé et vérifié ».
+- **Calendrier :** tient dans les deux sens. Français à confirmer sur le téléphone.
+- **Grande largeur (`etat-large-*`) : correct.** Texte limité en largeur, bouton en bas. Aucun écran réglé pour tablette, et ce n'est pas
+  un besoin connu.
+
+## G. Ce qui n'a toujours pas été vu
+
+Aucun essai sur téléphone : soleil, gants, une main, TalkBack, chaleur, notifications réelles. Les notifications, les sélecteurs
+Android et la liste réelle de Drive ne sont sur aucune image. Ces deux notes valent pour des images de test et du code.
+
+**Ordre proposé :** S-1, S-3, S-2, puis T-1 et T-4. Décider ensuite de S-4 avec Julien.
