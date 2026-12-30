@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -277,6 +278,37 @@ class BackupHonestyTest {
         val report = run(to = elsewhere)
         assertEquals(BackupStatus.COMPLETE, report.status)
         assertEquals(1, report.copied.size)
+    }
+
+    @Test
+    fun `ancien dossier du SSD illisible un instant, ses copies ne sont pas oubliees`() {
+        media("a.MP4", "b.MP4")
+        run()
+        later()
+        ssd.before = { step, path -> if (step == "lister" && path == folder) throw ioError(StorageSide.DESTINATION) }
+        // Une autre carte, avec un fichier de la même taille.
+        val first = card.files.toMap()
+        card.files.clear()
+        card.put("DCIM/z.MP4", bytes(5_000, 77), shot + 90_000)
+        val elsewhere = target.copy(intervention = "2026-10-19 Rex - Vif")
+        assertEquals(BackupStatus.COMPLETE, run(to = elsewhere).status)
+        // Le dossier se lit de nouveau : la première carte est toujours sauvegardée, rien n'est à recopier.
+        ssd.before = { _, _ -> }
+        later()
+        card.files.clear()
+        card.files.putAll(first)
+        assertTrue(prepare().plan.nothingNew)
+        assertEquals(3, IndexStore(ssd).peek().entries.size)
+    }
+
+    @Test
+    fun `dossier du SSD illisible, ses fichiers ne comptent pas comme sauvegardes`() {
+        media("a.MP4", "b.MP4")
+        run()
+        later()
+        ssd.before = { step, path -> if (step == "lister" && path == folder) throw ioError(StorageSide.DESTINATION) }
+        assertEquals(CardState.INCOMPLETE, PreparedBackup.inspect(card, ssd, clock).balance.state)
+        assertFalse(prepare().plan.nothingNew)
     }
 
     @Test
