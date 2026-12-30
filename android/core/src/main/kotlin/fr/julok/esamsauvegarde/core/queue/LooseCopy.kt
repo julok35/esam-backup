@@ -69,8 +69,11 @@ internal class LooseCheck(
         val waiting = queue.state.value.loose.filterNot { it.isWrong }
         if (waiting.isEmpty()) return true
         if (clock() < nextAt) return false
+        // Une seule mesure par exemplaire, prise avant la question : « oublié » et « fini » ne se contredisent jamais.
+        val expired = HashSet<String>()
         for (copy in waiting) {
             val waited = clock() - since.getOrPut(copy.upload.attemptId, clock)
+            if (waited >= waitMs) expired += copy.upload.attemptId
             val answer = try {
                 check(copy)
             } catch (_: UploadCancelledException) {
@@ -88,7 +91,7 @@ internal class LooseCheck(
             if (forgotten) queue.settled(copy.upload)
         }
         nextAt = clock() + pollMs
-        return queue.state.value.loose.all { it.isWrong || clock() - since.getOrPut(it.upload.attemptId, clock) >= waitMs }
+        return queue.state.value.loose.all { it.isWrong || it.upload.attemptId in expired }
     }
 
     private fun check(copy: LooseCopy): Answer {

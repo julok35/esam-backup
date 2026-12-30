@@ -1353,6 +1353,39 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `delai franchi pendant la question a Drive, l'exemplaire est oublie avant de dire que c'est fini`() {
+        for (known in listOf(true, false)) {
+            queue.clear()
+            add(hashed("A.MP4", 200_000))
+            lateinit var first: QueueRunner
+            drive.onData += { session, body ->
+                session.received.write(body, 0, 60_000)
+                first.stop()
+                drive.status(session)
+            }
+            first = runner()
+            first.run()
+            queue.clear()
+            // Il manque des octets, ou Drive ne connaît plus cet envoi.
+            if (!known) drive.sessions.clear()
+            var time = 0L
+            var answeredAt = 0L
+            val slow = http.newBuilder().addInterceptor { chain -> chain.proceed(chain.request()).also { time = maxOf(time, answeredAt) } }.build()
+            val client = DriveClient(tokens, drive.url, UploadControl()) { slow }
+            val check = LooseCheck(queue, client, Destination(queue, client) { false }, journal, waitMs = 100, pollMs = 1) { time }
+            assertFalse(check.isOver())
+            time = 90
+            answeredAt = 110
+            assertFalse("connu de Drive : $known, pas encore oublié, donc pas fini", check.isOver())
+            assertEquals(110, time)
+            assertEquals(1, queue.state.value.loose.size)
+            time = 120
+            assertTrue(check.isOver())
+            assertTrue(queue.state.value.loose.isEmpty())
+        }
+    }
+
+    @Test
     fun `exemplaire sans empreinte connue, jamais renomme, et dit`() {
         add(hashed("A.MP4", 5_000))
         runner().run()
