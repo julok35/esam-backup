@@ -3,6 +3,7 @@ package fr.julok.esamsauvegarde.backup
 import android.content.Context
 import android.database.SQLException
 import android.net.Uri
+import android.provider.DocumentsContract
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.copy.CopyModel
@@ -370,9 +371,11 @@ internal object BackupModel {
     /** La dernière carte choisie, ou une autre déjà autorisée en lecture seule si c'est elle qui est branchée. */
     internal fun presentCard(context: Context, memory: CopyMemory): Uri? {
         val chosen = memory.card
+        // Un fichier choisi pour l'essai d'envoi garde lui aussi une autorisation en lecture seule : ce n'est pas une carte.
         val found = (listOfNotNull(chosen) + context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission && !it.isWritePermission }.map { it.uri })
             .distinct()
+            .filter(DocumentsContract::isTreeUri)
             .firstOrNull { SdCard(context, it).isReachable() }
         // Interroger les cartes prend du temps : l'utilisateur a pu en choisir une autre pendant ce temps.
         if (found != null && found != chosen) memory.replaceCard(chosen, found)
