@@ -223,7 +223,7 @@ internal class BackupMemory(context: Context) {
         // Sans la file, rien ne dit ce qui est perdu ou revenu : tout reste décompté.
         val opened = QueueStore.getOrNull(context) ?: return
         try {
-            settleTrash(opened)
+            settleGone(opened)
         } catch (_: IOException) {
             return
         }
@@ -246,8 +246,7 @@ internal class BackupMemory(context: Context) {
     fun withdraw(ssd: SsdStore, sha256: String, queue: UploadQueue) = synchronized(LOCK) {
         forget(setOf(sha256))
         // En dernier de ce qui est sur le téléphone : un envoi arrivé et encore dans la file rendrait sa copie à la carte.
-        val sent = queue.state.value.items.filter { it.status.isArrived && it.upload.sha256 == sha256 }
-        if (sent.isNotEmpty()) queue.remove(sent.mapTo(HashSet()) { it.id })
+        queue.lose(queue.state.value.lossOf(sha256))
         if (!CardBook(ssd).withdraw(withdrawn.hashes)) throw IOException("Fiches des cartes illisibles")
     }
 
@@ -269,13 +268,13 @@ internal class BackupMemory(context: Context) {
         if (after != before) deliveries = after
     }
 
-    /** Voir [noticeTrashed]. Faux si rien ne comptait encore là. */
-    fun trashSeen(context: Context, driveId: String, sha256: String?): Boolean = synchronized(LOCK) {
+    /** Voir [noticeGone]. Faux si rien ne comptait encore là. */
+    fun goneSeen(context: Context, driveId: String, sha256: String?): Boolean = synchronized(LOCK) {
         val before = withdrawn.hashes
         withdrawn.see(driveId)
         val queue = QueueStore.getOrNull(context) ?: return true
-        val counted = queue.state.value.arrivedUnder(driveId).isNotEmpty()
-        settleTrash(queue)
+        val counted = !queue.state.value.lossUnder(driveId).isEmpty
+        settleGone(queue)
         if (sha256 != null && queue.state.value.items.none { it.status.isArrived && it.upload.sha256 == sha256 }) forget(setOf(sha256))
         if (!counted && withdrawn.hashes == before) return false
         val ssd = CopyMemory(context).ssd ?: return true
@@ -288,24 +287,21 @@ internal class BackupMemory(context: Context) {
     }
 
     /**
-     * Décompte ce qui était arrivé sous chaque élément vu à la corbeille, puis le retire de la file. Un contenu arrivé
-     * aussi dans un autre dossier garde cette copie-là.
+     * Décompte ce qui était arrivé sous chaque élément qui a quitté Drive, puis l'oublie dans la file : voir
+     * [QueueSnapshot.lossUnder]. Pas enregistré, l'élément reste noté et [hasUnknownLoss] le dit.
      */
-    private fun settleTrash(queue: UploadQueue) {
+    private fun settleGone(queue: UploadQueue) {
         for (driveId in withdrawn.seen) {
-            val state = queue.state.value
-            val lost = state.arrivedUnder(driveId)
-            if (lost.isNotEmpty()) {
-                val ids = lost.mapTo(HashSet()) { it.id }
-                val elsewhere = state.items.filter { it.status.isArrived && it.id !in ids }.mapNotNullTo(HashSet()) { it.upload.sha256 }
-                forget(lost.mapNotNullTo(HashSet()) { it.upload.sha256 } - elsewhere)
-                queue.remove(ids)
+            val loss = queue.state.value.lossUnder(driveId)
+            if (!loss.isEmpty) {
+                forget(loss.hashes)
+                queue.lose(loss)
             }
             withdrawn.settled(driveId)
         }
     }
 
-    /** Une corbeille a été constatée, mais la file ne s'ouvre pas : impossible de dire quelles cartes ont perdu une copie. */
+    /** Une perte dans Drive a été constatée, mais la file ne s'ouvre pas ou ne s'enregistre pas : impossible de dire quelles cartes ont perdu une copie. */
     val hasUnknownLoss: Boolean get() = withdrawn.seen.isNotEmpty()
 
     /**

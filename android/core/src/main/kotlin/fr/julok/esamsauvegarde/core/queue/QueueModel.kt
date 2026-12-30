@@ -87,11 +87,32 @@ data class QueueSettings(
     val needsAnotherFolder: Boolean get() = blockedBy?.contains("dossier d'arrivée") == true
 }
 
+/**
+ * Fichier arrivé dans Drive, dont la ligne a quitté la file. Gardé pour reconnaître plus tard ce que perd un dossier
+ * supprimé. Il ne prouve rien de plus que la fiche de la carte : il ne sert qu'à décompter, jamais à compter.
+ */
+data class PastArrival(
+    val sha256: String,
+    /** Null si Drive avait déjà ce contenu. */
+    val fileId: String?,
+    /** Dossiers de Drive qui y mènent, le plus haut en premier. */
+    val folders: List<String>,
+) {
+    override fun toString() = "PastArrival"
+}
+
+/** Ce que retire du bilan un élément qui a quitté Drive : lignes de la file, arrivées passées, et contenus qui ne comptent plus. */
+class Loss(val items: Set<Long>, val past: Set<PastArrival>, val hashes: Set<String>) {
+    val isEmpty: Boolean get() = items.isEmpty() && past.isEmpty()
+}
+
 data class QueueSnapshot(
     val batches: List<QueueBatch> = emptyList(),
     val folders: List<QueueFolder> = emptyList(),
     val items: List<QueueItem> = emptyList(),
     val settings: QueueSettings = QueueSettings(),
+    /** Survit à « Vider la file ». */
+    val past: Set<PastArrival> = emptySet(),
 ) {
     val hasWork: Boolean get() = items.any { it.status == ItemStatus.PENDING }
 
@@ -105,14 +126,42 @@ data class QueueSnapshot(
         return items.filter { it.status.isArrived && (it.folderId in under || it.upload.fileId == driveId) }
     }
 
+    /**
+     * Ce que l'on perd si [driveId], dossier ou fichier, a quitté Drive. Un contenu arrivé aussi ailleurs et encore dans
+     * la file garde cette copie-là. Une arrivée passée ne sauve rien : trop ancienne pour qu'on s'y fie, et le renvoi la
+     * retrouvera sans rien transférer.
+     */
+    fun lossUnder(driveId: String): Loss {
+        val lost = arrivedUnder(driveId)
+        val gone = past.filterTo(HashSet()) { it.fileId == driveId || driveId in it.folders }
+        val ids = lost.mapTo(HashSet()) { it.id }
+        val elsewhere = items.filter { it.status.isArrived && it.id !in ids }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+        return Loss(ids, gone, lost.mapNotNullTo(HashSet()) { it.upload.sha256 } + gone.map { it.sha256 } - elsewhere)
+    }
+
+    /** Toutes les arrivées du contenu [sha256], où qu'elles soient. */
+    fun lossOf(sha256: String) = Loss(
+        items.filter { it.status.isArrived && it.upload.sha256 == sha256 }.mapTo(HashSet()) { it.id },
+        past.filterTo(HashSet()) { it.sha256 == sha256 }, setOf(sha256),
+    )
+
+    /** Ce qu'il faut retenir de ces lignes au moment où elles quittent la file. */
+    internal fun arrivalsOf(leaving: List<QueueItem>): Set<PastArrival> = leaving.filter { it.status.isArrived }.mapNotNullTo(HashSet()) { item ->
+        item.upload.sha256?.let { PastArrival(it, item.upload.fileId, pathOf(item.folderId).mapNotNull(QueueFolder::driveId)) }
+    }
+
     /** Fichiers pas encore arrivés, dont le dossier désigné est [rootId]. */
     fun leftUnder(rootId: Long): List<QueueItem> {
         val under = folders.filter { pathOf(it.id).firstOrNull()?.id == rootId }.mapTo(HashSet()) { it.id }
         return items.filter { !it.status.isArrived && it.folderId in under }
     }
 
-    /** Nombre de fichiers déjà arrivés sous le dossier de Drive désigné [driveId]. */
-    fun arrivedIn(driveId: String): Int = items.count { it.status.isArrived && pathOf(it.folderId).firstOrNull()?.driveId == driveId }
+    /** Nombre de fichiers déjà arrivés sous le dossier de Drive [driveId], file vidée depuis ou non. */
+    fun arrivedIn(driveId: String): Int {
+        val here = arrivedUnder(driveId)
+        val known = here.mapNotNullTo(HashSet()) { it.upload.sha256 }
+        return here.size + past.filter { driveId in it.folders && it.sha256 !in known }.distinctBy { it.sha256 }.size
+    }
 }
 
 /** Début de [DriveUpload.NOT_THE_CARD_COPY_TEXT], seule trace de la cause dans la file. Un test vérifie qu'il n'a pas changé. */

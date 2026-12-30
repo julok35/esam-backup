@@ -1,5 +1,6 @@
 package fr.julok.esamsauvegarde
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +14,8 @@ import fr.julok.esamsauvegarde.core.backup.CardSafety
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.MediaType
 import fr.julok.esamsauvegarde.core.backup.Sensor
+import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.PastArrival
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.SourcePart
@@ -25,6 +28,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,6 +100,35 @@ class AppSmokeTest {
         assertEquals(completed.items, last.items)
         assertEquals(listOf("a.MP4", "b.JPG", "c.JPG"), last.items.map { it.name })
         assertEquals(saved.batches, last.batches)
+    }
+
+    @Test
+    fun `file d'une version plus ancienne gardee, et arrivees retenues apres Vider la file`() {
+        val app = RuntimeEnvironment.getApplication()
+        val file = File(app.noBackupFilesDir, "ancienne.db")
+        val plan = SendPlan("Test", listOf(PlannedFile(listOf("Dolly"), "a.MP4", listOf(SourcePart("content://a", 5)), 5, 1000, "video/mp4")))
+        val saved = onWorker {
+            UploadQueue(openPersistence(app, file)).run {
+                add(plan, TargetFolder("dossier", "2026"), 42)
+                modify(state.value.items.single().id) { it.copy(status = ItemStatus.SENT, upload = it.upload.copy(sha256 = "ab", fileId = "f")) }
+                state.value
+            }
+        }
+        // Telle que l'a laissée la version 0.8 : sans la table des arrivées.
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE past")
+            it.version = 1
+        }
+        onWorker {
+            val queue = UploadQueue(openPersistence(app, file))
+            assertEquals(saved.items, queue.state.value.items)
+            queue.clear()
+        }
+        val last = onWorker { UploadQueue(openPersistence(app, file)).state.value }
+        assertTrue(last.items.isEmpty())
+        assertEquals(setOf(PastArrival("ab", "f", listOf("dossier"))), last.past)
+        onWorker { UploadQueue(openPersistence(app, file)).run { lose(state.value.lossUnder("dossier")) } }
+        assertTrue(onWorker { UploadQueue(openPersistence(app, file)).state.value }.past.isEmpty())
     }
 
     @Test

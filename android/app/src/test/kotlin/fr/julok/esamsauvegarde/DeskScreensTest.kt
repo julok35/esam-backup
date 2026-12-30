@@ -19,7 +19,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import fr.julok.esamsauvegarde.send.SendModel
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.Delivery
@@ -28,7 +27,7 @@ import fr.julok.esamsauvegarde.backup.PluggedCard
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.backup.WithdrawnStore
-import fr.julok.esamsauvegarde.backup.noticeTrashed
+import fr.julok.esamsauvegarde.backup.noticeGone
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBalance
 import fr.julok.esamsauvegarde.core.backup.CardBook
@@ -38,11 +37,18 @@ import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveOrganizer
+import fr.julok.esamsauvegarde.core.drive.UploadSource
+import fr.julok.esamsauvegarde.core.journal.Journal
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
+import fr.julok.esamsauvegarde.core.queue.QueueItem
+import fr.julok.esamsauvegarde.core.queue.QueueRunner
+import fr.julok.esamsauvegarde.core.queue.QueueSupport
 import fr.julok.esamsauvegarde.core.queue.SendPlan
+import fr.julok.esamsauvegarde.core.queue.SendReadiness
 import fr.julok.esamsauvegarde.core.queue.SourcePart
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
+import fr.julok.esamsauvegarde.core.storage.ReadChannel
 import fr.julok.esamsauvegarde.desk.DeskDrive
 import fr.julok.esamsauvegarde.desk.DeskModel
 import fr.julok.esamsauvegarde.drive.DriveFolder
@@ -51,7 +57,10 @@ import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
 import fr.julok.esamsauvegarde.run.RunOutcome
 import fr.julok.esamsauvegarde.send.QueueStore
+import fr.julok.esamsauvegarde.send.SendCheck
+import fr.julok.esamsauvegarde.send.SendModel
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -59,6 +68,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -102,6 +112,9 @@ class DeskScreensTest : PluggedScreens() {
     @Volatile private var atTrash: Known? = null
     @Volatile private var refuses = false
 
+    /** Réponse de Google au lieu de l'élément demandé. Zéro : la connexion est coupée. */
+    @Volatile private var failure: Int? = null
+
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = answer(request)
@@ -111,15 +124,16 @@ class DeskScreensTest : PluggedScreens() {
     private val queue by lazy { runBlocking(Dispatchers.IO) { QueueStore.get(context) } }
     private val ssd get() = SsdStore(context, FakeDocuments.tree(SSD))
 
+    private val tokens = object : AccessTokens {
+        override fun current() = "jeton"
+        override fun invalidate(rejected: String) = Unit
+    }
+    private val http = DriveClient.newHttpClient()
+    private val client by lazy { DriveClient(tokens, server.url("/")) { http } }
+
     @Before
     fun connect() {
-        val tokens = object : AccessTokens {
-            override fun current() = "jeton"
-            override fun invalidate(rejected: String) = Unit
-        }
-        val http = DriveClient.newHttpClient()
-        val client = DriveClient(tokens, server.url("/")) { http }
-        DeskModel.connect = { DeskDrive(client, DriveOrganizer(client, tokens, server.url("/"), { noticeTrashed(context, it.id, it.sha256) }) { http }) }
+        DeskModel.connect = { DeskDrive(client, DriveOrganizer(client, tokens, server.url("/"), { id, sha256 -> noticeGone(context, id, sha256) }) { http }) }
         DriveSettingsStore.get(context).update { it.copy(email = "essai@example.org", folder = DriveFolder("annee", "2026", "d")) }
     }
 
@@ -285,7 +299,7 @@ class DeskScreensTest : PluggedScreens() {
         screen.onAllNodesWithText("Carte").onLast().performClick()
         waitFor("Ne pas formater")
         screen.onAllNodes(contains("peut être formatée")).assertCountEquals(0)
-        waitFor("2 sur 3, 1 mis à la corbeille. Pour renvoyer, analysez de nouveau la carte.")
+        waitFor("2 sur 3, 1 ne compte plus. Pour renvoyer, analysez de nouveau la carte.")
         shot("rangement-8-carte-apres-corbeille")
         // Et l'analyse propose bien de renvoyer ce fichier, et lui seul.
         tap("Analyser la carte")
@@ -550,14 +564,152 @@ class DeskScreensTest : PluggedScreens() {
     }
 
     @Test
-    fun `dossier introuvable, le bilan ne change pas`() {
-        savedTwice()
-        entries.remove("annee")
+    fun `dossier introuvable, la carte repasse a Ne pas formater jusqu'au nouvel envoi verifie`() {
+        val (cardId, hashes) = savedTwice()
+        val folder = entries.remove("annee")!!
         openDesk()
+        tap("2026")
+        waitFor("supprimé, ou votre accès a été retiré")
+        waitFor("Ne formatez pas les cartes concernées.")
+        shot("rangement-15-dossier-introuvable")
+        assertDiscounted(hashes)
+        // Accès rendu : le voir ne suffit pas.
+        entries["annee"] = folder
+        DeskModel.open(context, DriveFolder("annee", "2026", "d"))
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && here?.id == "annee" } }
+        assertFalse(plugged().canFormat)
+        BackupMemory(context).follow(Delivery(cardId, 88, hashes.toSet()))
+        send(88, "a1" to hashes[0], "b2" to hashes[1], "x9" to hashes[2])
+        runBlocking(Dispatchers.IO) { BackupMemory(context).conclude(context, queue.state.value) }
+        assertTrue(plugged().canFormat)
+    }
+
+    @Test
+    fun `fichier introuvable quand l'appli le relit, il ne compte plus`() {
+        val (_, hashes) = savedTwice()
+        selectSecond()
+        entries.remove("b2")
+        DeskModel.rename(context, "b2", "Treuil")
+        waitFor("Choisissez le dossier à nouveau")
+        assertEquals(setOf(hashes[1]), WithdrawnStore(context).hashes)
+        assertFalse(plugged().canFormat)
+    }
+
+    // Tout ce que l'appli regarde de Drive, et ce que Google peut répondre. Avant, « Vider la file » faisait oublier ces arrivées.
+
+    private fun assertDiscounted(hashes: List<String>, how: String = "") {
+        assertEquals(how, hashes.toSet(), WithdrawnStore(context).hashes)
+        assertTrue(how, WithdrawnStore(context).seen.isEmpty())
+        assertEquals(how, listOf(emptySet<String>(), emptySet()), rawOnDrive())
+        assertEquals(how, 1, BackupMemory(context).operation?.safety?.copies)
+        assertFalse(how, plugged().canFormat)
+    }
+
+    private fun checkBeforeLeaving() = runBlocking { SendCheck.run(context, true, 2026, tokens, server.url("/")) }
+
+    private fun openYear() {
         DeskModel.open(context, DriveFolder("annee", "2026", "d"))
         screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
-        assertTrue(WithdrawnStore(context).hashes.isEmpty())
-        assertTrue(plugged().canFormat)
+    }
+
+    /** Un fichier de plus à envoyer vers le même dossier. */
+    private fun addWaiting() = runBlocking(Dispatchers.IO) {
+        queue.add(SendPlan("Suite", listOf(PlannedFile(listOf("Dolly"), "Suite.MP4", listOf(SourcePart("content://suite", 5)), 5, 0, "video/mp4"))), TargetFolder("annee", "2026"), 99)
+    }
+
+    private fun chooseElsewhere() {
+        addWaiting()
+        SendModel.askDrive = { client }
+        SendModel.chooseElsewhere(context)
+        screen.waitUntil(WAIT_MS) { SendModel.state.value.run { busy == null && (moving != null || error != null) } }
+    }
+
+    private fun sendNext() {
+        addWaiting()
+        val support = object : QueueSupport {
+            override fun isReachable(item: QueueItem) = true
+            override fun onGone(driveId: String) = noticeGone(context, driveId)
+            override fun source(item: QueueItem) = object : UploadSource {
+                override val name = item.name
+                override val declaredSize = item.size
+                override fun lastModified() = 1L
+                override fun open() = object : ReadChannel {
+                    private var at = 0L
+                    override val size = declaredSize
+                    override fun read(buffer: ByteBuffer): Int {
+                        if (at == size) return -1
+                        buffer.put(at.toByte())
+                        at++
+                        return 1
+                    }
+                    override fun seek(position: Long) { at = position }
+                    override fun close() = Unit
+                }
+            }
+        }
+        val journal = object : Journal { override fun log(event: String, data: Map<String, Any?>) = Unit }
+        runBlocking(Dispatchers.IO) {
+            queue.updateSettings { it.copy(paused = false, blockedBy = null) }
+            QueueRunner(queue, support, tokens, { _, _, _ -> }, journal, baseUrl = server.url("/")) { http }.run()
+        }
+    }
+
+    private fun lostAfterClear(gone: () -> Unit, look: () -> Unit) {
+        val (_, hashes) = savedTwice()
+        runBlocking(Dispatchers.IO) { queue.clear() }
+        assertTrue("vider la file ne change pas le bilan", plugged().canFormat)
+        gone()
+        look()
+        assertDiscounted(hashes)
+    }
+
+    private val trashed = { entries.getValue("annee").trashed = true }
+    private val removed = { entries.remove("annee"); Unit }
+
+    @Test fun `file videe, corbeille vue au controle avant de partir`() = lostAfterClear(trashed) { checkBeforeLeaving() }
+    @Test fun `file videe, corbeille vue dans le rangement`() = lostAfterClear(trashed, ::openYear)
+    @Test fun `file videe, corbeille vue par Choisir un autre dossier`() = lostAfterClear(trashed, ::chooseElsewhere)
+    @Test fun `file videe, corbeille vue par l'envoi suivant`() = lostAfterClear(trashed, ::sendNext)
+    @Test fun `file videe, absence vue au controle avant de partir`() = lostAfterClear(removed) { checkBeforeLeaving() }
+    @Test fun `file videe, absence vue dans le rangement`() = lostAfterClear(removed, ::openYear)
+    @Test fun `file videe, absence vue par Choisir un autre dossier`() = lostAfterClear(removed, ::chooseElsewhere)
+    @Test fun `file videe, absence vue par l'envoi suivant`() = lostAfterClear(removed, ::sendNext)
+
+    @Test
+    fun `controle avant de partir, la corbeille decompte sans rien vider`() {
+        val (_, hashes) = savedTwice()
+        trashed()
+        val answer = checkBeforeLeaving()
+        assertEquals(SendReadiness.Level.ACTION, answer.level)
+        assertTrue(answer.text, "ne compte plus comme copie" in answer.text)
+        assertDiscounted(hashes)
+    }
+
+    @Test
+    fun `reseau coupe, panne, jeton ou droit refuse, le bilan ne change pas`() {
+        savedTwice()
+        for (code in listOf(0, 401, 403, 408, 429, 500, 503)) {
+            failure = code
+            openYear()
+            checkBeforeLeaving()
+            assertTrue("$code", WithdrawnStore(context).run { hashes.isEmpty() && seen.isEmpty() })
+            assertTrue("$code", plugged().canFormat)
+            DeskModel.home()
+        }
+        failure = null
+    }
+
+    @Test
+    fun `file videe puis illisible, une perte vue ne laisse rien dire formatable`() {
+        savedTwice()
+        runBlocking(Dispatchers.IO) { queue.clear() }
+        closeQueue(context)
+        trashed()
+        checkBeforeLeaving()
+        assertTrue(BackupMemory(context).hasUnknownLoss)
+        runBlocking { BackupModel.watchCard(context, fresh = true) }
+        assertTrue(BackupModel.state.value.plugged is PluggedCard.Unreadable)
+        assertTrue(BackupModel.state.value.cards.isEmpty())
     }
 
     @Test
@@ -727,6 +879,7 @@ class DeskScreensTest : PluggedScreens() {
             entries[entry.id] = entry
             return json(describe(entry))
         }
+        failure?.let { return if (it == 0) MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build() else MockResponse(code = it, body = "{}") }
         val entry = entries[id] ?: return MockResponse(code = 404, body = "{}")
         if (request.method == "PATCH" && change != null) {
             if (change.has("name")) entry.name = change.getString("name")

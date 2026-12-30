@@ -52,8 +52,8 @@ class DriveOrganizer(
     private val client: DriveClient,
     private val tokens: AccessTokens,
     private val baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
-    /** Un fichier affiché est en fait déjà à la corbeille : il ne doit plus compter comme copie. */
-    private val onTrashed: (SentFile) -> Unit = {},
+    /** Un fichier affiché est en fait déjà à la corbeille, ou introuvable : il ne doit plus compter comme copie. Son empreinte, si Google la donne encore. */
+    private val onGone: (String, String?) -> Unit = { _, _ -> },
     private val http: () -> OkHttpClient,
 ) {
     /** Dossiers puis fichiers de [folder] visibles par l'appli, les interventions récentes d'abord. */
@@ -176,7 +176,7 @@ class DriveOrganizer(
 
     private fun explain(e: DriveException) = when (e.reason) {
         "insufficientFilePermissions", "insufficientParentPermissions" -> "votre compte n'a pas ce droit. $MANAGER_NEEDED"
-        "notFound" -> "introuvable dans Drive, ou accès retiré."
+        "notFound" -> "introuvable dans Drive, ou accès retiré : il ne compte plus comme copie."
         else -> e.userMessage
     }
 
@@ -185,14 +185,19 @@ class DriveOrganizer(
     private fun accepted(file: SentFile): SentFile {
         file.refusal?.let { throw refused(it) }
         if (file.trashed) {
-            onTrashed(file)
+            onGone(file.id, file.sha256)
             throw refused("déjà dans la corbeille de Drive.")
         }
         return file
     }
 
     private fun read(id: String): SentFile {
-        val json = call(id, { addQueryParameter("fields", FIELDS) }) { get() }
+        val json = try {
+            call(id, { addQueryParameter("fields", FIELDS) }) { get() }
+        } catch (e: DriveException) {
+            if (e.isNotFound) onGone(id, null)
+            throw e
+        }
         fun allowed(key: String) = ((json["capabilities"] as? JsonObject)?.get(key) as? JsonPrimitive)?.booleanOrNull
         val shared = json.text("driveId") != null
         return SentFile(

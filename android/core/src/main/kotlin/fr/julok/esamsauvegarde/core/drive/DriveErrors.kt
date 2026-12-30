@@ -39,6 +39,9 @@ class DriveException(
     /** Vrai si l'erreur n'a pas été reconnue : la cause affichée est alors générale. */
     val isUnknown: Boolean get() = !DriveErrors.isKnown(reason)
 
+    /** Google répond que l'élément n'existe pas, ou plus pour ce compte. Ni une panne, ni un droit ou un jeton refusé. */
+    val isNotFound: Boolean get() = httpCode == 404
+
     companion object {
         const val UNKNOWN = "unknown"
     }

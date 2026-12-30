@@ -1,7 +1,7 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
-import fr.julok.esamsauvegarde.backup.noticeTrashed
+import fr.julok.esamsauvegarde.backup.noticeGone
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl
 
 /** Contrôle à l'arrêt, avant « Sauvegarder et envoyer » : ce qui bloquerait se voit avant de prendre la route. */
 internal object SendCheck {
@@ -28,13 +29,14 @@ internal object SendCheck {
         allowMobileData: Boolean,
         year: Int,
         tokens: AccessTokens = GoogleAuth(context),
+        google: HttpUrl = DriveClient.GOOGLE_URL,
     ): SendReadiness {
         val folder = DriveSettingsStore.get(context).settings.value.folderFor(year)
             ?: return SendReadiness(Level.ACTION, "Connectez-vous à Drive et choisissez le dossier de l'année.")
         val http = DriveClient.newHttpClient().newBuilder().callTimeout(LIMIT_MS / 2, TimeUnit.MILLISECONDS).build()
         val drive = withTimeoutOrNull(LIMIT_MS) {
             runInterruptible(Dispatchers.IO) {
-                SendReadiness.ofDestination(DriveClient(tokens) { http }, folder.id, folder.name) { noticeTrashed(context, folder.id) }
+                SendReadiness.ofDestination(DriveClient(tokens, google) { http }, folder.id, folder.name) { noticeGone(context, folder.id) }
             }
         } ?: SendReadiness(Level.WARNING, SendReadiness.UNVERIFIED)
         return drive.withWarning(JobNetwork.departureWarning(context, allowMobileData))

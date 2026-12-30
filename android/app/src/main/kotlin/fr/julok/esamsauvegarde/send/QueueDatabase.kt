@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.SQLException
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -13,8 +14,11 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.PastArrival
 import fr.julok.esamsauvegarde.core.queue.QueueBatch
 import fr.julok.esamsauvegarde.core.queue.QueueFolder
 import fr.julok.esamsauvegarde.core.queue.QueueItem
@@ -64,6 +68,16 @@ data class SettingsRow(
     val blockedBy: String?,
 )
 
+/** Voir [PastArrival]. Donne accès à Drive : jamais dans un journal. */
+@Entity(tableName = "past", primaryKeys = ["sha256", "fileId", "folders"])
+data class PastRow(
+    val sha256: String,
+    /** Vide si Drive avait déjà ce contenu. */
+    val fileId: String,
+    /** Identifiants des dossiers, séparés par une espace. */
+    val folders: String,
+)
+
 @Dao
 abstract class QueueDao {
     @Query("SELECT * FROM batches ORDER BY id") abstract fun batches(): List<BatchRow>
@@ -71,12 +85,17 @@ abstract class QueueDao {
     @Query("SELECT * FROM items ORDER BY id") abstract fun items(): List<ItemRow>
     @Query("SELECT * FROM settings LIMIT 1") abstract fun settings(): SettingsRow?
 
+    @Query("SELECT * FROM past") abstract fun past(): List<PastRow>
+
     @Insert abstract fun insertBatch(row: BatchRow)
     @Insert abstract fun insertFolders(rows: List<FolderRow>)
     @Insert abstract fun insertItems(rows: List<ItemRow>)
     @Update abstract fun updateItems(rows: List<ItemRow>)
     @Update abstract fun updateFolder(row: FolderRow)
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract fun saveSettings(row: SettingsRow)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract fun insertPast(rows: List<PastRow>)
+    @Delete abstract fun deletePast(rows: List<PastRow>)
 
     @Query("DELETE FROM items WHERE id = :id") abstract fun deleteItem(id: Long)
     @Query("DELETE FROM items") abstract fun deleteItems()
@@ -93,10 +112,20 @@ abstract class QueueDao {
     }
 
     @Transaction
-    open fun remove(ids: Set<Long>) = ids.forEach(::deleteItem)
+    open fun remove(ids: Set<Long>, kept: List<PastRow>) {
+        insertPast(kept)
+        ids.forEach(::deleteItem)
+    }
 
     @Transaction
-    open fun clear() {
+    open fun lose(ids: Set<Long>, past: List<PastRow>) {
+        deletePast(past)
+        ids.forEach(::deleteItem)
+    }
+
+    @Transaction
+    open fun clear(kept: List<PastRow>) {
+        insertPast(kept)
         deleteItems()
         deleteFolders()
         deleteBatches()
@@ -105,7 +134,7 @@ abstract class QueueDao {
 }
 
 @Database(
-    entities = [BatchRow::class, FolderRow::class, ItemRow::class, SettingsRow::class], version = 1, exportSchema = false,
+    entities = [BatchRow::class, FolderRow::class, ItemRow::class, SettingsRow::class, PastRow::class], version = 2, exportSchema = false,
 )
 abstract class QueueDatabase : RoomDatabase() {
     abstract fun queue(): QueueDao
@@ -117,7 +146,7 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
         val batches = dao.batches().map { QueueBatch(it.id, it.title, it.createdAtMs) }
         val folders = dao.folders().map { QueueFolder(it.id, it.parentId, it.name, it.driveId) }
         val settings = dao.settings()?.let { QueueSettings(it.allowMobileData, it.paused, it.runId, it.blockedBy) }
-        return QueueSnapshot(batches, folders, dao.items().map { it.toItem() }, settings ?: QueueSettings())
+        return QueueSnapshot(batches, folders, dao.items().map { it.toItem() }, settings ?: QueueSettings(), dao.past().mapTo(HashSet()) { row -> PastArrival(row.sha256, row.fileId.ifEmpty { null }, row.folders.split(' ').filter { it.isNotEmpty() }) })
     }
 
     override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>) = saving {
@@ -133,8 +162,11 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
         dao.saveSettings(SettingsRow(0, settings.allowMobileData, settings.paused, settings.runId, settings.blockedBy))
     }
 
-    override fun remove(itemIds: Set<Long>) = saving { dao.remove(itemIds) }
-    override fun clear() = saving { dao.clear() }
+    override fun remove(itemIds: Set<Long>, kept: Set<PastArrival>) = saving { dao.remove(itemIds, kept.map { it.toRow() }) }
+    override fun lose(itemIds: Set<Long>, past: Set<PastArrival>) = saving { dao.lose(itemIds, past.map { it.toRow() }) }
+    override fun clear(kept: Set<PastArrival>) = saving { dao.clear(kept.map { it.toRow() }) }
+
+    private fun PastArrival.toRow() = PastRow(sha256, fileId.orEmpty(), folders.joinToString(" "))
 
     private fun saving(action: () -> Unit) = try {
         action()
@@ -182,7 +214,14 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
 internal const val UNREADABLE_LINE = "Cette ligne de la file ne se lit plus. Impossible de savoir si ce fichier est arrivé dans Drive."
 
 internal fun openPersistence(context: Context, file: File): QueuePersistence =
-    RoomPersistence(Room.databaseBuilder(context, QueueDatabase::class.java, file.absolutePath).build().queue())
+    RoomPersistence(Room.databaseBuilder(context, QueueDatabase::class.java, file.absolutePath).addMigrations(REMEMBER_ARRIVALS).build().queue())
+
+/** Une file commencée avec la version 0.8 ou avant est gardée telle quelle : seule la table des arrivées passées s'ajoute. */
+private val REMEMBER_ARRIVALS = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) = db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `past` (`sha256` TEXT NOT NULL, `fileId` TEXT NOT NULL, `folders` TEXT NOT NULL, PRIMARY KEY(`sha256`, `fileId`, `folders`))",
+    )
+}
 
 internal const val QUEUE_CLOSED = "La file d'envoi ne s'ouvre pas : rien ne part vers Drive. Gardez les cartes."
 

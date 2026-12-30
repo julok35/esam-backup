@@ -30,11 +30,17 @@ data class SendReadiness(val level: Level, val text: String) {
         const val UNVERIFIED = "Google ne répond pas : l'autorisation et le dossier n'ont pas pu être vérifiés. " +
             "L'envoi essaiera tout seul, et une notification vous préviendra s'il faut agir."
 
-        /** Un appel à Drive, qui demande aussi un jeton sans écran. Bloquant. [onTrashed] : le dossier est à la corbeille. */
-        fun ofDestination(client: DriveClient, folderId: String, folderName: String, onTrashed: () -> Unit): SendReadiness = try {
-            val folder = client.getItem(folderId)
-            if (folder.trashed) onTrashed()
+        /** Un appel à Drive, qui demande aussi un jeton sans écran. Bloquant. [onGone] : le dossier est à la corbeille, ou introuvable. */
+        fun ofDestination(client: DriveClient, folderId: String, folderName: String, onGone: () -> Unit): SendReadiness = try {
+            val folder = try {
+                client.getItem(folderId)
+            } catch (e: DriveException) {
+                if (!e.isNotFound) throw e
+                null
+            }
+            if (folder == null || folder.trashed) onGone()
             when {
+                folder == null -> action("Le dossier « $folderName » est introuvable dans Drive : supprimé, ou votre accès a été retiré. Ce qu'il contenait ne compte plus comme copie. Choisissez-le de nouveau.")
                 folder.trashed -> action("Le dossier « ${folder.name} » est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Choisissez-en un autre.")
                 !folder.isFolder -> action("« ${folder.name} » n'est pas un dossier. Choisissez le dossier de l'année.")
                 folder.canAddChildren == false ->
@@ -44,7 +50,6 @@ data class SendReadiness(val level: Level, val text: String) {
         } catch (e: DriveException) {
             when {
                 e.kind == DriveErrorKind.TEMPORARY -> SendReadiness(Level.WARNING, UNVERIFIED)
-                e.httpCode == 404 -> action("L'appli n'a plus accès au dossier « $folderName ». Choisissez-le de nouveau.")
                 else -> action(e.userMessage)
             }
         } catch (_: IOException) {

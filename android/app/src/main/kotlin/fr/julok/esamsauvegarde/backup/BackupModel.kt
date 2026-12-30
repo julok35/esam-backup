@@ -101,8 +101,8 @@ internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refus�
 internal const val WITHOUT_QUEUE = "$QUEUE_CLOSED La copie vers le SSD marche quand même."
 private const val NOT_SAVED = "La copie continue, mais le téléphone n'a pas pu enregistrer ce choix pour l'envoi. Libérez de la place, puis réessayez."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
-private const val UNKNOWN_LOSS = "des fichiers sont à la corbeille de Drive, et la file d'envoi ne dit pas lesquels. Libérez de la place dans le téléphone, puis rouvrez l'appli."
-internal const val DRIVE_CHANGED = "Des fichiers sont à la corbeille de Drive. Analysez de nouveau la carte."
+private const val UNKNOWN_LOSS = "des fichiers ne sont plus dans Drive, et la file d'envoi ne dit pas lesquels. Libérez de la place dans le téléphone, puis rouvrez l'appli."
+internal const val DRIVE_CHANGED = "Des copies dans Drive ne comptent plus. Analysez de nouveau la carte."
 
 /** Dossier de Drive où ira cette sauvegarde. Un nom de dossier qui n'est pas une année compte pour l'année en cours. */
 internal val BackupTarget.yearNumber: Int get() = year.toIntOrNull() ?: LocalDate.now().year

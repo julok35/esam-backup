@@ -21,8 +21,15 @@ interface QueuePersistence {
     fun save(items: List<QueueItem>)
     fun save(folder: QueueFolder)
     fun save(settings: QueueSettings)
-    fun remove(itemIds: Set<Long>)
-    fun clear()
+
+    /** Retire des lignes, et retient en même temps les arrivées [kept]. */
+    fun remove(itemIds: Set<Long>, kept: Set<PastArrival>)
+
+    /** Oublie des lignes et des arrivées passées : elles ne sont plus dans Drive. */
+    fun lose(itemIds: Set<Long>, past: Set<PastArrival>)
+
+    /** Oublie toute la file, et retient en même temps les arrivées [kept], en plus de celles d'avant. */
+    fun clear(kept: Set<PastArrival>)
 }
 
 /**
@@ -134,7 +141,7 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
     /**
      * Change l'arrivée de tout ce qui n'est pas encore dans Drive sous le dossier désigné [rootId], avec les mêmes
      * sous-dossiers. Un fichier commencé repart de zéro : sa session écrirait encore dans l'ancien dossier. Ce qui est
-     * arrivé y reste, et compte toujours, sauf si l'ancien dossier est à la corbeille : voir [QueueSupport.onTrashed].
+     * arrivé y reste, et compte toujours, sauf si l'ancien dossier a quitté Drive : voir [QueueSupport.onGone].
      * Rien n'est supprimé. Retourne les fichiers déplacés.
      * [withoutTop] : [target] est déjà le premier sous-dossier des fichiers, qui n'y est pas recréé.
      */
@@ -176,10 +183,20 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
      */
     @Synchronized
     fun remove(ids: Set<Long>): List<QueueItem> {
-        persistence.remove(ids)
-        val (gone, kept) = mutable.value.items.partition { it.id in ids }
-        mutable.value = mutable.value.copy(items = kept)
+        val before = mutable.value
+        val (gone, kept) = before.items.partition { it.id in ids }
+        val arrivals = before.arrivalsOf(gone) - before.past
+        persistence.remove(ids, arrivals)
+        mutable.value = before.copy(items = kept, past = before.past + arrivals)
         return gone
+    }
+
+    /** Ce qui a quitté Drive n'est plus retenu nulle part : ni comme envoyé, ni comme arrivée passée. */
+    @Synchronized
+    fun lose(loss: Loss) {
+        if (loss.isEmpty) return
+        persistence.lose(loss.items, loss.past)
+        mutable.value = mutable.value.let { state -> state.copy(items = state.items.filterNot { it.id in loss.items }, past = state.past - loss.past) }
     }
 
     /**
@@ -241,11 +258,13 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
         mutable.value.items.filter { it.status == ItemStatus.PENDING && it.retryAtMs != 0L }.map { it.copy(retryAtMs = 0) },
     )
 
-    /** Oublie toute la file. Ne supprime rien, ni sur le SSD ni sur Drive. */
+    /** Oublie toute la file, sauf où sont arrivés ses fichiers. Ne supprime rien, ni sur le SSD ni sur Drive. */
     @Synchronized
     fun clear() {
-        persistence.clear()
-        mutable.value = QueueSnapshot()
+        val before = mutable.value
+        val arrivals = before.arrivalsOf(before.items) - before.past
+        persistence.clear(arrivals)
+        mutable.value = QueueSnapshot(past = before.past + arrivals)
     }
 
     private fun replace(items: List<QueueItem>) {

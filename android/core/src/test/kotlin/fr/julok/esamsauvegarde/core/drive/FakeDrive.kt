@@ -206,8 +206,13 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
 
     private fun isTrashed(id: String) = above(id).any { it.trashed }
 
+    /** Supprimé, ou accès retiré, par lui-même ou par un dossier qui le contient : Google répond « introuvable ». */
+    fun isLost(file: StoredFile) = file.id in lost || isLost(file.parent)
+
+    private fun isLost(id: String) = id in lost || above(id).any { it.id in lost }
+
     private fun get(id: String): MockResponse {
-        if (id in lost) return error(404, "notFound")
+        if (isLost(id) || files[id]?.let(::isLost) == true) return error(404, "notFound")
         folders[id]?.let { return json(describe(it)) }
         if (id in setOf("dossier-1", "dossier") || sessions.values.any { it.parent == id }) {
             return json("""{"id":"$id","name":"Dossier","mimeType":"${DriveClient.FOLDER_TYPE}","driveId":"drive-1"}""")

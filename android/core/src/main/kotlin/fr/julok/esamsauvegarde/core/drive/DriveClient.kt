@@ -61,32 +61,32 @@ enum class FolderState {
     MISSING;
 
     /**
-     * Ce que risquent les [arrived] fichiers déjà dans ce dossier, et quoi faire. Null s'ils ne risquent rien. À la
-     * corbeille, zéro ne dit pas qu'il n'y en avait pas : l'appli a pu cesser de les compter à un essai précédent.
+     * Ce qui y était arrivé ne compte plus comme deuxième copie. Le seul endroit qui le décide. Une panne ou un droit
+     * refusé ne disent rien des fichiers : ils n'en font pas partie.
+     */
+    val losesCopies: Boolean get() = this == TRASHED || this == MISSING
+
+    /**
+     * Ce que risquent les [arrived] fichiers déjà dans ce dossier. Null s'ils ne risquent rien. Zéro ne
+     * dit pas qu'il n'y en avait pas : l'appli a pu cesser de les compter à un essai précédent.
      * [where] null : la phrase d'avant vient de nommer ce dossier.
      */
     fun danger(arrived: Int, where: String? = null): String? {
-        val many = arrived > 1
+        if (!losesCopies) return null
+        val one = arrived == 1
+        val were = if (this == MISSING) (if (one) "était" else "étaient") else if (one) "est" else "sont"
+        val lost = if (one) "ne compte plus comme copie. Ne formatez pas sa carte." else "ne comptent plus comme copie. Ne formatez pas leur carte."
+        val who = when {
+            where == null && arrived == 0 -> "Les fichiers qui y $were déjà arrivés $lost"
+            where == null -> if (one) "1 fichier y $were déjà arrivé et $lost" else "$arrived fichiers y $were déjà arrivés et $lost"
+            arrived == 0 -> "Les fichiers déjà arrivés dans $where $lost"
+            else -> if (one) "1 fichier déjà arrivé dans $where $lost" else "$arrived fichiers déjà arrivés dans $where $lost"
+        }
         return when {
-            this == OPEN || this == REFUSED || this == MISSING && arrived == 0 -> null
-            where == null && this == TRASHED -> when {
-                arrived == 0 -> "Les fichiers qui y sont déjà arrivés ne comptent plus comme copie. Ne formatez pas leur carte. Sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours."
-                many -> "$arrived fichiers y sont déjà arrivés et ne comptent plus comme copie. Ne formatez pas leur carte. Sortez-le de la corbeille, sinon Google les supprime au bout de 30 jours."
-                else -> "1 fichier y est déjà arrivé et ne compte plus comme copie. Ne formatez pas sa carte. Sortez-le de la corbeille, sinon Google le supprime au bout de 30 jours."
-            }
-            where == null ->
-                if (many) "$arrived fichiers y étaient déjà arrivés et ont peut-être disparu. Ne formatez pas leur carte avant de les avoir retrouvés dans Drive."
-                else "1 fichier y était déjà arrivé et a peut-être disparu. Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
-            arrived == 0 -> "Les fichiers déjà arrivés dans $where ne comptent plus comme copie. Ne formatez pas leur carte. " +
-                "Sortez ce dossier de la corbeille de Drive, sinon Google les supprime au bout de 30 jours."
-            this == TRASHED && many -> "$arrived fichiers déjà arrivés dans $where ne comptent plus comme copie. Ne formatez pas leur carte. Sortez ce dossier de la corbeille de Drive, " +
-                "sinon Google les supprime au bout de 30 jours."
-            this == TRASHED -> "1 fichier déjà arrivé dans $where ne compte plus comme copie. Ne formatez pas sa carte. Sortez ce dossier de la corbeille de Drive, " +
-                "sinon Google le supprime au bout de 30 jours."
-            many -> "$arrived fichiers déjà arrivés étaient dans $where et ont peut-être disparu. " +
-                "Ne formatez pas leur carte avant de les avoir retrouvés dans Drive."
-            else -> "1 fichier déjà arrivé était dans $where et a peut-être disparu. " +
-                "Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
+            // Quoi faire de ce dossier est sur la ligne suivante.
+            where == null -> who
+            this == MISSING -> "$who Retrouvez ce dossier dans Drive, ou demandez-en l'accès."
+            else -> "$who Sortez ce dossier de la corbeille de Drive, sinon Google ${if (one) "le" else "les"} supprime au bout de 30 jours."
         }
     }
 }
@@ -117,7 +117,7 @@ class DriveClient(
             else -> FolderState.OPEN
         }
     } catch (e: DriveException) {
-        if (e.httpCode != 404) throw e
+        if (!e.isNotFound) throw e
         FolderState.MISSING
     }
 

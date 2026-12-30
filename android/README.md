@@ -65,6 +65,9 @@ Les tests d'écran partent d'une appli remise à neuf par la règle `FreshApp`
 - Mise à la corbeille : la copie est retirée du bilan de la carte **avant** la demande à Google (`backup/Withdrawn.kt`).
   Si l'appli s'arrête entre les deux, le bilan annonce une copie de moins, jamais une de trop. Refusée sans le SSD de la
   carte ou sans la file d'envoi : une fiche ou un envoi arrivé rendrait plus tard la copie perdue.
+- Dossier ou fichier d'arrivée perdu : `FolderState.losesCopies` et `DriveException.isNotFound` décident seuls ce qui retire une
+  copie ; tout passe par `noticeGone`. « Vider la file » garde les arrivées dans la table `past` (`PastArrival`), avec leurs
+  identifiants Drive : privée, jamais dans un journal. Elle ne sert qu'à décompter, jamais à compter.
 - Un fichier déplacé porte une note avec son premier dossier : renvoyé, il est reconnu au lieu d'arriver en double.
 - Un rangement et un travail (copie, envoi) ne se croisent jamais : `RunHub.whileIdle`.
 - Un favori se choisit dans l'écran de Google, le seul moyen de donner accès à un dossier créé par un autre sans

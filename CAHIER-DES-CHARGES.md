@@ -172,7 +172,8 @@ L'appli ne voit pas tout le Drive : seulement ce qu'elle a créé ou envoyé, et
 - Renommage, sélection multiple et déplacement des fichiers envoyés par l'appli.
 - Bouton « Ouvrir dans Google Drive » pour tout le reste, dont le rangement d'anciens fichiers.
 - Suppression : corbeille Drive uniquement, avec confirmation, et seulement pour les fichiers envoyés par l'appli. Un fichier mis à la corbeille ne compte plus comme copie : la carte repasse à « Ne pas formater ».
-- Dossier d'arrivée vu à la corbeille de Drive : ce qui y était arrivé ne compte plus, et la carte repasse à « Ne pas formater » jusqu'à un nouvel envoi vérifié. Décision de Julok du 30 décembre 2026, relayée par la session d'orchestration : « Oui repasse à « Ne pas formater » ». Elle porte sur la corbeille seule : un dossier introuvable ou fermé ne change pas le bilan.
+- Dossier d'arrivée vu à la corbeille de Drive : ce qui y était arrivé ne compte plus, et la carte repasse à « Ne pas formater » jusqu'à un nouvel envoi vérifié. Décision de Julok du 30 décembre 2026, relayée par la session d'orchestration : « Oui repasse à « Ne pas formater » ». Elle portait d'abord sur la corbeille seule.
+- Dossier d'arrivée ou fichier arrivé **introuvable** dans Drive (supprimé, ou accès retiré) : même règle. Décision de Julok du 30 décembre 2026, tapée dans la session d'orchestration : « Oui, repasse aussi à « Ne pas formater » si introuvable ». Seulement quand Google répond que l'élément n'existe pas : une coupure, une panne, un jeton ou un droit refusé ne changent pas le bilan. Un dossier fermé en écriture non plus.
 
 ### 5.6 Vitesse de transfert
 

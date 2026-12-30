@@ -68,11 +68,11 @@ interface QueueSupport {
     fun isReachable(item: QueueItem): Boolean
 
     /**
-     * Le dossier ou le fichier de Drive [driveId] est à la corbeille. Au retour, ce qui y était arrivé
-     * ([QueueSnapshot.arrivedUnder]) ne doit plus être dans la file, ni compter comme copie d'une carte. Lève une
+     * Le dossier ou le fichier de Drive [driveId] est à la corbeille, ou introuvable. Au retour, ce qui y était arrivé
+     * ([QueueSnapshot.lossUnder]) ne doit plus être dans la file, ni compter comme copie d'une carte. Lève une
      * IOException si ce n'est pas enregistré. Appelé d'un fil d'envoi, parfois plusieurs fois pour le même.
      */
-    fun onTrashed(driveId: String)
+    fun onGone(driveId: String)
 }
 
 /**
@@ -102,7 +102,7 @@ class QueueRunner(
     private val clock = { System.nanoTime() / 1_000_000 }
     private val flights = ConcurrentHashMap<Long, Flight>()
     private val folderControl = UploadControl()
-    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http), support::onTrashed)
+    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http), support::onGone)
     private val hashed = AtomicLong()
     private val sent = AtomicLong()
     private val lock = ReentrantLock()

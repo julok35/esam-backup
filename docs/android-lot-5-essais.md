@@ -33,6 +33,9 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 | R10b | Mettre à la corbeille de Drive un dossier d'essai pendant qu'un envoi en pause y va, reprendre, puis **Choisir un autre dossier** et toucher un favori | La liste arrive dans le favori. S'il porte le nom de l'intervention, il est complété sans second dossier dedans | |
 | R10c | Avec une carte d'essai affichée **peut être formatée** : dans Google Drive, mettre le dossier de son intervention à la corbeille, puis lancer un autre envoi vers cette intervention | La carte repasse à **Ne pas formater** | |
 | R10d | Après R10c, sortir le dossier de la corbeille, analyser de nouveau la carte, puis envoyer | Toujours **Ne pas formater** avant l'envoi. Ensuite, **peut être formatée** | |
+| R10e | Comme R10c, mais **Vider la file** avant de mettre le dossier à la corbeille, puis ouvrir ce dossier dans **Ranger dans Drive** | La carte repasse à **Ne pas formater** | |
+| R10f | Avec une carte d'essai affichée **peut être formatée** : supprimer définitivement le dossier de son intervention dans Google Drive, puis lancer un autre envoi vers cette intervention | La carte repasse à **Ne pas formater** | |
+| R10g | Avec une carte d'essai affichée **peut être formatée** : en mode avion, ouvrir son dossier dans **Ranger dans Drive** | Une erreur de connexion, et le bilan de la carte ne change pas | |
 | R11 | **Ouvrir dans Google Drive** | Le bon dossier s'ouvre dans l'appli Google Drive | |
 
 ## Batterie, historique, année
@@ -50,10 +53,12 @@ Onglet **Envoi**, bouton **Ranger dans Drive**. Utiliser des fichiers d'essai, d
 - L'appli ne renomme, ne déplace et ne met à la corbeille que **les fichiers qu'elle a envoyés**. Les dossiers et les
   fichiers des autres se rangent dans Google Drive.
 - Elle ne déplace rien d'un Drive partagé à un autre.
-- Un fichier ou un dossier mis à la corbeille directement dans Google Drive n'est décompté que lorsque l'appli le regarde :
+- Un fichier ou un dossier mis à la corbeille ou supprimé directement dans Google Drive n'est décompté que lorsque l'appli le regarde :
   envoi vers ce dossier, contrôle avant de partir, ouverture du dossier. **Pour une carte pas encore formatée, passer par
-  l'appli.** Après « Vider la file », elle ne sait plus quels fichiers étaient dans ce dossier.
-- Un dossier introuvable, supprimé ou dont l'accès est retiré, ne change pas le bilan : l'envoi s'arrête et le dit.
+  l'appli.** « Vider la file » n'y change rien : elle retient où ses fichiers sont arrivés.
+  Une réinstallation, ou une file vidée avec une version plus ancienne, le lui fait oublier.
+- Un dossier introuvable, supprimé ou dont l'accès est retiré, compte comme perdu : la carte repasse à « Ne pas formater ».
+  Une coupure de réseau ou une panne de Google ne change rien.
 - Google vide la corbeille au bout de 30 jours ([aide de Google Drive](https://support.google.com/drive/answer/2375102)).
 - Un fichier restauré depuis la corbeille de Google Drive reste décompté, jusqu'à son renvoi par l'appli. S'il est
   encore dans Drive, ce renvoi ne transfère rien : l'appli le vérifie et le compte de nouveau.

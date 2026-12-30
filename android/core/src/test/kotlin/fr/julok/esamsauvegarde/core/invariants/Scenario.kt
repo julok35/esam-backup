@@ -16,6 +16,7 @@ import fr.julok.esamsauvegarde.core.backup.Killed
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.SteppedStore
 import fr.julok.esamsauvegarde.core.backup.isoInstant
+import fr.julok.esamsauvegarde.core.backup.withdrawn
 import fr.julok.esamsauvegarde.core.copy.CancelSignal
 import fr.julok.esamsauvegarde.core.copy.CopySettings
 import fr.julok.esamsauvegarde.core.copy.TEMPORARY_SUFFIX
@@ -30,6 +31,7 @@ import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.metrics.Phase
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.Loss
 import fr.julok.esamsauvegarde.core.queue.MemoryPersistence
 import fr.julok.esamsauvegarde.core.queue.PlannedFile
 import fr.julok.esamsauvegarde.core.queue.QueueConfig
@@ -64,7 +66,21 @@ internal class Broken(message: String) : AssertionError(message)
  *  - un fichier de la carte remplacé sous le même chemin, à la même taille et à la même date n'est pas tiré
  *    (voir le dernier essai d'`InvariantCasesTest`).
  */
-internal class Scenario(seed: Long, private val withDrive: Boolean, private val http: OkHttpClient?) : AutoCloseable {
+internal class Scenario(
+    seed: Long,
+    private val withDrive: Boolean,
+    private val http: OkHttpClient?,
+    private val mistake: Mistake? = null,
+) : AutoCloseable {
+    /** Erreur glissée exprès, pour prouver que les contrôles la voient. */
+    enum class Mistake {
+        /** Un dossier perdu est vu, mais ses copies comptent toujours sur les cartes. */
+        KEEPS_LOST_COPIES,
+
+        /** « Vider la file » oublie où ses fichiers étaient arrivés. */
+        FORGETS_PAST_ARRIVALS,
+    }
+
     private val random = Random(seed)
 
     /** Récit, affiché en cas d'échec. */
@@ -111,7 +127,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
     private var deliveries = emptyList<Delivery>()
 
     /** Dernier bilan de fin d'envoi, et la carte telle qu'elle était. */
-    private class Promise(val safety: CardSafety, val batchAtMs: Long, val hashes: Set<String>, val contents: List<ByteArray>)
+    private data class Promise(val safety: CardSafety, val batchAtMs: Long, val hashes: Set<String>, val elsewhere: Set<String>, val contents: List<ByteArray>)
     private var promise: Promise? = null
 
     /** Contenu de chaque carte à sa dernière sauvegarde complète. */
@@ -464,7 +480,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             report.status == BackupStatus.COMPLETE, report.saved.size, toSend = hashes.size,
             older = report.onDrive?.let { sure -> elsewhere.count { it !in sure } } ?: elsewhere.size,
         )
-        promise = Promise(safety, batchAtMs, hashes, card.files.values.map { it.bytes })
+        promise = Promise(safety, batchAtMs, hashes, elsewhere, card.files.values.map { it.bytes })
         tell("  ${entries.size} fichiers en file")
     }
 
@@ -519,7 +535,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
                 if (from !== disk && !everywhere) throw ioError(StorageSide.SOURCE, StorageProblem.DISCONNECTED)
                 return StoreSource(from, item.parts.single().uri.substringAfter(':'), lostAt)
             }
-            override fun onTrashed(driveId: String) = trashSeen(driveId)
+            override fun onGone(driveId: String) = goneSeen(driveId)
             override fun isReachable(item: QueueItem) = (diskOf(item) === disk || everywhere) && diskOf(item).store.plugged
         }
         val runner = QueueRunner(queue, support, tokens!!, { _, _, _ -> }, listener, CONFIG, drive.url, now = { clock += 1; clock }) { http!! }
@@ -586,19 +602,37 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         }
     }
 
-    /** Le dossier d'arrivée disparaît ou refuse les fichiers, puis « Choisir un autre dossier » : parfois pendant que l'envoi s'arrête encore. */
+    /**
+     * Le dossier d'arrivée disparaît ou refuse les fichiers, puis « Choisir un autre dossier » : parfois pendant que
+     * l'envoi s'arrête encore, parfois après « Vider la file ».
+     *
+     * L'appli ne sait que ce qu'elle regarde : entre la disparition et ce regard, sa promesse est fausse, et c'est écrit
+     * dans ses limites. Cette fonction est le seul endroit qui l'admet : elle rend la main après le regard ([moveTo]).
+     * Avant lui, seule la fin d'un envoi est contrôlée, et cet envoi a regardé.
+     */
     private fun loseFolder() {
         val drive = drive ?: return
         val old = root
         val hurry = chance(30)
-        val refuses = chance(40)
-        if (!hurry) drive.folders.getValue(old).let { if (refuses) it.open = false else it.trashed = true }
-        tell("dossier « $old » ${if (hurry) "remplacé pendant l'envoi" else if (refuses) "refuse les fichiers" else "à la corbeille"}")
+        val refuses = chance(30)
+        val missing = !refuses && chance(50)
+        if (!hurry && chance(30)) {
+            queue.clear()
+            if (mistake == Mistake.FORGETS_PAST_ARRIVALS) queue.lose(Loss(emptySet(), queue.state.value.past, emptySet()))
+            tell("file vidée")
+        }
+        if (!hurry) when {
+            refuses -> drive.folders.getValue(old).open = false
+            missing -> drive.lost += old
+            else -> drive.folders.getValue(old).trashed = true
+        }
+        tell("dossier « $old » ${if (hurry) "remplacé pendant l'envoi" else if (refuses) "refuse les fichiers" else if (missing) "introuvable" else "à la corbeille"}")
         val before = queue.state.value
         // Un ancien dossier rétabli peut être choisi de nouveau : ce qui y est déjà ne doit pas y revenir.
         val next = synchronized(drive.folders) { drive.folders.values.filter { it.parent == "drive-1" && it.id != old }.map { it.id } }.firstOrNull { chance(40) }
             ?: "racine-${drive.folders.size}".also { drive.folders[it] = FakeDrive.Folder(it, "2026", "drive-1") }
         drive.folders.getValue(next).let { it.open = true; it.trashed = false }
+        drive.lost -= next
         if (hurry) {
             val after = drive.requests.size + random.nextInt(30)
             var done = false
@@ -615,9 +649,9 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         moveTo(old, next)
         root = next
         val now = queue.state.value.items.associateBy { it.id }
-        val trashed = drive.folders.getValue(old).trashed
-        if (trashed) queue.state.value.arrivedUnder(old).firstOrNull()?.let { broken(3, "${it.name} compte encore comme envoyé, dans un dossier à la corbeille") }
-        val lost = if (trashed) before.arrivedUnder(old).toSet() else emptySet()
+        val gone = isGone(old)
+        if (gone) queue.state.value.arrivedUnder(old).firstOrNull()?.let { broken(3, "${it.name} compte encore comme envoyé, dans un dossier perdu") }
+        val lost = if (gone) before.arrivedUnder(old).toSet() else emptySet()
         before.items.filter { it.status.isArrived && it !in lost }.forEach {
             // Seule différence permise : un ancien fichier abîmé que Drive a enfin laissé renommer.
             val after = now[it.id] ?: broken(3, "${it.name}, arrivé avant le changement de dossier, n'est plus dans la file")
@@ -632,9 +666,11 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
         }
     }
 
+    private fun isGone(folder: String) = drive != null && (folder in drive.lost || drive.folders.getValue(folder).trashed)
+
     private fun moveTo(old: String, next: String) {
         // « Choisir un autre dossier » regarde d'abord où en est l'ancien.
-        if (drive?.folders?.getValue(old)?.trashed == true) trashSeen(old)
+        if (isGone(old)) goneSeen(old)
         val from = queue.state.value.folders.firstOrNull { it.parentId == null && it.driveId == old } ?: return
         val moved = queue.retarget(from.id, TargetFolder(next, "2026"))
         tell("  ${moved.size} fichiers iront dans « $next »")
@@ -737,26 +773,27 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             field = value
             disks.forEach { it.store.withdrawn = value }
         }
-    private var seenTrashed = emptySet<String>()
+    private var seenGone = emptySet<String>()
 
-    /** Même enchaînement que `BackupMemory.trashSeen` dans l'appli : à garder pareil. */
-    private fun trashSeen(driveId: String) = synchronized(deliveriesLock) {
-        seenTrashed += driveId
-        settleTrash()
+    /** Même enchaînement que `BackupMemory.goneSeen` dans l'appli : à garder pareil. */
+    private fun goneSeen(driveId: String) = synchronized(deliveriesLock) {
+        seenGone += driveId
+        settleGone()
     }
 
-    private fun settleTrash() {
-        for (driveId in seenTrashed) {
-            val state = queue.state.value
-            val lost = state.arrivedUnder(driveId)
-            if (lost.isNotEmpty()) {
-                val hashes = lost.mapNotNull { it.upload.sha256 }.toSet() - (state.items - lost.toSet()).filter { it.status.isArrived }.mapNotNull { it.upload.sha256 }.toSet()
-                withdrawn += hashes
-                deliveries = deliveries.map { it.copy(arrived = it.arrived - hashes) }
-                queue.remove(lost.map { it.id }.toSet())
-                tell("  ${lost.size} fichiers vus à la corbeille, décomptés")
+    private fun settleGone() {
+        for (driveId in seenGone) {
+            val loss = queue.state.value.lossUnder(driveId)
+            if (!loss.isEmpty) {
+                if (mistake != Mistake.KEEPS_LOST_COPIES) {
+                    withdrawn += loss.hashes
+                    deliveries = deliveries.map { it.copy(arrived = it.arrived - loss.hashes) }
+                    promise = promise?.let { it.copy(safety = loss.hashes.fold(it.safety) { left, hash -> left.withdrawn(sent = hash in it.hashes, older = hash in it.elsewhere) }, elsewhere = it.elsewhere - loss.hashes) }
+                }
+                queue.lose(loss)
+                tell("  ${loss.hashes.size} contenus qui ont quitté Drive, décomptés, dont ${loss.past.size} connus d'avant « Vider la file »")
             }
-            seenTrashed -= driveId
+            seenGone -= driveId
         }
     }
 
@@ -764,7 +801,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
 
     /** Même enchaînement que `BackupMemory.settleWithdrawn` dans l'appli. */
     private fun settleWithdrawn() = synchronized(deliveriesLock) {
-        settleTrash()
+        settleGone()
         withdrawn -= queue.state.value.items.filter { it.status.isArrived }.mapNotNull { it.upload.sha256 }.toSet()
         if (withdrawn.isNotEmpty()) CardBook(ssd).withdraw(withdrawn)
     }
@@ -797,7 +834,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
     }
 
     private fun inDrive(bytes: ByteArray): Boolean = drive != null &&
-        synchronized(drive.files) { drive.files.values.any { "abîmé" !in it.name && it.content.contentEquals(bytes) && !drive.isTrashed(it) } }
+        synchronized(drive.files) { drive.files.values.any { "abîmé" !in it.name && it.content.contentEquals(bytes) && !drive.isTrashed(it) && !drive.isLost(it) } }
 
     private fun checkSaved(card: FakeCard, claim: String) = card.files.forEach { (path, file) ->
         if (!onSsd(file.bytes) && sha256(file.bytes) !in damaged) broken(1, "$claim, mais $path (${describe(file.bytes)}) n'est pas sur le SSD")

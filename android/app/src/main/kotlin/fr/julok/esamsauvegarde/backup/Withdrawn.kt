@@ -1,9 +1,11 @@
-// Copies mises à la corbeille de Drive depuis l'appli, ou vues à la corbeille : retirées de tous les bilans.
+// Copies mises à la corbeille de Drive depuis l'appli, vues à la corbeille ou introuvables : retirées de tous les bilans.
 package fr.julok.esamsauvegarde.backup
 
 import android.content.Context
+import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
+import fr.julok.esamsauvegarde.core.drive.DriveItem
 import fr.julok.esamsauvegarde.core.drive.SentFile
 import fr.julok.esamsauvegarde.send.QueueStore
 import java.io.IOException
@@ -26,7 +28,7 @@ internal class WithdrawnStore(context: Context) {
     fun add(sha256: Collection<String>) = save(hashes + sha256)
 
     /**
-     * Dossiers et fichiers vus à la corbeille, et pas encore décomptés partout. Notés avant tout le reste : une
+     * Dossiers et fichiers vus à la corbeille ou introuvables, et pas encore décomptés partout. Notés avant tout le reste : une
      * coupure ou une file fermée ne fait qu'attendre. Privés, jamais dans un journal.
      */
     val seen: Set<String> get() = store.getStringSet(SEEN, null).orEmpty().toSet()
@@ -70,18 +72,36 @@ internal fun withdraw(context: Context, file: SentFile) {
 }
 
 /**
- * L'appli vient de voir [driveId] à la corbeille de Drive : un dossier d'arrivée, ou un fichier de contenu [sha256]. Ce
- * qui s'y trouve ne compte plus comme copie, et les cartes repassent à « Ne pas formater ». Contrairement à [withdraw],
- * jamais refusé : c'est constaté, pas demandé. Sans le SSD ou la file, le reste se fait à leur retour. La copie ne compte
+ * Drive vient de répondre que [driveId] est à la corbeille, ou introuvable (supprimé, ou accès retiré) : un dossier
+ * d'arrivée, ou un fichier de contenu [sha256]. Jamais sur une panne ni un jeton refusé. Ce qui s'y trouve ne compte
+ * plus comme copie, et les cartes repassent à « Ne pas formater ». Contrairement à [withdraw], jamais refusé : c'est constaté, pas demandé. Sans le SSD ou la file, le reste se fait à leur retour. La copie ne compte
  * de nouveau qu'après un nouvel envoi vérifié, qui ne transfère rien si le fichier est revenu à sa place.
  */
-internal fun noticeTrashed(context: Context, driveId: String, sha256: String? = null) {
+internal fun noticeGone(context: Context, driveId: String, sha256: String? = null) {
     var changed = true
     try {
-        changed = BackupMemory(context).trashSeen(context, driveId, sha256)
+        changed = BackupMemory(context).goneSeen(context, driveId, sha256)
     } finally {
         if (changed) BackupModel.copiesChanged(context)
     }
+}
+
+/**
+ * Lit un dossier de Drive avant de s'en servir. À la corbeille ou introuvable, ce qui y était arrivé est d'abord
+ * décompté, puis une erreur le dit, suivie de [then].
+ */
+internal fun DriveClient.openFolder(context: Context, id: String, name: String, then: String = ""): DriveItem {
+    val item = try {
+        getItem(id)
+    } catch (e: DriveException) {
+        if (!e.isNotFound) throw e
+        null
+    }
+    if (item != null && !item.trashed) return item
+    noticeGone(context, id)
+    val what = if (item == null) "« $name » est introuvable dans Drive : supprimé, ou votre accès a été retiré. Ce qu'il contenait ne compte plus comme copie."
+    else "« ${item.name} » est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie."
+    throw refused("$what Ne formatez pas les cartes concernées.${if (then.isEmpty()) "" else " $then"}")
 }
 
 internal const val SSD_NEEDED = "Branchez le SSD qui a servi pour la carte de ce fichier : l'appli doit d'abord y noter que la carte n'a plus ses deux copies."

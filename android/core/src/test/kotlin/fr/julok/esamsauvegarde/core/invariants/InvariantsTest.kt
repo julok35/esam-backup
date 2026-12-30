@@ -13,6 +13,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -49,6 +50,30 @@ class InvariantsTest {
         }
         fail("${failures.size} scénarios sur $count en échec.\n$kinds")
     }
+
+    /** Sans cela, un scénario qui ne voit rien passerait pour une appli sans défaut. S'arrête à la première histoire qui voit l'erreur. */
+    private fun assertSeen(mistake: Scenario.Mistake) {
+        val http = DriveClient.newHttpClient()
+        try {
+            for (seed in 20_261_230L until 20_261_230L + 200) {
+                try {
+                    Scenario(seed, withDrive = true, http, mistake).use { it.play() }
+                } catch (e: Broken) {
+                    assertTrue(e.message, e.message.orEmpty().startsWith("Invariant 2"))
+                    return
+                }
+            }
+        } finally {
+            http.dispatcher.executorService.shutdown()
+        }
+        fail("$mistake : aucun des 200 scénarios ne le voit")
+    }
+
+    @Test
+    fun `erreur glissee expres, une copie perdue et toujours comptee est vue`() = assertSeen(Scenario.Mistake.KEEPS_LOST_COPIES)
+
+    @Test
+    fun `erreur glissee expres, une file videe qui oublie ses arrivees est vue`() = assertSeen(Scenario.Mistake.FORGETS_PAST_ARRIVALS)
 
     @Test
     fun `sauvegardes au hasard, aucune promesse fausse`() = play(count, withDrive = false)

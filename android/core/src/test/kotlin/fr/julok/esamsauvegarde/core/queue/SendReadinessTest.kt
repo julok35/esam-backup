@@ -33,7 +33,7 @@ class SendReadinessTest {
         drive.folders["jete"] = FakeDrive.Folder("jete", "2026", "racine", trashed = true)
         assertEquals(Level.ACTION, check("jete").level)
         val lost = check("inconnu")
-        assertEquals("la corbeille est signalée, pas l'absence", listOf("jete"), trashed)
+        assertEquals("la corbeille et l'absence sont signalées", listOf("jete", "inconnu"), trashed)
         assertEquals(Level.ACTION, lost.level)
         assertTrue(lost.text, lost.text.contains("« 2026 »"))
         tokens.needsUser = true
@@ -42,10 +42,16 @@ class SendReadinessTest {
 
     @Test
     fun `panne de Drive ou reseau coupe, simple avertissement`() {
+        for ((code, reason) in REFUSALS) {
+            drive.getFailure = { error(code, reason) }
+            check("jete")
+            assertEquals("$code ne dit rien des fichiers", emptyList<String>(), trashed)
+        }
         drive.getFailure = { error(503, "backendError") }
         assertEquals(SendReadiness(Level.WARNING, SendReadiness.UNVERIFIED), check("autre"))
         drive.close()
         assertEquals(Level.WARNING, check().level)
+        assertEquals(emptyList<String>(), trashed)
     }
 
     @Test
@@ -54,5 +60,9 @@ class SendReadinessTest {
         assertEquals(action, action.withWarning("Remarque."))
         assertEquals(SendReadiness(Level.WARNING, "Remarque."), SendReadiness(Level.READY, "Prêt.").withWarning("Remarque."))
         assertEquals("A. B.", SendReadiness(Level.WARNING, "A.").withWarning("B.").text)
+    }
+
+    private companion object {
+        val REFUSALS = listOf(401 to "authError", 403 to "insufficientFilePermissions", 403 to "rateLimitExceeded", 408 to "x", 429 to "x", 500 to "x", 503 to "x")
     }
 }

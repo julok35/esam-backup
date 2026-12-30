@@ -5,7 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
-import fr.julok.esamsauvegarde.backup.noticeTrashed
+import fr.julok.esamsauvegarde.backup.noticeGone
 import fr.julok.esamsauvegarde.copy.DocumentEntry
 import fr.julok.esamsauvegarde.copy.Documents
 import fr.julok.esamsauvegarde.core.drive.UploadSource
@@ -42,7 +42,7 @@ internal class SsdSupport(context: Context) : QueueSupport {
         return parts.singleOrNull() ?: JoinedSource(item.name, parts)
     }
 
-    override fun onTrashed(driveId: String) = noticeTrashed(app, driveId)
+    override fun onGone(driveId: String) = noticeGone(app, driveId)
 
     /** Android rend une liste vide, sans erreur, pour un support retiré. */
     override fun isReachable(item: QueueItem): Boolean = try {

@@ -329,7 +329,7 @@ private fun driveText(safety: CardSafety, lost: Int): String = when {
     safety.toSend == 0 -> "rien d'envoyé avec cette sauvegarde"
     safety.sent == safety.toSend -> "${files(safety.sent)} ${if (safety.sent > 1) "vérifiés" else "vérifié"}"
     lost > 0 && safety.sent + safety.sendFailed + lost >= safety.toSend ->
-        "${safety.sent} sur ${safety.toSend}, $lost mis à la corbeille. Pour renvoyer, analysez de nouveau la carte."
+        "${safety.sent} sur ${safety.toSend}, $lost ${if (lost > 1) "ne comptent plus" else "ne compte plus"}. Pour renvoyer, analysez de nouveau la carte."
     safety.sendFailed > 0 -> "${safety.sent} sur ${safety.toSend}, ${safety.sendFailed} en échec à relancer dans l'onglet Envoi"
     else -> "${files(safety.toSend)} à envoyer. Gardez le SSD branché."
 }
