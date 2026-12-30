@@ -529,12 +529,15 @@ class SendScreensTest : PluggedScreens() {
             FolderDrive.Folder("deja", INTERVENTION, "annee"),
         )
         queue { queue ->
-            queue.add(SendPlan(INTERVENTION, listOf(video("A.MP4"))), TargetFolder("perdu", "Essais"), 1)
+            queue.add(SendPlan(INTERVENTION, listOf(video("A.MP4"), video("Z.MP4"))), TargetFolder("perdu", "Essais"), 1)
             queue.updateSettings { lost }
         }
+        change("Z.MP4") { it.copy(status = ItemStatus.SENT) }
         openSend()
         waitFor("Choisir un autre dossier")
         screen.onNodeWithText("Choisir un autre dossier").performClick()
+        // Dossier intact, mais fermé à ce compte : ce qui y est arrivé ne risque rien.
+        waitFor("Le fichier déjà arrivé reste dans l'ancien dossier « Essais » et n'est pas renvoyé.")
         // Ouvrir l'intervention elle-même ne la range pas dans une autre du même nom.
         waitFor("sera créé dans « 2026 »")
         screen.onNodeWithText(INTERVENTION).performClick()

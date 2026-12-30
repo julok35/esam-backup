@@ -64,6 +64,22 @@ class SendJobService : JobService() {
 
         /** Plus rien ne partira : un fichier ajouté maintenant a besoin d'un autre envoi. */
         @Volatile var closing = false
+        private var again = false
+        private var over = false
+
+        /** Un envoi demandé pendant la fermeture. Le poser tout de suite interromprait celui-ci avant son bilan. Faux : trop tard, il est fini. */
+        @Synchronized
+        fun askAgain(): Boolean {
+            if (!over) again = true
+            return !over
+        }
+
+        /** Vrai si un autre envoi doit suivre. */
+        @Synchronized
+        fun finish(): Boolean {
+            over = true
+            return again
+        }
     }
 
     override fun onStartJob(params: JobParameters): Boolean {
@@ -243,7 +259,9 @@ class SendJobService : JobService() {
         } else {
             null
         }
-        session.finish(result, if (execution.pausedByUser) PAUSED else summary ?: outcome.message)
+        // Quel que soit l'arrêt : un fichier faux sous un vrai nom dans Drive se dit tout de suite.
+        val stopped = if (outcome.status == QueueStatus.FINISHED && !execution.pausedByUser) null else listOfNotNull(if (execution.pausedByUser) PAUSED else outcome.message, outcome.damaged).joinToString("\n")
+        session.finish(result, stopped ?: summary ?: outcome.message)
         val needsUser = outcome.status == QueueStatus.BLOCKED || outcome.status == QueueStatus.SSD_LOST
         try {
             queue.updateSettings {
@@ -273,7 +291,10 @@ class SendJobService : JobService() {
     }
 
     private fun end(execution: Execution, reschedule: Boolean) {
-        if (!execution.stopped) jobFinished(execution.params, reschedule && !execution.pausedByUser)
+        val again = execution.finish() && !execution.pausedByUser
+        if (!execution.stopped) jobFinished(execution.params, (reschedule || again) && !execution.pausedByUser)
+        // Sans attendre le délai d'Android. S'il refuse, appli hors de l'écran, sa relance ci-dessus reste demandée.
+        if (again) schedule(this, QueueStore.get(this))
     }
 
     /** Une fois par seconde : écran, notification et température. */
@@ -358,6 +379,7 @@ class SendJobService : JobService() {
 
         /** À appeler avec l'appli visible à l'écran, condition imposée par Android. */
         fun schedule(context: Context, queue: UploadQueue, expectedBytes: Long = 0): Boolean {
+            if (running.value && current?.let { it.closing && !it.mustEnd && it.askAgain() } == true) return true
             // Reprogrammer un travail en cours l'arrêterait. Il verra de lui-même les fichiers ajoutés.
             if (running.value && current?.let { !it.mustEnd && !it.closing } == true) {
                 if (!networkChoiceChanged(context, queue)) return true

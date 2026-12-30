@@ -8,6 +8,7 @@ import fr.julok.esamsauvegarde.core.metrics.PhaseStats
 import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.LooseCopy
 import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueSettings
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
@@ -80,6 +81,14 @@ class SendStatusTest {
         assertFalse(group.canRetry)
         // Le fichier est déjà listé parmi les arrivés : le lister deux fois fermerait l'écran.
         assertTrue(group.items.isEmpty())
+    }
+
+    @Test
+    fun `fichier abime dont la ligne est retiree, dit quand meme`() {
+        val upload = item(status = ItemStatus.SENT).upload
+        val group = failureGroups(emptyList(), listOf(LooseCopy(upload.copy(name = "A.MP4", fileId = "id-secret"), isWrong = true))).single()
+        assertTrue(group.advice, "« A.MP4 » est abîmé" in group.advice && "id-secret" !in group.advice)
+        assertTrue("pas encore contrôlé : l'envoi le dira", failureGroups(emptyList(), listOf(LooseCopy(upload.copy(fileId = "x")))).isEmpty())
     }
 
     @Test

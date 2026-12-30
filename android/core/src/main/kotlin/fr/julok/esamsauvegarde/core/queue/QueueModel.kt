@@ -113,6 +113,8 @@ data class QueueSnapshot(
     val settings: QueueSettings = QueueSettings(),
     /** Survit à « Vider la file ». */
     val past: Set<PastArrival> = emptySet(),
+    /** Exemplaires dans Drive, ou presque, dont plus aucune ligne ne répond. */
+    val loose: List<LooseCopy> = emptyList(),
 ) {
     val hasWork: Boolean get() = items.any { it.status == ItemStatus.PENDING }
 

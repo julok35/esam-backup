@@ -156,7 +156,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
         else -> pauseWhileSending(queue, coming, live, around?.network.takeIf { sending.currentSpeed < 1 }, System.currentTimeMillis())
     }
     val totals = queue?.let { QueueTotals.of(it.items, live, coming) }
-    val failures = remember(queue?.items) { queue?.let { failureGroups(it.items) }.orEmpty() }
+    val failures = remember(queue?.items, queue?.loose) { queue?.let { failureGroups(it.items, it.loose) }.orEmpty() }
     val word = queue?.let { headerWord(it.settings, sending, standing, active, failures) }
     // Un échec, ou un dossier perdu, doit se voir sans défiler : le pourcentage lui laisse la place.
     val compact = totals != null && totals.filesFailed > 0 || standing?.needsFolder == true || LocalDensity.current.fontScale > 1.3f ||
@@ -189,6 +189,8 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
         if (queue.items.isEmpty() && coming == null) {
             ScrollBody {
                 ui.error?.let { Notice(it) }
+                // La ligne retirée, plus rien d'autre ne dirait qu'un fichier faux porte encore un vrai nom.
+                QueueRunner.damagedInDrive(emptyList(), queue.loose.filter { it.isWrong })?.let { Notice(it, Tone.WARNING) }
                 if (!connected) DriveFeedback()
                 SupportQuestion()
                 when {
@@ -295,7 +297,7 @@ private fun QueueList(
     var showArrived by rememberSaveable { mutableStateOf(false) }
     /** Causes dont tous les fichiers sont montrés. */
     var unfolded by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val groups = remember(queue.items) { failureGroups(queue.items) }
+    val groups = remember(queue.items, queue.loose) { failureGroups(queue.items, queue.loose) }
     val (busy, idle) = queue.items.partition { it.id in live }
     val pending = idle.filter { it.status == ItemStatus.PENDING }
     val arrived = idle.filter { it.status.isArrived }

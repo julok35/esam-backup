@@ -344,6 +344,26 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `dossier perdu ou file videe, l'exemplaire abime et l'arrivee passee sont retenus tous les deux`() {
+        fun arrive(id: String) {
+            add(file("$id.MP4", 5_000, id))
+            queue.update(queue.state.value.folders.last().copy(driveId = "dossier $id"))
+            queue.modify(queue.state.value.items.last().id) {
+                it.copy(status = ItemStatus.SENT, upload = it.upload.copy(fileId = id, sha256 = id, damaged = listOf(DamagedCopy("faux $id", "$id.MP4"))))
+            }
+        }
+        fun wrong() = queue.state.value.loose.filter { it.isWrong }.mapTo(HashSet()) { it.upload.fileId }
+        arrive("Dolly")
+        arrive("Rex")
+        support.onGone("dossier Dolly")
+        assertEquals(setOf<String?>("faux Dolly"), wrong())
+        queue.clear()
+        assertEquals(setOf<String?>("faux Dolly", "faux Rex"), wrong())
+        assertEquals(setOf("Rex"), queue.state.value.past.mapTo(HashSet()) { it.sha256 })
+        assertEquals("relu apres fermeture", queue.state.value, UploadQueue(persistence).state.value)
+    }
+
+    @Test
     fun `ligne arrivee retiree seule, retenue aussi, et file impossible a vider laissee entiere`() {
         add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Dolly"))
         runner().run()
@@ -465,6 +485,25 @@ class QueueRunnerTest {
         assertEquals(setOf("Dolly/A.MP4"), remote())
         assertEquals(1, drive.files.size)
         assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
+    @Test
+    fun `ailleurs puis retour, l'envoi coupe entre les deux apres son dernier octet, un seul exemplaire`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2026", "drive-1")
+        add(file("A.MP4", 200_000, "Dolly"))
+        drive.onData += { session, body ->
+            queue.retarget(queue.state.value.folders.first().id, TargetFolder(ELSEWHERE, "2026"))
+            // Dix contrôles de la file : l'envoi est coupé, mais Drive finit d'enregistrer ce qu'il a reçu.
+            Thread.sleep(50)
+            queue.retarget(queue.state.value.folders.first { it.driveId == ELSEWHERE }.id, TargetFolder(ROOT, "2026"))
+            session.received.write(body)
+            drive.finish(session)
+            drive.status(session)
+        }
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(setOf("Dolly/A.MP4"), remote())
+        assertEquals(1, drive.files.size)
+        assertEquals("reconnu, pas renvoyé", listOf(ItemStatus.ALREADY_THERE), statuses())
     }
 
     @Test
@@ -754,6 +793,23 @@ class QueueRunnerTest {
         runner(slow).run()
         assertTrue("${remote()}", drive.files.values.filter { it.parent == ROOT }.all { "abîmé" in it.name })
         assertTrue("${remote()}", "ailleurs/A.MP4" in remote())
+    }
+
+    @Test
+    fun `fichier abime laisse dans un dossier a la corbeille, il perd quand meme son nom`() {
+        val elsewhere = elsewhere()
+        add(hashed("A.MP4", 20_000))
+        drive.onData += { session, body ->
+            session.received.write(body.copyOf().also { it[0]++ })
+            drive.finish(session)
+            drive.folders.getValue(ROOT).trashed = true
+            queue.retarget(queue.state.value.folders.first().id, elsewhere)
+            drive.status(session)
+        }
+        runner(slow).run()
+        assertTrue("${drive.files.values.map { it.name }}", drive.files.values.filter { it.parent == ROOT }.all { "abîmé" in it.name })
+        assertTrue("ailleurs/A.MP4" in remote())
+        assertTrue(queue.state.value.loose.isEmpty())
     }
 
     @Test

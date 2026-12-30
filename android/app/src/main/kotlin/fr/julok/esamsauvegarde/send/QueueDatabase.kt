@@ -18,6 +18,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
+import fr.julok.esamsauvegarde.core.queue.LooseCopy
 import fr.julok.esamsauvegarde.core.queue.PastArrival
 import fr.julok.esamsauvegarde.core.queue.QueueBatch
 import fr.julok.esamsauvegarde.core.queue.QueueFolder
@@ -61,6 +62,10 @@ data class ItemRow(
 
 @Entity(tableName = "settings")
 data class SettingsRow(
+    /**
+     * 0 : les réglages. 1 : les exemplaires de [LooseCopy], en JSON dans [blockedBy]. Une ligne de plus dans une table déjà
+     * là : la base installée s'ouvre telle quelle, sans migration.
+     */
     @PrimaryKey val id: Int,
     val allowMobileData: Boolean,
     val paused: Boolean,
@@ -83,7 +88,7 @@ abstract class QueueDao {
     @Query("SELECT * FROM batches ORDER BY id") abstract fun batches(): List<BatchRow>
     @Query("SELECT * FROM folders ORDER BY id") abstract fun folders(): List<FolderRow>
     @Query("SELECT * FROM items ORDER BY id") abstract fun items(): List<ItemRow>
-    @Query("SELECT * FROM settings LIMIT 1") abstract fun settings(): SettingsRow?
+    @Query("SELECT * FROM settings WHERE id = :id") abstract fun settings(id: Int): SettingsRow?
 
     @Query("SELECT * FROM past") abstract fun past(): List<PastRow>
 
@@ -101,7 +106,7 @@ abstract class QueueDao {
     @Query("DELETE FROM items") abstract fun deleteItems()
     @Query("DELETE FROM folders") abstract fun deleteFolders()
     @Query("DELETE FROM batches") abstract fun deleteBatches()
-    @Query("DELETE FROM settings") abstract fun deleteSettings()
+    @Query("DELETE FROM settings WHERE id = 0") abstract fun deleteSettings()
 
     @Transaction
     open fun add(batch: BatchRow?, folders: List<FolderRow>, items: List<ItemRow>, changed: List<ItemRow>, removed: Set<Long>) {
@@ -141,16 +146,20 @@ abstract class QueueDatabase : RoomDatabase() {
     abstract fun queue(): QueueDao
 }
 
-/** File d'envoi en base, dans le stockage privé et hors de toute sauvegarde d'Android. */
 /** Téléphone plein, le plus souvent. Rien à voir avec le réseau. */
 internal class QueueNotSavedException(cause: Throwable) : IOException("File non enregistrée", cause)
 
+/** File d'envoi en base, dans le stockage privé et hors de toute sauvegarde d'Android. */
 private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
     override fun load(): QueueSnapshot {
         val batches = dao.batches().map { QueueBatch(it.id, it.title, it.createdAtMs) }
         val folders = dao.folders().map { QueueFolder(it.id, it.parentId, it.name, it.driveId) }
-        val settings = dao.settings()?.let { QueueSettings(it.allowMobileData, it.paused, it.runId, it.blockedBy) }
-        return QueueSnapshot(batches, folders, dao.items().map { it.toItem() }, settings ?: QueueSettings(), dao.past().mapTo(HashSet()) { row -> PastArrival(row.sha256, row.fileId.ifEmpty { null }, row.folders.split(' ').filter { it.isNotEmpty() }) })
+        val settings = dao.settings(0)?.let { QueueSettings(it.allowMobileData, it.paused, it.runId, it.blockedBy) }
+        return QueueSnapshot(
+            batches, folders, dao.items().map { it.toItem() }, settings ?: QueueSettings(),
+            past = dao.past().mapTo(HashSet()) { row -> PastArrival(row.sha256, row.fileId.ifEmpty { null }, row.folders.split(' ').filter { it.isNotEmpty() }) },
+            loose = LooseCopy.fromJson(dao.settings(1)?.blockedBy.orEmpty()),
+        )
     }
 
     override fun add(
@@ -166,6 +175,10 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
     override fun save(folder: QueueFolder) = saving { dao.updateFolder(folder.toRow()) }
     override fun save(settings: QueueSettings) = saving {
         dao.saveSettings(SettingsRow(0, settings.allowMobileData, settings.paused, settings.runId, settings.blockedBy))
+    }
+
+    override fun saveLoose(copies: List<LooseCopy>) = saving {
+        dao.saveSettings(SettingsRow(1, allowMobileData = false, paused = false, runId = null, blockedBy = LooseCopy.toJson(copies)))
     }
 
     override fun remove(itemIds: Set<Long>, kept: Set<PastArrival>) = saving { dao.remove(itemIds, kept.map { it.toRow() }) }
