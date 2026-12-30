@@ -1,21 +1,26 @@
 # Notes de version, appli Android
 
-## 0.9.1-lot5 (versionCode 11)
+## 0.9.2-lot5 (versionCode 12)
 
-À installer par-dessus la `0.9.0-lot5`, sans la désinstaller. Aucune autre fonction ne change.
+À installer par-dessus la précédente, sans la désinstaller. Corrige l'ouverture sans carte et ajoute l'écran de panne ;
+aucune autre fonction ne change. La `0.9.1-lot5` (versionCode 11), livrée à la main le 30 décembre 2026, portait le même
+correctif, sans la dernière retouche de l'écran de panne : il s'ouvre maintenant sur ses boutons.
 
-### Corrigé
+### Vu sur le téléphone le 30 décembre 2026
 
-- **L'appli se fermait dès l'ouverture** quand la carte déjà choisie n'était pas branchée et qu'un fichier du SSD avait été
-  choisi autrefois pour l'essai Drive : elle prenait ce fichier pour une carte. Le défaut existait déjà dans la `0.7`.
-
-### Nouveau
-
-- Si l'appli tombe en panne, elle montre un écran avec un rapport à copier, au lieu de se fermer sans rien dire.
+- **L'appli se fermait à l'ouverture, carte choisie mais débranchée**, si un fichier du SSD avait un jour été choisi
+  dans l'essai d'envoi des Essais techniques. Ce fichier garde une autorisation en lecture seule, et la recherche de
+  la carte branchée le prenait pour une carte. Le défaut existait déjà en 0.7. Corrigé : seul un dossier peut être
+  une carte, et la recherche des supports ne peut plus fermer l'appli.
+- **Écran de panne** : si l'appli s'arrête quand même, elle affiche à la place du message d'Android « L'appli s'est
+  arrêtée », avec « Copier le rapport » et « Rouvrir l'appli ». Le rapport (version, téléphone, endroit du code)
+  reste sur le téléphone : rien n'est envoyé. Vu seulement en image rendue par les tests, jamais sur un téléphone.
+- Aucun essai sur ordinateur n'avait ouvert l'appli avec les données d'une version vraiment utilisée : quinze états
+  de départ d'une 0.7 le font désormais (`StartupFrom07Test`).
 
 ## 0.9.0-lot5 (versionCode 10)
 
-**Pas encore essayée sur un téléphone ni sur le Drive réels.** Contient tout le contenu de la `0.8.0-bilan`, ci-dessous, y
+**À ne plus installer : elle peut se fermer dès l'ouverture**, voir ci-dessus. Contient tout le contenu de la `0.8.0-bilan`, ci-dessous, y
 compris ses consignes de mise à jour. Essais : [lot 5](../docs/android-lot-5-essais.md), après l'essai de confiance.
 
 ### Nouveau

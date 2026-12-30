@@ -37,13 +37,8 @@ class CrashActivity : Activity() {
             spaced(24),
         )
         column.addView(button("Rouvrir l'appli") { reopen() }, spaced(8))
-        column.addView(
-            text(report, 12f).apply {
-                typeface = Typeface.MONOSPACE
-                setTextIsSelectable(true)
-            },
-            spaced(24),
-        )
+        // Pas sélectionnable : un texte sélectionnable prend la main, et l'écran s'ouvrirait sur lui, boutons hors de vue.
+        column.addView(text(report, 12f).apply { typeface = Typeface.MONOSPACE }, spaced(24))
         val scroll = ScrollView(this).apply {
             addView(column)
             // Android dessine derrière ses barres : le texte commence et finit entre elles.

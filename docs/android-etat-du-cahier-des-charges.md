@@ -2,7 +2,7 @@
 
 - **Date de la lecture :** 30 décembre 2026.
 - **Version lue :** branche `claudeju/festive-mccarthy-jvp4rc`, commit `a2c565d` ; puis, pour le lot 5 seulement, branche
-  `claude/nuit-lot5-integre`, version `0.9.1-lot5` (`versionCode` 11).
+  `claude/nuit-lot5-integre`, version `0.9.2-lot5` (`versionCode` 12).
 - **Méthode :** lecture du code de `android/core` et `android/app` et de leurs tests. Rien n'a été compilé ni
   essayé sur un téléphone pour ce document. Les essais à faire sont dans
   [`android-essais-telephone.md`](android-essais-telephone.md).
