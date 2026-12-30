@@ -50,6 +50,7 @@ import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.MessageLines
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.QuietAction
+import fr.julok.esamsauvegarde.ui.Rule
 import fr.julok.esamsauvegarde.ui.RunDetails
 import fr.julok.esamsauvegarde.ui.RunProgress
 import fr.julok.esamsauvegarde.ui.RunVerdict
@@ -187,6 +188,8 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             else if (operation == null && run?.outcome != null) RunVerdict(run)
             if (folded && large) summary()
             if (!folded) Supports(presence, free, pickCard, pickSsd, summed = false)
+            // Sans ce filet, « Cartes connues » semble faire partie de la dernière sauvegarde.
+            if (safety != null && ui.cards.isNotEmpty()) Rule()
             KnownCards(ui.cards)
             if (run?.outcome != null) RunDetails(run)
         }

@@ -78,7 +78,7 @@ internal fun RunProgress(state: RunState) = Column(Modifier.padding(bottom = 8.d
     ProgressBar(percent, if (state.needsAction) EsamColors.warning else EsamColors.accent)
     val detail = state.overall?.detail
         ?: if (state.bytesTotal > 0) "${formatBytes(state.bytesDone)} sur ${formatBytes(state.bytesTotal)}" else null
-    if (detail != null) Text(readable(detail), style = MaterialTheme.typography.titleMedium.tabular())
+    if (detail != null) Text(counts(detail), style = MaterialTheme.typography.titleMedium.tabular())
     if (!state.needsAction) {
         // Entre deux étapes, sans rien de précis à dire : rien, plutôt qu'un « En attente » qui inquiète.
         val step = if (state.phase == Phase.WAITING) state.message.ifBlank { null }

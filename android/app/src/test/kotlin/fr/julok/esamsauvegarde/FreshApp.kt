@@ -145,7 +145,6 @@ class FreshApp : ExternalResource() {
         )
         val TURNS = listOf(
             BackupModel::class.java to "turn", BackupModel::class.java to "watching", SendModel::class.java to "turn",
-            DeskModel::class.java to "turn",
             DriveEssay::class.java to "turn", SendJobService::class.java to "turn", UploadJobService::class.java to "turn",
         )
     }

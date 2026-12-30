@@ -517,6 +517,8 @@ class DeskScreensTest : PluggedScreens() {
         waitFor("Dolly et Max")
         tap("Dolly et Max")
         waitFor("DJI_0002_W.MP4")
+        // Affichée n'est pas encore libre : une action demandée tout de suite serait ignorée.
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.busy == null }
     }
 
     private fun selectSecond() {
@@ -542,6 +544,8 @@ class DeskScreensTest : PluggedScreens() {
     }
 
     private fun tap(text: String) {
+        // La liste d'un dossier s'affiche juste avant que l'appli soit libre : d'ici là, ses lignes sont inactives.
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.busy == null }
         val exact = SemanticsMatcher("est « $text »") { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.replace('\u00A0', ' ') == text } }
         if (screen.onAllNodes(exact).fetchSemanticsNodes().isEmpty()) reveal(text)
         val found = if (screen.onAllNodes(exact).fetchSemanticsNodes().isNotEmpty()) exact else contains(text)

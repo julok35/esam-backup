@@ -113,20 +113,6 @@ internal fun Body(text: String, color: Color = EsamColors.text) =
 internal fun Detail(text: String, color: Color = EsamColors.textSecondary) =
     Text(readable(text), color = color, style = MaterialTheme.typography.bodyMedium)
 
-/** Fond d'un groupe, cerné d'un trait : en plein soleil, la différence de fond ne se voit pas. */
-@Composable
-internal fun Modifier.panel(selected: Boolean = false): Modifier = this
-    .background(if (selected) EsamColors.selected else EsamColors.surface, PanelShape)
-    .border(if (selected) 2.dp else 1.dp, if (selected) EsamColors.accent else EsamColors.grid, PanelShape)
-
-/** Regroupe ce qui va ensemble. Ne jamais en mettre un dans un autre. */
-@Composable
-internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().panel().padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    content = content,
-)
-
 /** Retrait du texte dans le fond d'une ligne choisie ou touchée. La ligne déborde d'autant : son texte reste sur la verticale de l'écran. */
 internal val LINE_INSET = 12.dp
 
@@ -288,10 +274,6 @@ internal fun EmptyState(@DrawableRes icon: Int, title: String, text: String?) = 
     if (text != null) Body(text)
 }
 
-/** Une ligne qui s'ouvre, dossier ou fichier : la même partout, cernée d'un trait pour qu'on voie où finit chacune. */
-@Composable
-internal fun Modifier.rowPanel(selected: Boolean = false): Modifier = this.fillMaxWidth().clip(PanelShape).panel(selected)
-
 /** Dossier à ouvrir, ou à créer. */
 @Composable
 internal fun FolderRow(name: String, @DrawableRes icon: Int = R.drawable.ic_folder, enabled: Boolean = true, onOpen: () -> Unit) = Row(
@@ -425,6 +407,9 @@ internal fun files(count: Int) = "${number(count)} ${if (count > 1) "fichiers" e
 internal fun number(count: Int): String = String.format(Locale.ROOT, "%,d", count).replace(',', '\u00A0')
 
 /** Texte du moteur mis en forme pour l'écran, sans changer un mot : « 10 000 fichiers », et jamais « 0 » séparé de « échec ». */
+/** Un avancement, « 4 fichiers sur 84 · 1,5 Go sur 39 Go ». Le moteur écrit un tiret, gardé dans les notifications. */
+internal fun counts(text: String): String = readable(text.replace(" - ", " · "))
+
 internal fun readable(text: String): String = unbreakable(text).replace(FAILURES, "$1\u00A0$2").replace(LARGE_COUNT) {
     it.value.toIntOrNull()?.let(::number) ?: it.value
 }

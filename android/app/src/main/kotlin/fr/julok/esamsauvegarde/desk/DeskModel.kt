@@ -32,9 +32,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 internal data class DeskUi(
@@ -64,7 +64,6 @@ internal class DeskDrive(val client: DriveClient, val organizer: DriveOrganizer)
 
 internal object DeskModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val turn = Mutex()
     private val mutable = MutableStateFlow(DeskUi())
     private val http by lazy { DriveClient.newHttpClient() }
 
@@ -238,8 +237,8 @@ internal object DeskModel {
 
     /** Une action à la fois. [action] retourne ce qu'il faut dire, ou null. */
     private fun act(label: String, action: suspend () -> ActionMessage?) {
-        if (!turn.tryLock()) return
-        mutable.update { it.copy(busy = label, message = null, advice = null) }
+        // Occupé ou libre se lit et se change d'un seul coup : un bouton affiché actif n'ignore jamais un appui.
+        if (mutable.getAndUpdate { if (it.busy != null) it else it.copy(busy = label, message = null, advice = null) }.busy != null) return
         scope.launch {
             val message = try {
                 action()
@@ -251,7 +250,6 @@ internal object DeskModel {
                 problem("Action impossible (${e.javaClass.simpleName}). Réessayez.")
             }
             mutable.update { it.copy(busy = null, message = message) }
-            turn.unlock()
         }
     }
 

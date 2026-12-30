@@ -2,7 +2,10 @@
 package fr.julok.esamsauvegarde.send
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +38,7 @@ import fr.julok.esamsauvegarde.ui.InterventionFields
 import fr.julok.esamsauvegarde.ui.ListBody
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.Rule
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.SwitchLine
@@ -98,32 +103,38 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
             MainAction("Envoyer ici, ${formatBytes(plan.bytes)}", free, ui.busy) { SendModel.launch(context, mobile) }
         },
     ) {
-        ListBody(gap = 8.dp) {
-            ui.error?.let { item { Notice(it) } }
-            year?.let { (text, tone) -> item(key = "annee") { Notice(text, tone) } }
+        ListBody(gap = 0.dp) {
+            ui.error?.let { item { Box(Modifier.padding(bottom = 12.dp)) { Notice(it) } } }
+            year?.let { (text, tone) -> item(key = "annee") { Box(Modifier.padding(bottom = 16.dp)) { Notice(text, tone) } } }
             if (moving != null && moving.arrived > 0) {
                 item(key = "arrives") {
-                    Detail(
+                    Text(
                         if (moving.arrived > 1) "Les ${files(moving.arrived)} déjà arrivés restent dans l'ancien dossier « ${moving.from} » et ne sont pas renvoyés."
                         else "Le fichier déjà arrivé reste dans l'ancien dossier « ${moving.from} » et n'est pas renvoyé.",
+                        Modifier.padding(bottom = 16.dp), color = EsamColors.textSecondary, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
             item { Text((listOf("Google Drive") + ui.drivePath.map { it.name }).joinToString(" / "), style = MaterialTheme.typography.titleLarge) }
             if (ui.drivePath.size == 1) {
-                items(favorites, key = { "favori ${it.id}" }) { folder ->
+                itemsIndexed(favorites, key = { _, it -> "favori ${it.id}" }) { i, folder ->
+                    if (i > 0) Rule()
                     FolderRow("${folder.name} (favori)", enabled = free) { SendModel.openFavorite(context, folder.id) }
                 }
-                item { FolderRow("Nouvelle intervention", R.drawable.ic_create_folder, free) { onCreate(Creation.INTERVENTION) } }
+                item {
+                    if (favorites.isNotEmpty()) Rule()
+                    FolderRow("Nouvelle intervention", R.drawable.ic_create_folder, free) { onCreate(Creation.INTERVENTION) }
+                }
             }
             item { FolderRow("Nouveau dossier", R.drawable.ic_create_folder, free) { onCreate(Creation.FOLDER) } }
             items(shown, key = { it.id }) { folder: DriveItem ->
+                Rule()
                 FolderRow(folder.name, enabled = free) { SendModel.openDriveFolder(context, folder) }
             }
             if (shown.size < all.size) {
                 item(key = "suite") { FoldLine("Voir les ${all.size - shown.size} autres dossiers", false) { showAll = true } }
             }
-            item { Detail("Seuls les dossiers créés par l'appli et vos favoris apparaissent ici. Les favoris se choisissent dans « Ranger dans Drive ».") }
+            item { Box(Modifier.padding(top = 8.dp, bottom = 16.dp)) { Detail("Dossiers créés par l'appli et favoris seulement.") } }
             if (plan != null) {
                 item(key = "reseau") {
                     SwitchLine(

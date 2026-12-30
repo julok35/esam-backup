@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -36,6 +38,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
@@ -172,7 +175,17 @@ internal fun ScreenFrame(
 private fun Page(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
     content()
     SnackbarHost(LocalSnackbar.current, Modifier.align(Alignment.BottomCenter)) {
-        Snackbar(it, shape = ButtonShape, containerColor = EsamColors.text, contentColor = EsamColors.background)
+        Snackbar(
+            Modifier.padding(12.dp), shape = ButtonShape, containerColor = EsamColors.text, contentColor = EsamColors.background,
+            action = it.visuals.actionLabel?.let { label ->
+                {
+                    // Celui d'Android fait 40 dp : trop petit avec des gants.
+                    TextButton(it::performAction, Modifier.heightIn(min = 56.dp), colors = ButtonDefaults.textButtonColors(contentColor = EsamColors.band)) {
+                        Text(label, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            },
+        ) { Text(it.visuals.message) }
     }
 }
 

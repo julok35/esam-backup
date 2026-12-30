@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -37,16 +38,20 @@ import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EmptyState
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldLine
+import fr.julok.esamsauvegarde.ui.ICON_GAP
 import fr.julok.esamsauvegarde.ui.Ico
+import fr.julok.esamsauvegarde.ui.LINE_INSET
 import fr.julok.esamsauvegarde.ui.ListBody
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
 import fr.julok.esamsauvegarde.ui.RadioLine
+import fr.julok.esamsauvegarde.ui.Rule
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
+import fr.julok.esamsauvegarde.ui.line
+import fr.julok.esamsauvegarde.ui.meta
 import fr.julok.esamsauvegarde.ui.number
-import fr.julok.esamsauvegarde.ui.rowPanel
 
 @Composable
 internal fun BrowseScreen(ui: SendUi) {
@@ -70,9 +75,10 @@ internal fun BrowseScreen(ui: SendUi) {
             ) { SendModel.review(context) }
         },
     ) {
-        ListBody(gap = 8.dp) {
-            ui.error?.let { item { Notice(it) } }
-            if (ui.entries.isNotEmpty()) item { Detail("Cochez un dossier pour l'envoyer en entier, ou appuyez sur son nom pour l'ouvrir.") }
+        ListBody(gap = 0.dp) {
+            ui.error?.let { item { Box(Modifier.padding(bottom = 12.dp)) { Notice(it) } } }
+            if (ui.path.isNotEmpty()) item(key = "chemin") { Box(Modifier.padding(bottom = 8.dp)) { Detail("Dans ${(listOf(ssd) + ui.path.dropLast(1).map { it.name }).joinToString(" / ")}") } }
+            if (ui.entries.isNotEmpty()) item { Box(Modifier.padding(bottom = 4.dp)) { Detail("Cochez un dossier pour l'envoyer en entier, ou appuyez sur son nom pour l'ouvrir.") } }
             else if (free && ui.error == null) item { EmptyState(R.drawable.ic_folder, "Ce dossier est vide", "Revenez en arrière pour en choisir un autre.") }
             if (ui.entries.size > 1) {
                 item(key = "tout") {
@@ -80,9 +86,11 @@ internal fun BrowseScreen(ui: SendUi) {
                     CheckLine("Tout sélectionner", null, all, { SendModel.chooseAll(!all) })
                 }
             }
-            items(ui.entries, key = { it.id }) { EntryLine(it, it.id in ui.chosen, free) }
-            if (ui.path.isNotEmpty()) {
-                item(key = "chemin") { Detail("Emplacement : $ssd / ${ui.path.joinToString(" / ") { it.name }}") }
+            itemsIndexed(ui.entries, key = { _, it -> it.id }) { i, entry ->
+                // Le fond d'une ligne choisie sépare déjà.
+                val quiet = entry.id !in ui.chosen && ui.entries.getOrNull(i - 1)?.id !in ui.chosen
+                if (quiet && (i > 0 || ui.entries.size > 1)) Rule()
+                EntryLine(entry, entry.id in ui.chosen, free)
             }
         }
     }
@@ -92,17 +100,17 @@ internal fun BrowseScreen(ui: SendUi) {
 @Composable
 private fun EntryLine(entry: LocalEntry, chosen: Boolean, free: Boolean) {
     val context = LocalContext.current
-    Row(Modifier.rowPanel(chosen), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.line(chosen), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(56.dp).toggleable(chosen, role = Role.Checkbox) { SendModel.toggle(entry) }
+            Modifier.size(width = 24.dp + LINE_INSET * 2, height = 60.dp).toggleable(chosen, role = Role.Checkbox) { SendModel.toggle(entry) }
                 .semantics { contentDescription = "Choisir ${entry.name}" },
             contentAlignment = Alignment.Center,
         ) { Checkbox(chosen, onCheckedChange = null) }
         Row(
             Modifier.weight(1f).clickable(enabled = free) { if (entry.isFolder) SendModel.openFolder(context, entry) else SendModel.toggle(entry) }
-                .heightIn(min = 56.dp).padding(end = 16.dp, top = 12.dp, bottom = 12.dp),
+                .heightIn(min = 60.dp).padding(end = LINE_INSET, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
         ) {
             Ico(if (entry.isFolder) R.drawable.ic_folder else R.drawable.ic_file, tint = if (entry.isFolder) EsamColors.accent else EsamColors.textSecondary)
             Text(entry.name, Modifier.weight(1f), style = if (entry.isFolder) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
@@ -128,7 +136,7 @@ internal fun ReviewScreen(ui: SendUi) {
         ListBody {
             ui.error?.let { item { Notice(it) } }
             item { Text(plan.title, color = EsamColors.text, style = MaterialTheme.typography.titleLarge) }
-            item { Text("${files(final.files.size)}, ${formatBytes(final.bytes)}", style = MaterialTheme.typography.headlineMedium) }
+            item { Text(meta(files(final.files.size), formatBytes(final.bytes)), style = MaterialTheme.typography.headlineMedium) }
             if (plan.incomplete.isNotEmpty()) {
                 item {
                     Notice(

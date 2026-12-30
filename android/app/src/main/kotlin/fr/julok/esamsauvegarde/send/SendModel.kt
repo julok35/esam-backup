@@ -16,6 +16,7 @@ import fr.julok.esamsauvegarde.core.naming.parseInterventionName
 import fr.julok.esamsauvegarde.core.queue.FolderMode
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.LocalEntry
+import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.SendPlan
 import fr.julok.esamsauvegarde.core.queue.TargetFolder
@@ -392,9 +393,18 @@ internal object SendModel {
         schedule(context, queue)
     }
 
-    fun remove(context: Context, id: Long) = act("Retrait de la file...") {
-        QueueStore.get(context).remove(setOf(id))
+    /** [onRemoved] reçoit le fichier une fois son retrait enregistré, pour pouvoir l'annuler. */
+    fun remove(context: Context, id: Long, onRemoved: (QueueItem) -> Unit) = act("Retrait de la file...") {
+        QueueStore.get(context).remove(setOf(id)).firstOrNull()?.let(onRemoved)
         null
+    }
+
+    /** Remet un fichier retiré il y a quelques secondes. L'envoi a pu se terminer sans lui : il repart, sauf en pause. */
+    fun restore(context: Context, item: QueueItem) = act("Remise dans la file...", wait = true) {
+        val queue = QueueStore.get(context)
+        if (!queue.restore(item)) return@act "La file a changé entre-temps : ce fichier n'y a pas été remis. Il est sur le SSD, vous pouvez le choisir de nouveau."
+        val settings = queue.state.value.settings
+        if (item.status != ItemStatus.PENDING || settings.paused || settings.blockedBy != null) null else schedule(context, queue)
     }
 
     /** Oublie toute la file. Rien n'est supprimé, ni sur le SSD ni sur Drive. */
@@ -419,10 +429,15 @@ internal object SendModel {
     private fun google(context: Context) = DriveClient(GoogleAuth(context)) { http }
 
     /** Une action à la fois. [action] retourne un message d'erreur, ou null. */
-    private fun act(label: String, action: suspend () -> String?) {
-        if (!turn.tryLock()) return
-        mutable.update { it.copy(busy = label, error = null) }
+    /** [wait] : attend la fin de l'action en cours au lieu d'être ignorée. Pour un geste qui ne pourra pas être refait. */
+    private fun act(label: String, wait: Boolean = false, action: suspend () -> String?) {
+        if (!wait && !turn.tryLock()) return
+        if (!wait) mutable.update { it.copy(busy = label, error = null) }
         scope.launch {
+            if (wait) {
+                turn.lock()
+                mutable.update { it.copy(busy = label, error = null) }
+            }
             val problem = try {
                 action()
             } catch (e: StorageException) {
