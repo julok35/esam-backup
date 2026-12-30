@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
@@ -44,12 +42,13 @@ import fr.julok.esamsauvegarde.ui.ConfirmDialog
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EmptyState
 import fr.julok.esamsauvegarde.ui.EsamColors
+import fr.julok.esamsauvegarde.ui.Group
+import fr.julok.esamsauvegarde.ui.ICON_GAP
 import fr.julok.esamsauvegarde.ui.InterventionName
 import fr.julok.esamsauvegarde.ui.LeadIcon
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.MessageLines
 import fr.julok.esamsauvegarde.ui.Notice
-import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.RunDetails
 import fr.julok.esamsauvegarde.ui.RunProgress
@@ -60,7 +59,6 @@ import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.SectionTitle
 import fr.julok.esamsauvegarde.ui.StopAction
 import fr.julok.esamsauvegarde.ui.Tone
-import fr.julok.esamsauvegarde.ui.Verdict
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.icon
 import fr.julok.esamsauvegarde.ui.of
@@ -116,8 +114,9 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
             if (departure?.needsAction == true && run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
             // La consigne avant le nom du dossier : elle se lit avant de verrouiller, et ne doit pas passer sous le bouton.
             if (!run.needsAction) {
-                Body(
-                    (if (departure is Departure.Checked && !departure.needsAction) "" else "Laissez la carte et le SSD branchés. ") +
+                // La consigne seule, puis ce qui rassure : elle ne se perd pas au milieu d'un paragraphe.
+                if (departure !is Departure.Checked || departure.needsAction) Body("Laissez la carte et le SSD branchés.")
+                Detail(
                         // Sans l'accord d'Android, aucun son ne viendra : ne pas en promettre un.
                         (if (!notified) "Revenez voir ici : les notifications sont coupées, aucun son n'annoncera la fin."
                         else (if (departure is Departure.Checking) "Un son" else "Vous pouvez verrouiller le téléphone : un son") + " annoncera la fin de la copie.") +
@@ -130,7 +129,7 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
                 if (!notified) SecondaryAction("Autoriser les notifications") { openNotificationSettings(context) }
             }
             if (operation != null) {
-                Panel { InterventionName(operation.target.intervention, operation.target.source) }
+                InterventionName(operation.target.intervention, operation.target.source)
             }
             RunDetails(run)
         }
@@ -159,7 +158,7 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             if (running) Notice("Un essai technique est en cours. La sauvegarde sera possible ensuite.", Tone.INFO)
             SupportQuestion()
             if (!supports.hasCard && !supports.hasSsd && supports.error == null && supports.ssdQuestion == null && !supports.checking) {
-                EmptyState(R.drawable.ic_sd_card, "Pour commencer", "Branchez la carte et le SSD, puis choisissez la carte, et ensuite le SSD. La carte est seulement lue : rien n'y est écrit ni effacé.")
+                EmptyState(R.drawable.ic_sd_card, "Pour commencer", "Branchez la carte et le SSD, puis choisissez-les. La carte est seulement lue : rien n'y est écrit ni effacé.")
             }
             val safety = operation?.safety
             val departure = ui.departure
@@ -241,7 +240,7 @@ private fun Abandon(enabled: Boolean, onForget: () -> Unit) {
     if (confirming) {
         ConfirmDialog(
             "Abandonner ?",
-            "Vous ne pourrez plus la reprendre. Les fichiers déjà copiés restent sur le SSD. La carte n'est pas sauvegardée en entier : ne la formatez pas.",
+            "Vous ne pourrez plus la reprendre, mais les fichiers déjà copiés restent sur le SSD. Ne formatez pas la carte : elle n'est pas sauvegardée en entier.",
             "Abandonner", onForget, { confirming = false }, dismiss = "Garder",
         )
     }
@@ -252,8 +251,9 @@ private fun Interrupted(operation: Operation, run: RunState?, otherCard: Boolean
     // Le moteur le dit au bilan, qui n'existe pas encore ici : même phrase.
     val advice = CardSafety(complete = false, saved = 0).advice
     if (!answered) answerOf(advice, Tone.WARNING).let { (answer, reason) -> Answer(answer, Tone.WARNING, reason) }
-    Panel {
-        Verdict("Sauvegarde interrompue", Tone.WARNING)
+    // Pas de second triangle : l'alerte est déjà en tête d'écran.
+    SectionTitle("Sauvegarde interrompue")
+    Group {
         InterventionName(operation.target.intervention, operation.target.source)
         // La réponse en tête d'écran parle de la carte branchée, pas forcément de celle-ci.
         if (answered) MessageLines(listOf(advice))
@@ -275,9 +275,8 @@ private fun LastBackup(ui: BackupUi, card: PluggedCard, operation: Operation, sa
     // Vert seulement si la carte et le SSD branchés viennent de le confirmer. Sinon, c'est un souvenir.
     val copies = if (isPlugged) plugged.balance.copies else 0
     SectionTitle(if (otherCard) "Dernière sauvegarde : une autre carte" else "Dernière sauvegarde")
-    Panel {
+    Group {
         InterventionName(operation.target.intervention, operation.target.source)
-        HorizontalDivider(color = EsamColors.grid)
         if (copies == 0) Detail("Au dernier contrôle :")
         CopyPlace(
             "SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}",
@@ -302,7 +301,7 @@ private fun awayAdvice(operation: Operation, safety: CardSafety, cards: List<Car
 
 @Composable
 private fun CopyPlace(text: String, tone: Tone, detail: String? = null) =
-    Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(ICON_GAP)) {
         LeadIcon(tone.icon, EsamColors.of(tone))
         Column(Modifier.weight(1f)) {
             Body(text)

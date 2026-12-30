@@ -248,9 +248,9 @@ abstract class PluggedScreens {
         shown.any { text in it.replace('\u00A0', ' ') }
     }
 
-    /** « Branché », suivi de la place libre une fois l'index écrit. Avec un bilan, les supports tiennent en une ligne. */
+    /** « SSD · Branché », suivi de la place libre une fois l'index écrit. Avec un bilan, les supports tiennent en une ligne. */
     protected fun waitForSsd() = screen.waitUntil(20_000) {
-        listOf(hasText("Branché"), contains("Branché :"), hasText("Carte et SSD branchés"), hasText("Carte pas branchée"))
+        listOf(hasText("Branché"), contains("· Branché"), hasText("Carte et SSD branchés"), hasText("Carte pas branchée"))
             .any { screen.onAllNodes(it).fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -291,7 +291,8 @@ class ScreensTest : PluggedScreens() {
         BackupMemory(context).rememberSource("Kévin")
         BackupMemory(context).rememberSource("Drone M30T")
         refresh()
-        waitFor("Branchée")
+        // La carte est lue juste après : l'image montre le bilan, pas l'attente.
+        waitFor("Aucun fichier de cette carte")
         shot("carte-1-prete")
         screen.onNodeWithText("Analyser la carte").performClick()
         waitFor("3 fichiers à copier")
@@ -565,7 +566,7 @@ class HardScreensTest : PluggedScreens() {
         showBackup(target, null)
         waitFor("Abandonner cette sauvegarde")
         screen.onNodeWithText("Abandonner cette sauvegarde").performClick()
-        waitFor("ne la formatez pas")
+        waitFor("Ne formatez pas la carte")
         shot("dur-abandon")
         screen.onNodeWithText("Garder").performClick()
         waitFor("Sauvegarde interrompue")

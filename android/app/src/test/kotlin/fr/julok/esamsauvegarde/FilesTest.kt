@@ -293,7 +293,7 @@ class FilesTest {
         shot("$prefix-4-legende")
         screen.onNodeWithText("Fermer").performClick()
         screen.onNodeWithContentDescription("Retour").performClick()
-        waitFor("Emplacement : Carte SD Julien / DCIM")
+        waitFor("Dans Carte SD Julien")
     }
 
     /** Un signe neutre avant la première copie, jamais une coche ni une croix. Décision de Julok du 30 décembre 2026. */

@@ -30,6 +30,7 @@ import fr.julok.esamsauvegarde.copy.rememberPresence
 import fr.julok.esamsauvegarde.copy.rememberSsdPicker
 import fr.julok.esamsauvegarde.core.metrics.batteryWarning
 import fr.julok.esamsauvegarde.core.metrics.isBatteryLow
+import fr.julok.esamsauvegarde.core.presence.Place as FilePlace
 import fr.julok.esamsauvegarde.drive.DriveConnection
 import fr.julok.esamsauvegarde.run.DeviceProbe
 import fr.julok.esamsauvegarde.run.RunHub
@@ -48,27 +49,26 @@ internal fun SettingsScreen(onBack: () -> Unit, onEssays: () -> Unit) {
             if (!free) Notice("Un travail est en cours : ces réglages se changent une fois qu'il est terminé.", Tone.INFO)
             // En tête : ses réponses sont fixes en bas, elle doit se lire sans défiler.
             SupportQuestion()
-            SectionTitle("SSD")
-            Panel { SsdLine(presence, free, pickSsd) }
-            SectionTitle("Drive")
+            SectionTitle(FilePlace.SSD.label)
+            SsdLine(presence, free, titled = false, pickSsd)
+            SectionTitle(FilePlace.DRIVE.label)
             DriveConnection(free)
             SectionTitle("Notifications")
-            Panel {
-                if (rememberNotificationsAllowed()) Body("Autorisées : un son annonce la fin d'une copie, ou ce qu'il faut faire.")
+            Group {
+                if (rememberNotificationsAllowed()) Body("Un son annonce la fin et les problèmes.")
                 else {
                     StatusLine("Coupées : rien n'annoncera la fin d'une copie.", Tone.WARNING)
                     SecondaryAction("Autoriser les notifications") { openNotificationSettings(context) }
                 }
             }
             BatteryState()
-            SectionTitle("Autres")
             Row(
-                Modifier.rowPanel().clickable(role = Role.Button, onClick = onEssays).heightIn(min = 64.dp).padding(16.dp),
+                Modifier.padding(top = 12.dp).line().clickable(role = Role.Button, onClick = onEssays).heightIn(min = 56.dp).padding(horizontal = LINE_INSET, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Essais techniques", color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
-                    Detail("Copie et envoi d'un seul gros fichier, pour mesurer la vitesse.")
+                    Detail("Mesurer la vitesse avec un gros fichier.")
                 }
                 Ico(R.drawable.ic_chevron_right, tint = EsamColors.textSecondary)
             }
@@ -93,7 +93,7 @@ private fun BatteryState() {
     }
     val (percent, charging) = battery ?: return
     SectionTitle("Batterie")
-    Panel {
+    Group(gap = 0.dp) {
         if (isBatteryLow(percent, charging)) StatusLine(batteryWarning(percent), Tone.WARNING)
         else {
             Body("$percent %" + when (charging) { true -> ", en charge"; false -> ", sans recharge"; null -> "" })

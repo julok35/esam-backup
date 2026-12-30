@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -49,14 +49,18 @@ import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FoldSign
 import fr.julok.esamsauvegarde.ui.Folded
 import fr.julok.esamsauvegarde.ui.FolderRow
+import fr.julok.esamsauvegarde.ui.LINE_INSET
 import fr.julok.esamsauvegarde.ui.ListBody
 import fr.julok.esamsauvegarde.ui.Loading
 import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.Rule
 import fr.julok.esamsauvegarde.ui.ScreenFrame
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.Title
 import fr.julok.esamsauvegarde.ui.Tone
-import fr.julok.esamsauvegarde.ui.rowPanel
+import fr.julok.esamsauvegarde.ui.line
+import fr.julok.esamsauvegarde.ui.readable
+import fr.julok.esamsauvegarde.ui.tabular
 import kotlinx.coroutines.delay
 
 private const val WATCH_MS = 5_000L
@@ -94,17 +98,23 @@ internal fun FilesScreen() {
     LaunchedEffect(ui.path) { list.scrollToItem(0) }
     val name = names[ui.place] ?: SupportNames.fallback(ui.place)
     ScreenFrame(
-        ui.path.lastOrNull()?.name ?: "Fichiers", if (ui.path.isEmpty()) null else FilesModel::back, name = ui.path.isNotEmpty(),
+        ui.path.lastOrNull()?.name ?: "Fichiers", if (ui.path.isEmpty()) null else FilesModel::back, name = ui.path.isNotEmpty(), level = ui.path.size,
         action = { Actions(ui.loading.isEmpty()) },
     ) {
-        ListBody(list, gap = 8.dp) {
+        ListBody(list, gap = 0.dp) {
             // Dans un dossier, l'emplacement suffit : la place va aux fichiers. Le retour ramène au choix du support.
             if (ui.path.isEmpty()) item(key = "supports") {
                 SupportsChoice(ui.place, { if (it in ui.loading) "Lecture..." else if (it in ui.problems) "Non lu" else null }, FilesModel::show)
             }
             item(key = "messages") { Messages(ui, name) }
-            items(ui.folders, key = { "dossier:${it.key}" }) { FolderRow(it.name) { FilesModel.open(it) } }
-            items(ui.rows, key = { "fichier:${it.file.key}" }) { FileLine(it, names, phase) }
+            itemsIndexed(ui.folders, key = { _, it -> "dossier:${it.key}" }) { i, folder ->
+                if (i > 0) Rule()
+                FolderRow(folder.name) { FilesModel.open(folder) }
+            }
+            itemsIndexed(ui.rows, key = { _, it -> "fichier:${it.file.key}" }) { i, row ->
+                if (i > 0 || ui.folders.isNotEmpty()) Rule()
+                FileLine(row, names, phase)
+            }
         }
     }
 }
@@ -134,15 +144,15 @@ private fun Actions(free: Boolean) {
 }
 
 @Composable
-private fun Messages(ui: FilesUi, name: String) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Messages(ui: FilesUi, name: String) = Column(Modifier.padding(top = if (ui.path.isEmpty()) 12.dp else 0.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val problem = ui.problems[ui.place]
     if (problem != null) Notice(problem, Tone.WARNING)
-    else if (ui.path.isNotEmpty()) Detail("Emplacement : ${(listOf(name) + ui.path.map { it.name }).joinToString(" / ")}")
+    else if (ui.path.isNotEmpty()) Detail((listOf(name) + ui.path.dropLast(1).map { it.name }).joinToString(" / ", prefix = "Dans "))
     if (ui.unreadable.isNotEmpty()) {
         Notice("Illisible sur la carte : ${ui.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis appuyez sur « Actualiser ».")
     }
     if (ui.place == Place.DRIVE && problem == null) {
-        Detail("Google ne montre ici que ce que l'appli a envoyé ou créé. Un fichier envoyé autrement n'apparaît pas.")
+        Detail("Seuls les fichiers envoyés par l'appli apparaissent.")
     }
     if (ui.isEmpty && ui.place !in ui.loading && problem == null) EmptyState(R.drawable.ic_folder, "Aucun fichier ici", null)
     if (ui.isEmpty && ui.place in ui.loading && problem == null) Loading("Lecture en cours...")
@@ -153,7 +163,7 @@ private fun Messages(ui: FilesUi, name: String) = Column(verticalArrangement = A
 private fun FileLine(row: SeenRow, names: Map<Place, String>, phase: State<Float>) {
     var open by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.rowPanel().clickable(onClickLabel = if (open) "Masquer le détail" else "Voir le détail") { open = !open }.padding(16.dp),
+        Modifier.line().clickable(onClickLabel = if (open) "Masquer le détail" else "Voir le détail") { open = !open }.padding(horizontal = LINE_INSET, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -162,8 +172,9 @@ private fun FileLine(row: SeenRow, names: Map<Place, String>, phase: State<Float
         }
         // Police agrandie : les voyants passent à la ligne au lieu d'être coupés.
         FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Detail(formatBytes(row.file.size))
             PresenceLights(row.presences, phase)
+            // Au bord droit, chiffres de même largeur : les tailles se comparent d'une ligne à l'autre.
+            Text(readable(formatBytes(row.file.size)), color = EsamColors.textSecondary, style = MaterialTheme.typography.bodyMedium.tabular())
         }
         Folded(open) {
             for ((place, presence) in row.presences) {

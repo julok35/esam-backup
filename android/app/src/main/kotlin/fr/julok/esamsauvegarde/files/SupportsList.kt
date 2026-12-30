@@ -1,15 +1,13 @@
 // Carte, disque dur et cloud, chacun avec le nom de celui que l'utilisateur a choisi.
 package fr.julok.esamsauvegarde.files
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -18,8 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -30,8 +26,10 @@ import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
-import fr.julok.esamsauvegarde.ui.PanelShape
-import fr.julok.esamsauvegarde.ui.panel
+import fr.julok.esamsauvegarde.ui.LINE_INSET
+import fr.julok.esamsauvegarde.ui.RadioText
+import fr.julok.esamsauvegarde.ui.line
+import fr.julok.esamsauvegarde.ui.meta
 
 /** Nom de chaque support choisi. Absent : pas encore choisi. */
 @Composable
@@ -56,28 +54,26 @@ private fun notChosen(place: Place): String = when (place) {
 @Composable
 internal fun SupportsChoice(selected: Place, note: (Place) -> String?, onSelect: (Place) -> Unit) {
     val names = supportNames()
-    Column(Modifier.selectableGroup().clip(PanelShape).panel()) {
+    Column(Modifier.selectableGroup(), Arrangement.spacedBy(4.dp)) {
         for (place in Place.entries) {
             val chosen = place == selected
-            if (place.ordinal > 0) HorizontalDivider(color = EsamColors.grid)
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                    .background(if (chosen) EsamColors.selected else Color.Transparent)
-                    .selectable(chosen, role = Role.RadioButton) { onSelect(place) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.line(chosen).selectable(chosen, role = Role.RadioButton) { onSelect(place) }
+                    .heightIn(min = 56.dp).padding(horizontal = LINE_INSET, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(chosen, onClick = null)
-                SupportText(place, names[place], Modifier.weight(1f).padding(start = 16.dp), names[place]?.let { note(place) })
+                RadioText(chosen) { SupportText(place, names[place], names[place]?.let { note(place) }) }
             }
         }
     }
 }
 
 @Composable
-private fun SupportText(place: Place, name: String?, modifier: Modifier, note: String? = null) = Column(modifier) {
+private fun SupportText(place: Place, name: String?, note: String?) {
     Text(place.label, style = MaterialTheme.typography.titleMedium)
     if (name == null) Detail(notChosen(place))
-    else if (SupportNames.addsToLabel(place, name)) Detail(if (name == SupportNames.fallback(Place.SSD)) name else unbreakable("« $name »"), EsamColors.text)
-    if (note != null) Detail(note)
+    else {
+        val shown = if (!SupportNames.addsToLabel(place, name)) null else if (name == SupportNames.fallback(Place.SSD)) name else unbreakable("« $name »")
+        meta(shown, note).takeIf { it.isNotEmpty() }?.let { Detail(it, EsamColors.text) }
+    }
 }

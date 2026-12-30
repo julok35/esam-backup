@@ -35,6 +35,8 @@ import fr.julok.esamsauvegarde.core.presence.Tint
 import fr.julok.esamsauvegarde.core.presence.lamp
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.EsamPalette
+import fr.julok.esamsauvegarde.ui.ICON_GAP
+import fr.julok.esamsauvegarde.ui.line
 
 private fun EsamPalette.of(tint: Tint): Color = when (tint) {
     Tint.GREEN -> success
@@ -59,7 +61,7 @@ private val Signal.meaning: String
     get() = when (this) {
         Signal.CONFORM -> "présent et conforme"
         Signal.NOT_YET -> "pas encore copié"
-        Signal.ABSENT -> "pas présent"
+        Signal.ABSENT -> "absent alors qu'il devrait y être"
         Signal.TRANSFERRING -> "copie ou envoi en cours"
         Signal.CHECKING -> "contrôle de conformité en cours"
         Signal.UNPROVEN -> "présent, conformité jamais contrôlée"
@@ -121,9 +123,9 @@ internal fun Legend() {
     val phase = blinkPhase(moving = true)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (signal in Signal.entries) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row {
                 Light(signal, phase)
-                Text(signal.meaning.replaceFirstChar { it.uppercase() }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                Text(signal.meaning.replaceFirstChar { it.uppercase() }, Modifier.padding(start = ICON_GAP), color = EsamColors.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
