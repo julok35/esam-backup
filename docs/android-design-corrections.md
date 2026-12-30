@@ -206,7 +206,10 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 | P2 Chemin sous la liste, avec le dossier déjà en titre (R6, R12) | En tête, sans le répéter | `envoi-2-choix` |
 | P2 Compte écrit « 1 fichier sur 3 - 4,2 Go » (R6) | Points médians à l'écran ; notifications inchangées | `carte-4-en-cours`, `envoi-dix-mille` |
 | P2 Bandeau de l'envoi : fond et trait (R1) | Trait seul, comme la zone du bouton | `envoi-dix-mille` |
-| P2 Où finit « Dernière sauvegarde » ne se voyait plus (R1) | L'espace ne suffisait pas : un filet avant « Cartes connues » | `carte-7-bilan` |
+| P2 Où finit « Dernière sauvegarde » ne se voyait plus (R1) | L'espace ne suffisait pas : un filet juste dessous, aussi en très grands caractères | `carte-7-bilan`, `double-police-1b-cartes-connues` |
+| P2 Consigne « Cochez un dossier... ou appuyez sur son nom... » (R6) | Retirée : la case, la flèche et le bouton « Cochez ce qu'il faut envoyer » le disent | `envoi-2-choix` |
+| P2 Bande « Annuler » : marge de 12 dp, bouton de 56 dp, bouton à côté du texte en très grands caractères (R5, R8) | Marge de la page, 60 dp, bouton sous le texte au-delà de 130 % ; un essai vérifie qu'elle ne couvre pas l'action principale | `envoi-retrait-1-annuler`, `envoi-retrait-3-police-2` |
+| P2 Trois points d'un fichier à 16 dp du bord (R5) | Au bord droit | `envoi-echecs-1-haut` |
 | P2 Nom et état d'un support sur trois lignes (R6) | « SSD · Branché · 34,4 Go libres » | `etat-supports-ouverts` |
 | P2 Icône à 12 ou 16 dp du texte, au milieu de trois lignes (R9) | 8 dp, sur la première ligne | `carte-1-prete`, `etat-essais-police-2` |
 | P2 Interlignes de 17 à 38 sp sans rapport (R10) | Tous multiples de 4 | `Theme.kt` |
@@ -215,6 +218,33 @@ Images : `captures-design/apres-regles/`, à comparer avec `avant/` et `apres/`.
 | P2 Couleur de marque écrite dans les boutons et les onglets (R13) | Rôles `primary` et `onPrimary` de la palette | `Theme.kt`, `Components.kt` |
 | P2 Fenêtre « Abandonner ? » de quatre phrases (R6) | Deux phrases, les trois conséquences gardées (R7) | `dur-abandon` |
 | P2 Légende « Pas présent », moins précise que le cahier des charges (R7) | « Absent alors qu'il devrait y être » | `fichiers-4-legende` |
+
+### Les trois états, image par image
+
+Même nom dans `avant/`, `apres/` et `apres-regles/`.
+
+| Image | Avant | Après impeccable | Après règles |
+|---|---|---|---|
+| `carte-1-prete` | Aucune réponse sur la carte | « Ne pas formater » en tête, supports encadrés | Supports sans cadre, nom et état sur une ligne |
+| `carte-2-analysee` | Quatre cadres empilés | Conseil sur l'intervention existante | Plus de cadre, un seul fond : l'intervention choisie |
+| `carte-4-en-cours` | Consignes dispersées | Consigne sous l'avancement | Points médians, bloc sans cadre |
+| `carte-6-interrompue` | Deux triangles, supports sur dix lignes | Supports repliés | Un seul triangle, « Sauvegarde interrompue » en titre |
+| `carte-7-bilan`, `carte-8-deux-copies` | Réponse noyée dans les blocs | Réponse en grand | Seule la réponse est encadrée ; un filet finit la dernière sauvegarde |
+| `dur-question-ssd`, `dur-ssd-plein` | Texte long | Question, puis deux réponses | Boutons de même hauteur |
+| `envoi-abime`, `envoi-cours-3-ssd` | État loin du pourcentage | État à côté du pourcentage | Bandeau sans fond, icône à 8 dp |
+| `envoi-dix-mille`, `envoi-echecs-1-haut` | Causes hors de l'écran | Cause et conseil visibles d'emblée | Compte à points médians, signe des actions au bord droit |
+| `envoi-recopier` | Relance inutile proposée | « Ouvrir l'onglet Carte » | « incomplet » dit une fois, manque sans cadre |
+| `essais` | Étapes sans explication | Ce qui manque est écrit | Choix sans cadre |
+| `etat-fichiers-ssd` | Source, temporaire, définitif | Carte, Disque dur, Cloud | Choix et dossiers sur la même verticale, sans cadre |
+| `etat-historique-ouvert` | Vert pour une seule copie | Neutre, rangé par jour | Filets, plus de cadre |
+| `premier-1-carte`, `premier-2-envoi` | Pas de premier geste clair | Ce qu'il faut faire d'abord | Même hauteur de boutons, textes à gauche |
+| `raccord-1-autre-carte`, `raccord-9-rien-deux-copies` | Doute sur la carte concernée | Carte nommée | Un seul signe par carte |
+| `raccord-10-depart-avertissement`, `raccord-16-police-2` | Texte coupé en grande police | Titre court, raison dessous | Information neutre sans trait |
+| `reglages` | Une icône seule, « Autres » | Notifications ajoutées | Quatre rubriques sans cadre, noms des supports en titre |
+
+Ajoutées dans `apres-regles/` : détail et légende des fichiers, historique, cartes connues, fenêtre « Abandonner ? »,
+choix des fichiers, dossier d'arrivée, retrait annulable, thème clair, très grands caractères, téléphone couché et
+grande largeur.
 
 ### L'exercice du retrait
 
