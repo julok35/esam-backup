@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -140,6 +141,44 @@ class DeskScreensTest : PluggedScreens() {
     @Config(fontScale = 2f)
     fun `ranger en tres grands caracteres`() = tidy("police-200")
 
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp-port-night-xhdpi")
+    fun `ranger sur une tablette`() = tidy("large")
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-night-xhdpi")
+    fun `ranger telephone couche`() = tidy("paysage")
+
+    @Test
+    @Config(qualifiers = "+notnight", fontScale = 2f)
+    fun `confirmation de corbeille en tres grands caracteres et en plein jour`() {
+        savedTwice()
+        selectSecond()
+        tap("Corbeille")
+        waitFor("repasse à « Ne pas formater »")
+        shot("rangement-5-corbeille-jour-police-200")
+        screen.onNodeWithText("Garder dans Drive").assertIsDisplayed().performClick()
+        assertNothingAsked()
+    }
+
+    @Test
+    fun `dossier de l'annee passee, rappel dans l'onglet Envoi`() {
+        DriveSettingsStore.get(context).update { it.copy(folder = DriveFolder("vieux", "2020", "d"), consentAtMs = System.currentTimeMillis()) }
+        tap("Envoi")
+        waitFor("2020")
+        shot("envoi-rappel-annee")
+    }
+
+    @Test
+    fun `Drive pas connecte, le rangement mene a l'onglet Envoi`() {
+        openDesk()
+        DriveSettingsStore.get(context).update { it.copy(email = null, folder = null) }
+        waitFor("Drive n'est pas connecté")
+        shot("rangement-15-pas-connecte")
+        screen.onNodeWithText("Ouvrir l'onglet Envoi").performClick()
+        screen.waitUntil(WAIT_MS) { screen.onAllNodes(contains("Connectez-vous d'abord")).fetchSemanticsNodes().isEmpty() }
+    }
+
     private fun tidy(look: String) {
         openDesk()
         button("Ouvrez un dossier ou cherchez").assertIsNotEnabled()
@@ -260,7 +299,7 @@ class DeskScreensTest : PluggedScreens() {
         refuses = true
         selectSecond()
         confirmTrash()
-        waitFor("0 fichier mis à la corbeille de Drive.")
+        waitFor("Aucun fichier mis à la corbeille de Drive.")
         waitFor("Ne pas formater la carte d'origine avant un nouvel envoi vérifié.")
         shot("rangement-12-corbeille-refusee")
         assertFalse(entries.getValue("b2").trashed)

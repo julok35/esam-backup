@@ -148,9 +148,9 @@ private fun HistoryLine(entry: JournalEntry, running: Boolean, open: Boolean, on
                 outcomeGap(outcome)?.let { Body(it) }
                 MessageLines(withoutFormatPermission(summary.message).lines())
             }
-            if (stats != null) Detail("Vitesse moyenne : ${formatRate(stats.averageSpeed)}, maximum : ${formatRate(stats.maxSpeed)}")
             Detail(
                 listOfNotNull(
+                    stats?.let { "Vitesse moyenne : ${formatRate(it.averageSpeed)}" }, stats?.let { "Vitesse maximale : ${formatRate(it.maxSpeed)}" },
                     "Durée : ${formatDuration(summary.lastElapsedMs)}",
                     // Déjà sous le nom de l'intervention.
                     summary.source.takeIf { subject == null }?.let { "Appareil : $it" },

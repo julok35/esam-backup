@@ -105,7 +105,7 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
     ) {
         ListBody(gap = 0.dp) {
             ui.error?.let { item { Box(Modifier.padding(bottom = 12.dp)) { Notice(it) } } }
-            year?.let { (text, tone) -> item(key = "annee") { Box(Modifier.padding(bottom = 16.dp)) { Notice(text, tone) } } }
+            // « Ne formatez pas » passe avant la remarque sur l'année.
             if (moving != null && (moving.arrived > 0 || danger(moving) != null)) {
                 item(key = "arrives") {
                     danger(moving)?.let { Box(Modifier.padding(bottom = 16.dp)) { Notice(it, Tone.WARNING) } } ?: Text(
@@ -115,6 +115,7 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
                     )
                 }
             }
+            year?.let { (text, tone) -> item(key = "annee") { Box(Modifier.padding(bottom = 16.dp)) { Notice(text, tone) } } }
             item { Text((listOf("Google Drive") + ui.drivePath.map { it.name }).joinToString(" / "), style = MaterialTheme.typography.titleLarge) }
             if (ui.drivePath.size == 1) {
                 itemsIndexed(favorites, key = { _, it -> "favori ${it.id}" }) { i, folder ->
@@ -174,8 +175,8 @@ private fun NewYearFolder(ui: SendUi, moving: Moving) {
         ScrollBody {
             ui.error?.let { Notice(it) }
             DriveFeedback()
-            Notice("Le dossier de l'année a disparu de Drive, ou refuse les fichiers. Choisissez celui qui le remplace, par exemple « $year ».", Tone.WARNING)
             danger(moving)?.let { Notice(it, Tone.WARNING) }
+            Notice("Le dossier de l'année a disparu de Drive, ou refuse les fichiers. Choisissez celui qui le remplace, par exemple « $year ».", Tone.WARNING)
             Body("${files(moving.files)} à envoyer : la liste est gardée.")
             Detail("S'il n'existe pas encore, créez-le d'abord avec l'appli Google Drive. Les prochaines sauvegardes iront aussi dans ce dossier.")
         }

@@ -10,6 +10,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -224,14 +225,18 @@ private fun ColumnScope.Actions(ui: DeskUi, settings: DriveSettings, wanted: Str
             val rename = @Composable { modifier: Modifier -> SecondaryAction("Renommer", free && idle && count == 1, modifier) { onName(Naming.FILE) } }
             val trash = @Composable { modifier: Modifier -> SecondaryAction("Corbeille", free && idle, modifier) { confirming = true } }
             if (count > 1) Detail("« Renommer » : un seul fichier à la fois.", EsamColors.text)
-            // Côte à côte, ces mots seraient coupés en très grands caractères.
-            if (LocalDensity.current.fontScale > 1.5f) {
-                rename(Modifier)
-                trash(Modifier)
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rename(Modifier.weight(1f))
-                    trash(Modifier.weight(1f))
+            // Côte à côte, ces mots seraient coupés en grands caractères, ou dans la colonne étroite du téléphone couché.
+            BoxWithConstraints {
+                if (maxWidth / LocalDensity.current.fontScale < SIDE_BY_SIDE) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rename(Modifier)
+                        trash(Modifier)
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rename(Modifier.weight(1f))
+                        trash(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -322,3 +327,6 @@ private fun openInDrive(context: Context, folder: DriveFolder) = try {
 }
 
 private const val TITLE = "Ranger dans Drive"
+
+/** Largeur, à taille de police normale, sous laquelle « Renommer » et « Corbeille » passent l'un sous l'autre. */
+private val SIDE_BY_SIDE = 260.dp

@@ -48,6 +48,21 @@ class HistoryScreensTest {
     @Config(fontScale = 2f)
     fun `historique et comparaison en tres grands caracteres`() = history("police-200")
 
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp-port-night-xhdpi")
+    fun `historique et comparaison sur une tablette`() = history("large")
+
+    @Test
+    fun `comparaison sans rien a comparer`() {
+        // Moins de 100 Mo : dans l'historique, mais pas dans la comparaison.
+        journal("essai-court", "BACKUP", "COPY", """"usb":null""", source = "Drone M30T", megabytesPerSecond = 1)
+        screen.onNodeWithText("Historique").performClick()
+        waitFor("Comparer les vitesses")
+        screen.onNodeWithText("Comparer les vitesses").performClick()
+        waitFor("Pas encore de quoi comparer")
+        screen.shot("historique-4-comparaison-vide")
+    }
+
     private fun history(look: String) {
         journal("essai-sauvegarde-1", "BACKUP", "COPY", """"usb":"Lecteur X + SSD Y"""", source = "Drone M30T", megabytesPerSecond = 80)
         journal("essai-sauvegarde-2", "BACKUP", "COPY", """"usb":"Lecteur X + SSD Y"""", source = "Kévin", megabytesPerSecond = 35)

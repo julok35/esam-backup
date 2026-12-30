@@ -228,10 +228,10 @@ internal object DeskModel {
     }
 
     private fun summary(report: OrganizeReport, one: String, many: String): ActionMessage {
-        val result = "${files(report.done)} ${if (report.done > 1) many else one}."
+        val result = if (report.done == 0) "Aucun fichier $one." else "${files(report.done)} ${if (report.done > 1) many else one}."
         if (report.problems.isEmpty()) return done(result)
         val rest = report.problems.size - SHOWN_PROBLEMS
-        val lines = listOf(result) + report.problems.take(SHOWN_PROBLEMS) + listOfNotNull(if (rest > 0) "Et $rest autres refus." else null)
+        val lines = listOf(result) + report.problems.take(SHOWN_PROBLEMS) + listOfNotNull(if (rest > 0) if (rest > 1) "Et $rest autres refus." else "Et 1 autre refus." else null)
         return problem(lines.joinToString("\n"))
     }
 
