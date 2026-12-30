@@ -168,24 +168,26 @@ internal class Destination(
             client.getItem(id)
         } catch (e: DriveException) {
             if (e.httpCode != 404) throw e
-            val lost = FolderState.MISSING.danger(queue.state.value.arrivedIn(id), "ce dossier")?.plus(" ").orEmpty()
-            throw unavailable("Le dossier d'arrivée est introuvable dans Drive. ${lost}Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $ELSEWHERE")
+            val lost = FolderState.MISSING.danger(queue.state.value.arrivedIn(id))
+            throw unavailable("Le dossier d'arrivée est introuvable dans Drive.", lost, "Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.")
         }
         if (item.trashed) {
             // Choisir un autre dossier ne sauve pas ce qui est déjà dans celui-ci : la consigne passe d'abord.
-            val lost = FolderState.TRASHED.danger(queue.state.value.arrivedIn(id), "ce dossier")?.plus(" Ensuite, reprenez l'envoi.")
-            throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. ${lost ?: "Sortez-le de la corbeille, puis reprenez l'envoi."} $ELSEWHERE")
+            val lost = FolderState.TRASHED.danger(queue.state.value.arrivedIn(id))
+            throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive.", lost, if (lost != null) "Ensuite, reprenez l'envoi." else "Sortez-le de la corbeille, puis reprenez l'envoi.")
         }
         return writable(item)
     }
 
     /** Un droit retiré arrête tout de suite, avec sa cause, au lieu de mettre chaque fichier en échec. */
     private fun writable(item: DriveItem): DriveItem {
-        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi. $ELSEWHERE")
+        if (item.canAddChildren == false) throw unavailable("Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée.", null, "Demandez ce droit au responsable de Drive, puis reprenez l'envoi.")
         return item
     }
 
-    private fun unavailable(message: String) = DriveException(DriveErrorKind.ACTION_REQUIRED, TARGET_UNAVAILABLE, message)
+    /** Une ligne par idée, que l'écran distingue : la cause, le danger pour ce qui est déjà arrivé, la sortie. */
+    private fun unavailable(cause: String, danger: String?, wayOut: String) =
+        DriveException(DriveErrorKind.ACTION_REQUIRED, TARGET_UNAVAILABLE, listOfNotNull(cause, danger, "$wayOut $ELSEWHERE").joinToString("\n"))
 
     companion object {
         const val TARGET_UNAVAILABLE = "targetUnavailable"
@@ -194,7 +196,7 @@ internal class Destination(
         const val SAME_CONTENT = "sameContentLeaving"
 
         /** Le bouton est sur l'écran de l'envoi arrêté, reconnu par [QueueSettings.needsAnotherFolder]. */
-        private const val ELSEWHERE = "Ou appuyez sur « Choisir un autre dossier » : la liste est gardée."
+        private const val ELSEWHERE = "Ou choisissez un autre dossier : la liste est gardée."
         private val SHIFTED = Regex("_\\d{1,6}")
     }
 }
