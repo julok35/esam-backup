@@ -83,6 +83,7 @@ class FreshApp : ExternalResource() {
             field(store, "instance").set(null, null)
         }
         FakeDocuments.forget()
+        SimulatedRoom.blocks = SimulatedRoom.PLENTY
         // L'onglet Fichiers calcule son état à part, et montre le dernier en attendant le suivant.
         checkNotNull(runBlocking { withTimeoutOrNull(LIMIT_MS) { FilesModel.state.first { it == FilesUi() } } }) {
             "L'onglet Fichiers garde un ancien état : ${FilesModel.state.value}"

@@ -137,11 +137,15 @@ internal fun rememberCardPicker(): () -> Unit {
     return { picker.launch(null) }
 }
 
+/** [onPicked] : après un choix, jamais après une annulation. À appeler là où l'écran reste, sinon la réponse d'Android se perd. */
 @Composable
-internal fun rememberSsdPicker(): () -> Unit {
+internal fun rememberSsdPicker(onPicked: () -> Unit = {}): () -> Unit {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) CopyModel.pickSsd(context, uri)
+        if (uri != null) {
+            CopyModel.pickSsd(context, uri)
+            onPicked()
+        }
     }
     return {
         CopyModel.forgetSsdQuestion()

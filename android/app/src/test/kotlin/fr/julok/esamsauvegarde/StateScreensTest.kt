@@ -14,6 +14,10 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
+import android.app.Activity
+import android.content.Intent
+import fr.julok.esamsauvegarde.copy.CopyMemory
+import java.io.File
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -234,7 +238,37 @@ class StateScreensTest : PluggedScreens() {
         waitFor("Analyser la carte")
         screen.onNodeWithText("Analyser la carte").performClick()
         waitFor("Même intervention ?")
-        assertAbove("Commune ou lieu", "Sans animal ni lieu")
+        assertAbove("Commune ou lieu", "Ni animal ni lieu")
+    }
+
+    /** Le bouton ouvre lui-même le choix : passer par l'accueil ramènerait à « Analyser la carte », sur le même SSD plein. */
+    @Test
+    fun `SSD plein, le bouton ouvre le choix du SSD, puis l'accueil une fois choisi`() {
+        recordCard(count = 1)
+        SimulatedRoom.blocks = 1
+        refresh()
+        waitFor("Analyser la carte")
+        screen.onNodeWithText("Analyser la carte").performClick()
+        waitFor("Pas assez de place sur le SSD")
+
+        fun askForSsd(): Intent {
+            screen.onNodeWithText("Changer de SSD").performClick()
+            val asked = checkNotNull(shadowOf(screen.activity).nextStartedActivityForResult) { "Aucun choix demandé" }.intent
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, asked.action)
+            return asked
+        }
+        // Choix annulé : rien ne bouge, les saisies non plus.
+        val cancelled = askForSsd()
+        screen.runOnUiThread { shadowOf(screen.activity).receiveResult(cancelled, Activity.RESULT_CANCELED, null) }
+        screen.waitForIdle()
+        screen.onNodeWithText("Pas assez de place sur le SSD").assertIsDisplayed()
+
+        FakeDocuments.volumes["SSD2-0002"] = temporary.newFolder("ssd2").also { File(it, "ESAM").mkdirs() }
+        val chosen = askForSsd()
+        screen.runOnUiThread { shadowOf(screen.activity).receiveResult(chosen, Activity.RESULT_OK, Intent().setData(FakeDocuments.tree("SSD2-0002"))) }
+        waitFor("Sauvegarder une carte")
+        screen.waitUntil(20_000) { CopyMemory(context).ssd == FakeDocuments.tree("SSD2-0002") }
+        screen.onAllNodes(contains("Pas assez de place")).assertCountEquals(0)
     }
 
     @Test

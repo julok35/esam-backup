@@ -750,7 +750,7 @@ class PreparedScreensTest {
         )
         val scan = CardScan(files.map { ScannedFile(it, LocalEntry(it.relativePath, it.name, false, it.size, it.mtime)) }, unreadable)
         val prepared = PreparedBackup(scan, index, planImport(index, files), CardFingerprint("carte-1", "DJI", emptyList()), known, null, freeBytes)
-        screen.setContent { EsamTheme { Surface { PreparedScreen(BackupUi(date = LocalDate.of(2026, 10, 18)), prepared, free = true) } } }
+        screen.setContent { EsamTheme { Surface { PreparedScreen(BackupUi(date = LocalDate.of(2026, 10, 18)), prepared, free = true, onChangeSsd = {}) } } }
     }
 
     @Test
