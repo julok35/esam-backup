@@ -1,6 +1,9 @@
 // Mise en file des fichiers vérifiés pendant la copie, avec un SSD simulé et la vraie base.
 package fr.julok.esamsauvegarde
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.job.JobInfo
 import android.content.Context
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.Operation
@@ -17,6 +20,7 @@ import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
 import fr.julok.esamsauvegarde.drive.DriveFolder
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
+import fr.julok.esamsauvegarde.run.RunNotifications
 import fr.julok.esamsauvegarde.send.QueueFeed
 import fr.julok.esamsauvegarde.send.QueueStore
 import java.io.File
@@ -35,7 +39,11 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowJobScheduler
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [ShadowFileCalls::class])
@@ -52,7 +60,7 @@ class QueueFeederTest {
         }
     }
     private val target = BackupTarget("2026", "2026-10-18 Dolly - Mont Granier", "Drone")
-    private val early = Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, olderSafe = false, sendWhileCopying = true)
+    private val early = Operation(target, "2026-10-18T10:00:00.000Z", "carte-1", send = true, sendWhileCopying = true)
     private lateinit var folder: File
     private lateinit var queue: UploadQueue
 
@@ -185,4 +193,35 @@ class QueueFeederTest {
         feeder.finish(listOf(a))
         assertTrue("a.MP4" in names)
     }
+
+    @Test
+    fun `carte du 31 decembre sauvegardee en janvier, rangee dans le dossier de son annee`() = onWorker {
+        val drive = DriveSettingsStore.get(context)
+        drive.update { it.copy(folder = DriveFolder("ancien", "2026", null)) }
+        drive.update { it.choosing(DriveFolder("nouveau", "2027", null)) }
+        val a = saved("a.MP4")
+        feeder(early.copy(sendWhileCopying = false)).finish(listOf(a))
+        assertEquals(listOf("ancien"), queue.state.value.folders.filter { it.parentId == null }.map { it.driveId })
+    }
+
+    @Test
+    @Config(shadows = [RefusingScheduler::class])
+    fun `Android refuse l'envoi par une erreur, le bilan est garde et une notification dit quoi faire`() = onWorker {
+        RunNotifications.ensureChannels(context)
+        queue.updateSettings { it.copy(paused = false) }
+        val a = saved("a.MP4")
+        val plan = feeder(early.copy(sendWhileCopying = false)).finish(listOf(a))
+        assertEquals(1, plan?.files?.size)
+        assertEquals(listOf("a.MP4"), names)
+        val texts = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+            .map { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }
+        assertTrue("$texts", texts.any { "onglet Envoi" in it })
+    }
+}
+
+/** Comme Android quand trop de travaux attendent. */
+@Implements(className = "android.app.JobSchedulerImpl", isInAndroidSdk = false)
+class RefusingScheduler : ShadowJobScheduler.ShadowJobSchedulerImpl() {
+    @Implementation
+    override fun schedule(job: JobInfo): Int = throw IllegalStateException("trop de travaux")
 }

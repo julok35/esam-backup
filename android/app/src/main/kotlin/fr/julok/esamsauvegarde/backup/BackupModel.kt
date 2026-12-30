@@ -9,28 +9,39 @@ import fr.julok.esamsauvegarde.copy.CopyService
 import fr.julok.esamsauvegarde.copy.requireUsableVolumes
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBalance
-import fr.julok.esamsauvegarde.core.backup.CardBook
 import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.ExistingIntervention
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.core.backup.TargetFinder
 import fr.julok.esamsauvegarde.core.backup.isoInstant
-import fr.julok.esamsauvegarde.core.card.CardStatus
-import fr.julok.esamsauvegarde.core.card.matchCard
 import fr.julok.esamsauvegarde.core.index.ImportCandidate
+import fr.julok.esamsauvegarde.core.index.IndexEntry
 import fr.julok.esamsauvegarde.core.index.PlanDecision
+import fr.julok.esamsauvegarde.core.naming.RESCUE_FOLDER
 import fr.julok.esamsauvegarde.core.naming.mostFrequentCaptureDate
+import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
+import fr.julok.esamsauvegarde.core.queue.SendReadiness
+import fr.julok.esamsauvegarde.core.queue.UploadQueue
 import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.drive.JobNetwork
+import fr.julok.esamsauvegarde.run.Lane
 import fr.julok.esamsauvegarde.run.RunHub
+import fr.julok.esamsauvegarde.run.RunKind
+import fr.julok.esamsauvegarde.run.RunNotifications
 import fr.julok.esamsauvegarde.send.QueueStore
+import fr.julok.esamsauvegarde.send.SendCheck
 import fr.julok.esamsauvegarde.send.SendJobService
+import fr.julok.esamsauvegarde.ui.Tone
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,7 +71,27 @@ internal data class BackupUi(
     val plugged: PluggedCard = PluggedCard.Unchecked,
     /** Toutes les cartes connues du SSD branché, la plus récente d'abord. */
     val cards: List<CardBalance> = emptyList(),
-)
+    /** Fichiers de la carte analysée déjà sur le SSD, mais ni dans Drive ni en file d'envoi : dossier et nombre. */
+    val unsent: Map<BackupTarget, Int> = emptyMap(),
+    /** Fichiers de la carte analysée encore dans la file d'envoi, en échec compris. */
+    val inQueue: Int = 0,
+    /** Contrôle avant départ de la dernière sauvegarde lancée avec envoi. */
+    val departure: Departure? = null,
+) {
+    /** Sauvegarde commencée et pas encore terminée : elle peut reprendre avec sa carte. */
+    val interrupted: Operation? get() = operation?.takeIf { it.safety == null }
+
+    /** Rien n'a échoué pour ces messages : ils disent quoi faire. */
+    val errorTone: Tone get() = if (error == EMPTY_CARD || error == SUPPORTS_CHANGED || error == SEND_REFUSED) Tone.WARNING else Tone.FAILURE
+}
+
+internal const val EMPTY_CARD = "Rien à sauvegarder : cette carte est vide. " +
+    "Si l'appareil y montre des fichiers, rebranchez-la et analysez de nouveau. Ne la formatez pas."
+internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
+internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
+
+/** Dossier de Drive où ira cette sauvegarde. Un nom de dossier qui n'est pas une année compte pour l'année en cours. */
+internal val BackupTarget.yearNumber: Int get() = year.toIntOrNull() ?: LocalDate.now().year
 
 /** La carte branchée, par rapport aux bilans connus. Seul [Known] peut autoriser à la formater. */
 internal sealed interface PluggedCard {
@@ -88,6 +119,20 @@ internal sealed interface PluggedCard {
         }
 }
 
+/** Ce qui était branché, et où en étaient sauvegarde et envoi, à la dernière lecture de la carte. */
+internal data class Watched(val card: Any?, val ssd: Any?, val operation: Any?, val arrived: Int, val atMs: Long) {
+    fun sameSupports(now: Watched) = card == now.card && ssd == now.ssd
+
+    /** Rien à relire. Un envoi confirme parfois plusieurs fichiers par seconde : il ne fait pas relire la carte à chaque fois. */
+    fun covers(now: Watched): Boolean =
+        sameSupports(now) && operation == now.operation && now.atMs - atMs in 0..(if (arrived == now.arrived) READ_AGAIN_MS else ARRIVED_AGAIN_MS)
+
+    companion object {
+        const val READ_AGAIN_MS = 60_000L
+        const val ARRIVED_AGAIN_MS = 30_000L
+    }
+}
+
 /** Fichiers pas encore sauvegardés, ou à contrôler. */
 internal val PreparedBackup.toCopy: List<ImportCandidate>
     get() = plan.files.filter { it.decision != PlanDecision.SKIP_QUICK }.map { it.candidate }
@@ -101,7 +146,6 @@ internal object BackupModel {
     private val watching = Mutex()
     private val mutable = MutableStateFlow(BackupUi())
     private const val PAUSE_WAIT_MS = 15_000L
-    private const val WATCH_AGAIN_MS = 60_000L
     private val ready = AtomicReference<PreparedBackup?>(null)
 
     /** Carte et SSD de l'analyse affichée. */
@@ -109,22 +153,37 @@ internal object BackupModel {
 
     val state: StateFlow<BackupUi> = mutable.asStateFlow()
 
-    /** Ce que [watchCard] a lu la dernière fois : supports, puis moment. */
-    private var watched: List<Any?>? = null
-    private var watchedAtMs = 0L
+    /** L'écran a été caché depuis l'analyse : la carte a pu resservir sans que personne ne la voie partir. */
+    @Volatile private var hiddenSinceAnalysis = false
+
+    /** Ce que [watchCard] a lu la dernière fois. */
+    private var watched: Watched? = null
 
     /**
      * Reconnaît la carte branchée et calcule son bilan. À appeler toutes les quelques secondes tant que l'écran est
      * visible : la carte n'est parcourue que si quelque chose a changé, ou si la dernière lecture a vieilli.
+     * [fresh] : l'écran vient de revenir, la lecture d'avant ne vaut plus rien.
      */
-    suspend fun watchCard(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun watchCard(context: Context, fresh: Boolean = false) = withContext(Dispatchers.IO) {
         if (!watching.tryLock()) return@withContext
         try {
+            if (fresh) notWatched()
             // Pendant une copie, toute la vitesse du lecteur est pour elle.
             if (hasPriorityWork()) notWatched() else look(context.applicationContext)
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            // Base de la file illisible, support qui répond n'importe quoi : aucun bilan, et l'appli reste ouverte.
+            watched = null
+            mutable.update { it.copy(plugged = PluggedCard.Unreadable("le bilan de cette carte n'a pas pu être fait. Rebranchez la carte et le SSD.")) }
         } finally {
             watching.unlock()
         }
+    }
+
+    /** Écran caché : ce qui a été lu ne doit pas réapparaître tel quel au retour. */
+    fun stopWatching() {
+        hiddenSinceAnalysis = true
+        mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
     }
 
     private fun hasPriorityWork() = CopyService.isBusy || mutable.value.busy != null
@@ -141,9 +200,17 @@ internal object BackupModel {
         val queue = QueueStore.get(context).state.value
         val mine = BackupMemory(context)
         val now = System.currentTimeMillis()
-        val seen = listOf(card, memory.ssd.takeIf { ssd != null }, mine.operation, queue.items.count { it.status.isArrived })
-        if (seen == watched && now - watchedAtMs in 0..WATCH_AGAIN_MS) return
-        if (seen.take(2) != watched?.take(2)) mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
+        val analysis = mutable.value.prepared
+        // Retirée, elle peut resservir et revenir : ce qui a été lu avant ne vaut plus rien.
+        if (card == null) dropAnalysis(analysis)
+        val seen = Watched(
+            card, memory.ssd.takeIf { ssd != null },
+            // Le nombre de copies : le passage à deux se voit aussitôt, chaque fichier envoyé non.
+            mine.operation?.let { listOf(it.startedAt, it.safety?.copies) },
+            queue.items.count { it.status.isArrived }, now,
+        )
+        if (watched?.covers(seen) == true) return
+        if (watched?.sameSupports(seen) != true) mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
         val plugged = try {
             if (ssd != null) mine.settle(context, queue)
             when {
@@ -153,6 +220,7 @@ internal object BackupModel {
                     val read = PreparedBackup.inspect(SdCard(context, card), ssd, now, ::hasPriorityWork)
                     // Une action vient de démarrer : cette lecture ne dit pas tout.
                     if (read.scan.isPartial) return notWatched()
+                    if (analysis != null && analysed?.first == card && !analysis.hasSameFiles(read)) dropAnalysis(analysis)
                     PluggedCard.Known(read.balance, isLast = mine.operation.isAbout(read))
                 }
             }
@@ -165,9 +233,15 @@ internal object BackupModel {
             emptyList()
         }
         watched = seen.takeIf { plugged !is PluggedCard.Unreadable }
-        watchedAtMs = now
         mutable.update { it.copy(plugged = plugged, cards = cards, operation = mine.operation) }
     }
+
+    /** Sauf si un appui l'utilise déjà : la sauvegarde relira la carte elle-même. */
+    private fun dropAnalysis(analysis: PreparedBackup?) {
+        if (analysis != null) mutable.update { if (it.prepared === analysis && it.busy == null) it.copy(prepared = null, error = SUPPORTS_CHANGED) else it }
+    }
+
+    private fun PreparedBackup.hasSameFiles(other: PreparedBackup) = scan.files.map { it.candidate } == other.scan.files.map { it.candidate }
 
     private fun Operation?.isAbout(card: PreparedBackup): Boolean =
         this != null && (fingerprint == card.fingerprint.id || cardId != null && cardId == card.known?.id)
@@ -200,16 +274,39 @@ internal object BackupModel {
         val ssdTree = memory.ssd ?: return@act "Choisissez d'abord le SSD."
         val cardTree = presentCard(context, memory) ?: return@act "Aucune carte déjà choisie n'est branchée. Choisissez la carte."
         CopyModel.refresh(context)
+        mutable.update { it.copy(prepared = null) }
         requireUsableVolumes(context.contentResolver, cardTree, ssdTree)?.let { return@act it }
         val ssd = SsdStore(context, ssdTree)
+        val queue = QueueStore.get(context).state.value
+        // D'abord ce que Drive a confirmé : rien de déjà arrivé ne doit être proposé à l'envoi.
+        BackupMemory(context).settle(context, queue)
+        hiddenSinceAnalysis = false
         val prepared = PreparedBackup.prepare(SdCard(context, cardTree), ssd, System.currentTimeMillis())
-        if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act "Rien à sauvegarder : cette carte est vide."
+        if (prepared.scan.files.isEmpty() && prepared.scan.unreadable.isEmpty()) return@act EMPTY_CARD
         analysed = cardTree to ssdTree
         val new = prepared.toCopy.ifEmpty { prepared.plan.files.map { it.candidate } }
         val date = mostFrequentCaptureDate(new.map { it.mtime }, System.currentTimeMillis(), ZoneId.systemDefault())
-        mutable.update { it.copy(prepared = prepared, date = date, nearby = TargetFinder(ssd).nearby(date)) }
+        val nearby = TargetFinder(ssd).nearby(date)
+        val (waiting, unsent) = missingOnDrive(prepared).partition { entry -> queue.isWaiting(entry.sha256) }
+        mutable.update {
+            it.copy(
+                prepared = prepared, date = date, nearby = nearby, inQueue = waiting.size,
+                unsent = unsent.mapNotNull(::targetOf).groupingBy { target -> target }.eachCount(),
+            )
+        }
         null
     }
+
+    private fun missingOnDrive(prepared: PreparedBackup): List<IndexEntry> {
+        val onDrive = prepared.known?.onDrive.orEmpty()
+        return prepared.plan.files.filter { it.decision == PlanDecision.SKIP_QUICK }.mapNotNull { it.match }.filter { it.sha256 !in onDrive }
+    }
+
+    private fun QueueSnapshot.isWaiting(sha256: String) = items.any { it.upload.sha256 == sha256 && !it.status.isArrived }
+
+    /** Dossier d'une sauvegarde faite par l'appli, ou null si le fichier est rangé autrement. */
+    private fun targetOf(entry: IndexEntry): BackupTarget? = entry.path.split('/')
+        .takeIf { it.size > 4 && it.first() == RESCUE_FOLDER }?.let { (_, year, intervention, source) -> BackupTarget(year, intervention, source) }
 
     /** La dernière carte choisie, ou une autre déjà autorisée en lecture seule si c'est elle qui est branchée. */
     internal fun presentCard(context: Context, memory: CopyMemory) =
@@ -237,6 +334,18 @@ internal object BackupModel {
         source: String,
         send: Boolean,
         allowMobileData: Boolean,
+    ) = begin(context, send, allowMobileData, source) { ui, ssd ->
+        val finder = TargetFinder(ssd)
+        if (existing != null) finder.attach(existing, source) else finder.create(ui.date, animals, place, source)
+    }
+
+    /** Envoie vers Drive ce que cette carte a déjà dans [target] sur le SSD. Rien n'est recopié. */
+    fun sendSaved(context: Context, target: BackupTarget, allowMobileData: Boolean) =
+        begin(context, send = true, allowMobileData, source = null) { _, _ -> target }
+
+    /** [source] : appareil à proposer la prochaine fois, ou null. */
+    private fun begin(
+        context: Context, send: Boolean, allowMobileData: Boolean, source: String?, target: (BackupUi, SsdStore) -> BackupTarget,
     ) = act("Démarrage...") {
         val ui = mutable.value
         if (CopyService.isBusy) return@act CopyMessages.BUSY
@@ -245,21 +354,16 @@ internal object BackupModel {
         val ssd = SsdStore(context, supports.ssd ?: return@act "Choisissez d'abord le SSD.")
         if (analysed != supports.card to supports.ssd) {
             mutable.update { it.copy(prepared = null) }
-            return@act "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
+            return@act SUPPORTS_CHANGED
         }
-        val finder = TargetFinder(ssd)
-        val target: BackupTarget =
-            if (existing != null) finder.attach(existing, source) else finder.create(ui.date, animals, place, source)
         BackupMemory(context).operation = Operation(
-            target, isoInstant(System.currentTimeMillis()), prepared.fingerprint.id, send,
-            // Relu maintenant : une autre sauvegarde a pu changer la fiche depuis l'analyse.
-            olderSafe = matchCard(CardBook(ssd).load().orEmpty(), prepared.fingerprint)?.card?.status == CardStatus.ARCHIVED,
+            target(ui, ssd), isoInstant(System.currentTimeMillis()), prepared.fingerprint.id, send,
             // Un choix gardé d'une autre carte, et que l'écran n'a pas montré, ne compte pas.
             order = ui.order.limitedTo(prepared.toCopy.map { it.name }),
             sendWhileCopying = send && ui.sendWhileCopying,
         )
-        BackupMemory(context).rememberSource(source)
-        ready.set(prepared)
+        if (source != null) BackupMemory(context).rememberSource(source)
+        ready.set(prepared.takeUnless { hiddenSinceAnalysis })
         launch(context, prepared, allowMobileData)
     }
 
@@ -279,21 +383,88 @@ internal object BackupModel {
             withTimeoutOrNull(PAUSE_WAIT_MS) { RunHub.runs.first { it.active.isEmpty() } }
                 ?: return "L'envoi en cours tarde à s'arrêter. Réessayez dans un instant."
         }
-        val send = BackupMemory(context).operation?.send == true
+        val operation = BackupMemory(context).operation
+        val send = operation?.send == true
         // Lu avant la copie : ne vaut plus rien après elle.
         mutable.update { it.copy(plugged = PluggedCard.Unchecked) }
         CopyService.startBackup(context)
-        mutable.update { it.copy(prepared = null) }
+        mutable.update { it.copy(prepared = null, departure = null) }
         refresh(context)
+        if (send) checkDeparture(context, operation.target.yearNumber, allowMobileData ?: queue.state.value.settings.allowMobileData)
         if (!send && !interrupted) return null
         queue.updateSettings { it.copy(allowMobileData = allowMobileData ?: it.allowMobileData, paused = false, blockedBy = null) }
-        val scheduled = SendJobService.schedule(context, queue, prepared?.scan?.bytes ?: 0)
-        return if (scheduled) null else "La sauvegarde démarre, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
+        val scheduled = scheduleSend(context, queue, prepared?.scan?.bytes ?: 0)
+        return if (scheduled) null else SEND_REFUSED
+    }
+
+    /** Remplaçable dans les tests : le vrai contrôle interroge Google. */
+    @Volatile internal var askDrive: suspend (Context, Boolean, Int) -> SendReadiness =
+        { context, allowMobileData, year -> SendCheck.run(context, allowMobileData, year) }
+
+    @Volatile private var checking: Job? = null
+
+    /** À côté de la copie, qui n'attend jamais cette réponse. */
+    private fun checkDeparture(context: Context, year: Int, allowMobileData: Boolean) {
+        checking?.cancel()
+        mutable.update { it.copy(departure = Departure.Checking) }
+        checking = scope.launch {
+            val readiness = try {
+                askDrive(context, allowMobileData, year)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IOException) {
+                SendReadiness(SendReadiness.Level.WARNING, SendReadiness.UNVERIFIED)
+            } catch (_: RuntimeException) {
+                SendReadiness(SendReadiness.Level.WARNING, SendReadiness.UNVERIFIED)
+            }
+            ensureActive()
+            val mobileWouldHelp = !allowMobileData && JobNetwork.departureWarning(context, allowMobileData = false) != null &&
+                JobNetwork.departureWarning(context, allowMobileData = true) == null
+            mutable.update { it.copy(departure = Departure.Checked(readiness, mobileWouldHelp)) }
+            // Le téléphone est peut-être déjà verrouillé : il est encore temps d'agir avant de partir.
+            if (readiness.level == SendReadiness.Level.ACTION) {
+                RunNotifications.ensureChannels(context)
+                RunNotifications.actionNeeded(context, RunKind.QUEUE, "L'envoi vers Drive ne suivra pas. ${readiness.text}")
+            }
+        }
+    }
+
+    /** Depuis l'avertissement de départ : l'onglet Envoi ne propose ce choix qu'une fois des fichiers en file. */
+    fun allowMobileData(context: Context) {
+        scope.launch {
+            val operation = BackupMemory(context).operation?.takeIf { it.send } ?: return@launch
+            val queue = QueueStore.get(context)
+            queue.updateSettings { it.copy(allowMobileData = true) }
+            // Android ne change pas le réseau d'un travail déjà posé : il faut le reposer.
+            // Une pause demandée dans l'onglet Envoi reste une pause.
+            if (!queue.state.value.settings.paused) {
+                SendJobService.pause(context)
+                if (!scheduleSend(context, queue)) {
+                    mutable.update { it.copy(error = SEND_REFUSED) }
+                    return@launch
+                }
+            }
+            checkDeparture(context, operation.target.yearNumber, allowMobileData = true)
+        }
+    }
+
+    /** Le Drive vient d'être reconnecté : contrôle refait, et envoi reposé s'il avait été refusé. */
+    fun reconnected(context: Context) {
+        scope.launch {
+            val operation = BackupMemory(context).operation?.takeIf { it.send } ?: return@launch
+            RunNotifications.clearFinished(context, Lane.SEND)
+            val queue = QueueStore.get(context)
+            queue.updateSettings { it.copy(blockedBy = null) }
+            if (!queue.state.value.settings.paused && (queue.state.value.hasWork || operation.safety == null)) scheduleSend(context, queue)
+            checkDeparture(context, operation.target.yearNumber, queue.state.value.settings.allowMobileData)
+        }
     }
 
     /** Oublie la sauvegarde interrompue. Les fichiers déjà copiés restent sur le SSD. */
     fun forget(context: Context) {
         BackupMemory(context).operation = null
+        checking?.cancel()
+        mutable.update { it.copy(departure = null) }
         refresh(context)
     }
 
@@ -316,4 +487,11 @@ internal object BackupModel {
             turn.unlock()
         }
     }
+}
+
+/** Android peut aussi refuser par une erreur, par exemple si trop de travaux attendent : c'est un refus comme un autre. */
+internal fun scheduleSend(context: Context, queue: UploadQueue, expectedBytes: Long = 0): Boolean = try {
+    SendJobService.schedule(context, queue, expectedBytes)
+} catch (_: RuntimeException) {
+    false
 }

@@ -31,6 +31,7 @@ import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.core.drive.yearFolderReminder
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.presence.Place
 import fr.julok.esamsauvegarde.core.storage.StorageException
@@ -46,6 +47,7 @@ import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.Tone
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -169,6 +171,10 @@ internal fun DriveLine() {
             Detail(Place.DRIVE.role)
             Body("« ${SupportNames.fallback(Place.DRIVE)} »")
             Detail(folder?.let { "Dossier de l'année : ${it.name}" } ?: "Pas encore connecté : voir l'onglet Envoi.")
+            // En janvier, tant que le dossier de la nouvelle année n'a pas été choisi.
+            folder?.let { yearFolderReminder(it.name, LocalDate.now().year) }?.let {
+                StatusLine("$it Changez-le dans les réglages, en haut à droite.", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
