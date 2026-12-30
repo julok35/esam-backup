@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.copy.CopyModel
+import fr.julok.esamsauvegarde.copy.SsdAnswers
 import fr.julok.esamsauvegarde.copy.SupportQuestion
 import fr.julok.esamsauvegarde.copy.rememberSsdPicker
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
@@ -47,12 +48,14 @@ import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueRunner
+import fr.julok.esamsauvegarde.core.queue.QueueSettings
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.QueueTotals
 import fr.julok.esamsauvegarde.drive.DriveEssay
 import fr.julok.esamsauvegarde.drive.DriveFeedback
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
 import fr.julok.esamsauvegarde.drive.rememberDriveConnect
+import fr.julok.esamsauvegarde.drive.rememberReconnect
 import fr.julok.esamsauvegarde.run.Lane
 import fr.julok.esamsauvegarde.run.RunHub
 import fr.julok.esamsauvegarde.run.RunKind
@@ -110,6 +113,8 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
     val coming by QueueFeed.state.collectAsStateWithLifecycle()
     val runs by RunHub.runs.collectAsStateWithLifecycle()
     val connect = rememberDriveConnect()
+    // L'accord redonné, il n'y a plus rien à décider : l'envoi repart sans un appui de plus.
+    val reconnect = rememberReconnect { SendModel.resume(context) }
     val pickSsd = rememberSsdPicker()
     val free = ui.busy == null
     val connected = drive.folder != null
@@ -128,27 +133,26 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
         else -> pauseWhileSending(queue, coming, live, around?.network.takeIf { sending.currentSpeed < 1 }, System.currentTimeMillis())
     }
     val totals = queue?.let { QueueTotals.of(it.items, live, coming) }
+    val failures = remember(queue?.items) { queue?.let { failureGroups(it.items) }.orEmpty() }
+    val word = queue?.let { headerWord(it.settings, sending, standing, active, failures) }
     // Un échec doit se voir sans défiler : le pourcentage lui laisse la place.
     val compact = totals != null && totals.filesFailed > 0 || LocalDensity.current.fontScale > 1.3f ||
         LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
     val header: (@Composable () -> Unit)? = if (totals != null && (active || totals.filesFailed > 0)) {
-        { QueueHeader(totals, sending, held = standing != null, compact) }
+        { QueueHeader(totals, sending, held = standing != null, word, compact) }
     } else {
         null
     }
 
     ScreenFrame(
-        "Envoyer vers le Drive",
+        "Envoyer vers Drive",
         pinned = header,
         action = {
             when {
                 queue == null -> Detail("Ouverture de la file d'envoi...")
-                !connected -> MainAction("Se connecter au Drive", connecting == null, connecting, connect)
-                supports.ssdQuestion != null -> Detail("Répondez d'abord à la question sur le SSD.")
-                standing?.needsLogin == true -> {
-                    MainAction("Se reconnecter au Drive", free && connecting == null, connecting ?: ui.busy, connect)
-                    SecondaryAction("Reprendre l'envoi", free && connecting == null) { SendModel.resume(context) }
-                }
+                supports.ssdQuestion != null -> SsdAnswers(free, pickSsd)
+                !connected -> MainAction("Se connecter à Drive", connecting == null, connecting, connect)
+                standing?.needsLogin == true -> MainAction("Se reconnecter à Drive", free && connecting == null, connecting ?: ui.busy, reconnect)
                 !supports.hasSsd -> MainAction("Choisir le SSD", free && !supports.checking, ui.busy, pickSsd)
                 else -> QueueActions(queue, active, standing, free, ui.busy)
             }
@@ -159,7 +163,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
             ScrollBody {
                 ui.error?.let { Notice(it) }
                 if (!connected) DriveFeedback()
-                SupportQuestion(free, pickSsd)
+                SupportQuestion()
                 Body(
                     when {
                         !connected -> "Connectez-vous avec le compte ESAM, puis choisissez le dossier de l'année, par exemple « 2026 »."
@@ -176,7 +180,7 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
             val questions: (@Composable () -> Unit)? = if (!connected || standing?.needsLogin == true || supports.ssdQuestion != null) {
                 {
                     if (!connected || standing?.needsLogin == true) DriveFeedback()
-                    SupportQuestion(free, pickSsd)
+                    SupportQuestion()
                 }
             } else {
                 null
@@ -184,6 +188,17 @@ private fun QueueScreen(ui: SendUi, queue: QueueSnapshot?) {
             QueueList(ui, queue, active, coming, live, run, standing, free, questions)
         }
     }
+}
+
+/** Où en est la file, en deux mots, à côté du pourcentage. Null pendant l'envoi : le temps restant prend la place. */
+private fun headerWord(settings: QueueSettings, sending: RunState?, standing: Standing?, active: Boolean, failures: List<FailureGroup>): String? = when {
+    sending?.needsAction == true -> "En pause"
+    standing?.needsResume == true -> if (settings.paused && settings.blockedBy == null) "En pause" else "Envoi arrêté"
+    standing != null -> "En attente"
+    active || failures.isEmpty() -> null
+    failures.any { !it.settled } -> "Envoi incomplet"
+    // La ligne d'avancement compte encore l'ancienne copie en échec : la bonne est arrivée.
+    else -> "Rien à refaire"
 }
 
 /** Ce qui fait avancer la file d'abord, un nouvel envoi ensuite. */
@@ -198,9 +213,10 @@ private fun ColumnScope.QueueActions(queue: QueueSnapshot, active: Boolean, stan
             MainAction("Reprendre l'envoi", free) { SendModel.resume(context) }
             QuietAction("Ajouter des fichiers", free, Modifier.fillMaxWidth(), add)
         }
-        active -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryAction("Pause", free, Modifier.weight(1f)) { SendModel.pause(context) }
-            SecondaryAction("Ajouter", free, Modifier.weight(1f), add)
+        // Mêmes places que « Reprendre l'envoi » : le pouce retrouve le geste au même endroit.
+        active -> {
+            SecondaryAction("Mettre en pause", free) { SendModel.pause(context) }
+            QuietAction("Ajouter des fichiers", free, Modifier.fillMaxWidth(), add)
         }
         retryable > 0 -> {
             MainAction(if (retryable > 1) "Relancer ${number(retryable)} échecs" else "Relancer l'échec", free) { SendModel.retry(context) }
@@ -231,16 +247,23 @@ private fun QueueList(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 questions?.invoke()
                 if (standing != null) Notice(standing.text, standing.tone)
-                if (standing?.canHurry == true) QuietAction("Relancer maintenant", free) { SendModel.resume(context) }
+                if (standing?.canHurry == true) QuietAction("Reprendre maintenant", free) { SendModel.resume(context) }
+                // L'accord a pu être redonné dans les réglages : la file ne le sait pas.
+                if (standing?.needsLogin == true) QuietAction("Reprendre sans se reconnecter", free) { SendModel.resume(context) }
                 if (standing?.needsWifi == true) MobileData(queue, coming, free)
                 if (finished) Finished(queue, run)
             }
         }
+        // Le résultat, avec son « Ne pas formater », passe avant le détail des causes.
+        val summed = !active && groups.isNotEmpty() && run?.outcome == RunOutcome.PARTIAL
+        if (summed) item(key = "bilan") { Finished(queue, run) }
+        // Un seul échec : le bouton du bas le relance déjà.
+        val retryable = groups.sumOf { if (it.canRetry) it.items.size else 0 }
         for (group in groups) {
             item(key = "cause-${group.cause}") { FailureNotice(group) }
             val open = group.items.size <= FEW_FILES || group.cause in unfolded
             // Une cause ne doit pas repousser la suivante hors de l'écran.
-            lines(if (open) group.items else group.items.take(FEW_FILES), live, free, group.canRetry)
+            lines(if (open) group.items else group.items.take(FEW_FILES), live, free, group.canRetry && (active || retryable > 1), group.settled)
             if (group.items.size > FEW_FILES) {
                 item(key = "suite-${group.cause}") {
                     FoldLine("Voir les ${files(group.items.size)}", open) {
@@ -249,11 +272,12 @@ private fun QueueList(
                 }
             }
         }
-        if (active && groups.sumOf { if (it.canRetry) it.items.size else 0 } > 1) {
+        if (active && retryable > 1) {
             // Le grand bouton du bas s'en charge quand plus rien n'est en cours.
             item(key = "relancer") { SecondaryAction("Relancer tous les échecs", free) { SendModel.retry(context) } }
         }
-        if (!active && groups.isNotEmpty()) item(key = "bilan") { Finished(queue, run) }
+        // Des fichiers déjà réparés ne rendent pas l'envoi incomplet : leur message suffit.
+        if (!active && !summed && groups.any { !it.settled }) item(key = "bilan") { Finished(queue, run) }
         val heat = run?.takeIf { it.outcome == null }?.samples?.lastOrNull()?.device?.thermalStatus
         if (heat != null && heat >= HOT) {
             item(key = "chaleur") { Notice("Le téléphone chauffe (${thermalLabel(heat).lowercase()}) : mettez-le à l'ombre, sans coque.", Tone.WARNING) }
@@ -279,8 +303,8 @@ private fun QueueList(
     }
 }
 
-private fun LazyListScope.lines(items: List<QueueItem>, live: Map<Long, FileProgress>, free: Boolean, canRetry: Boolean = false) =
-    items(items, key = { it.id }) { QueueLine(it, live[it.id], free, canRetry) }
+private fun LazyListScope.lines(items: List<QueueItem>, live: Map<Long, FileProgress>, free: Boolean, canRetry: Boolean = false, settled: Boolean = false) =
+    items(items, key = { it.id }) { QueueLine(it, live[it.id], free, canRetry, settled) }
 
 @Composable
 private fun MobileData(queue: QueueSnapshot, coming: Coming?, free: Boolean) {
@@ -307,15 +331,15 @@ private fun Finished(queue: QueueSnapshot, run: RunState?) {
     Notice(listOfNotNull("Envoi terminé, mais incomplet.", QueueRunner.incompleteFlights(queue.items)).joinToString(" "), Tone.WARNING)
 }
 
-/** Un fichier de la file. Le retrait, rare, est dans le menu. [canRetry] : un échec qu'une relance peut réparer. */
+/** Un fichier de la file. Le retrait, rare, est dans le menu. [canRetry] : un échec qu'une relance peut réparer. [settled] : déjà réparé. */
 @Composable
-private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean, canRetry: Boolean) {
+private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean, canRetry: Boolean, settled: Boolean) {
     val context = LocalContext.current
     val percent = progress?.let { percentDone(it.bytesDone, item.size) ?: 0 }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FileName(item.name)
-            val (state, color) = stateOf(item, progress, percent)
+            val (state, color) = if (settled) "ancienne copie" to EsamColors.textSecondary else stateOf(item, progress, percent)
             Detail(listOfNotNull(formatBytes(item.size), state).joinToString(", "), color)
             if (progress == null && item.status == ItemStatus.PENDING && item.problem != null) {
                 Detail("${item.problem} Nouvel essai automatique.", EsamColors.warning)

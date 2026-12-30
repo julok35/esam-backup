@@ -55,15 +55,15 @@ internal object DriveErrors {
     private const val SCOPE_MISSING = "L'autorisation donnée à l'appli est insuffisante. Reconnectez-vous."
 
     private val actionMessages = mapOf(
-        "storageQuotaExceeded" to "Drive plein. Libérez de la place dans le Drive, puis reprenez l'envoi.",
-        "quotaExceeded" to "Drive plein. Libérez de la place dans le Drive, puis reprenez l'envoi.",
+        "storageQuotaExceeded" to "Drive plein. Libérez de la place dans Drive, puis reprenez l'envoi.",
+        "quotaExceeded" to "Drive plein. Libérez de la place dans Drive, puis reprenez l'envoi.",
         "teamDriveFileLimitExceeded" to
             "Drive partagé plein : il contient trop de fichiers, corbeille comprise. Faites-y de la place.",
         "numChildrenInNonRootLimitExceeded" to
             "Ce dossier contient trop de fichiers. Choisissez un autre dossier.",
         "activeItemCreationLimitExceeded" to "Ce compte a créé trop de fichiers dans Drive.",
         "teamDriveHierarchyTooDeep" to "Ce dossier est trop profond dans le Drive partagé. Choisissez-en un autre.",
-        "myDriveHierarchyDepthLimitExceeded" to "Ce dossier est trop profond dans le Drive. Choisissez-en un autre.",
+        "myDriveHierarchyDepthLimitExceeded" to "Ce dossier est trop profond dans Drive. Choisissez-en un autre.",
         "insufficientFilePermissions" to
             "Accès refusé au dossier : votre compte n'a pas le droit d'y ajouter des fichiers.",
         "insufficientParentPermissions" to

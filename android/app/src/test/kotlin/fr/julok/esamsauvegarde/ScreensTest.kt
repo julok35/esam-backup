@@ -210,10 +210,10 @@ abstract class PluggedScreens {
     }
 
     /** Une carte de plus, autorisée en lecture seule, qui devient la carte choisie. */
-    protected fun plugOther(volume: String = "5678-EF00") {
+    protected fun plugOther(volume: String = "5678-EF00", size: Int = 7_000) {
         val other = temporary.newFolder(volume)
         File(other, "DCIM/100GOPRO").mkdirs()
-        File(other, "DCIM/100GOPRO/GOPR0001.MP4").writeBytes(ByteArray(7_000))
+        File(other, "DCIM/100GOPRO/GOPR0001.MP4").writeBytes(ByteArray(size))
         FakeDocuments.volumes[volume] = other
         context.contentResolver.takePersistableUriPermission(FakeDocuments.tree(volume), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         CopyMemory(context).card = FakeDocuments.tree(volume)
@@ -361,7 +361,7 @@ class ScreensTest : PluggedScreens() {
         memory.operation = memory.operation?.let { it.copy(safety = it.safety?.copy(sent = 84)) }
         refresh()
         waitFor("Drive : 84 fichiers vérifiés")
-        waitFor("La carte peut être formatée dans l'appareil.")
+        waitFor("La carte peut être formatée dans l'appareil")
         screen.onAllNodes(contains("Ne pas formater")).assertCountEquals(0)
         shot("carte-8-deux-copies")
         screen.onNodeWithText("Historique").performClick()
@@ -391,7 +391,7 @@ class ScreensTest : PluggedScreens() {
             shot("double-2-historique")
             screen.onNodeWithText("Envoi").performClick()
             waitFor("La copie de la carte continue")
-            screen.onNodeWithText("Pause").assertIsEnabled()
+            screen.onNodeWithText("Mettre en pause").assertIsEnabled()
             shot("double-3-envoi")
         } finally {
             QueueFeed.set(null)
@@ -545,7 +545,8 @@ class HardScreensTest : PluggedScreens() {
         waitFor("Analyser la carte")
         waitFor("Branchée")
         screen.onNodeWithText("Analyser la carte").performClick()
-        waitFor("Rien à sauvegarder : cette carte est vide.")
+        waitFor("Cette carte est vide.")
+        waitFor("ne la formatez pas")
         shot("dur-carte-vide")
     }
 

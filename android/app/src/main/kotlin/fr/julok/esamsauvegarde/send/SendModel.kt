@@ -172,7 +172,7 @@ internal object SendModel {
         it.copy(unticked = if (all) emptySet() else it.plan?.files.orEmpty().mapTo(HashSet()) { file -> file.key })
     }
 
-    fun chooseDestination(context: Context) = act("Lecture du Drive...") {
+    fun chooseDestination(context: Context) = act("Lecture de Drive...") {
         val ui = mutable.value
         val year = DriveSettingsStore.get(context).settings.value.folderFor(ui.interventionYear)
             ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
@@ -184,8 +184,8 @@ internal object SendModel {
         null
     }
 
-    /** Range le Drive sans rien envoyer : mêmes dossiers, même création, sans fichier. */
-    fun organize(context: Context) = act("Lecture du Drive...") {
+    /** Range Drive sans rien envoyer : mêmes dossiers, même création, sans fichier. */
+    fun organize(context: Context) = act("Lecture de Drive...") {
         val year = DriveSettingsStore.get(context).settings.value.folderFor(LocalDate.now().year)
             ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
         val client = client(context)
@@ -198,7 +198,7 @@ internal object SendModel {
 
     fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }
 
-    private fun openDrive(context: Context, move: (List<DriveItem>) -> List<DriveItem>) = act("Lecture du Drive...") {
+    private fun openDrive(context: Context, move: (List<DriveItem>) -> List<DriveItem>) = act("Lecture de Drive...") {
         val path = move(mutable.value.drivePath)
         val folders = client(context).listChildren(path.last()).filter { it.isFolder }
         mutable.update { it.copy(drivePath = path, driveFolders = folders) }
