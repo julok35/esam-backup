@@ -211,6 +211,7 @@ essais de débranchement. Les fiches des lots précédents couvrent aussi ces po
 | R18 Mauvais SSD | Carte déjà sauvegardée, brancher et choisir un autre SSD | « Ne pas formater », la ligne dit « Carte branchée, autre SSD » ; bouton plein **Changer de SSD**, **Analyser quand même** en dessous | [ ] |
 | R19 Support douteux | Choisir comme SSD un support vide, ou dont le nom n'est pas celui du SSD | La question nomme le support ; bouton plein **Choisir un autre support**, **C'est le SSD, écrire dessus** en contour. Ne confirmez que si c'est bien le SSD | [ ] |
 | R20 Batterie et notifications | Ouvrir les réglages ; couper les notifications de l'appli dans Android, puis revenir et lancer une copie | Sections « Notifications » et « Batterie » (niveau affiché) ; notifications coupées, l'appli le dit, ne promet plus de son et propose **Autoriser les notifications** | [ ] |
+| R21 SSD plein | Analyser une carte plus grosse que la place libre du SSD ; appuyer sur **Changer de SSD**, annuler le choix, puis recommencer et choisir un autre SSD | Bloc rouge « Le SSD n'a plus assez de place », « Pas assez de place sur le SSD » au-dessus du bouton plein **Changer de SSD**. Choix annulé : on reste sur l'écran. SSD choisi : retour à l'accueil de l'onglet Carte, avec le nouveau SSD, pour analyser de nouveau | [ ] |
 
 Restent aussi, sans doublon ici : les essais du [lot 1](android-lot-1-essais.md) encore ouverts (B4, B6, B7,
 A2 point 2, A3 à A9, dont la tenue de la connexion Google plus de 7 jours), et dans la fiche des
