@@ -61,9 +61,11 @@ internal fun DepartureNotice(departure: Departure, copying: Boolean, onConnect: 
         Level.READY -> Answer(GO, Tone.INFO, STAY_PLUGGED, departure.readiness.text.substringAfter("Prêt : ").replaceFirstChar { it.uppercase() })
         Level.WARNING -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val context = LocalContext.current
+            // Le bouton juste dessous le dit déjà.
+            val text = departure.readiness.text.let { if (departure.mobileWouldHelp) it.substringBefore(" Pour envoyer maintenant") else it }
             // Sans réseau autorisé, l'envoi partira plus tard : rien d'anormal. Google muet, rien n'est sûr.
-            if (SendReadiness.UNVERIFIED in departure.readiness.text) Answer("Départ possible, envoi non garanti", Tone.WARNING, STAY_PLUGGED, departure.readiness.text)
-            else Answer("$GO, sans envoi pour l'instant", Tone.INFO, STAY_PLUGGED, departure.readiness.text)
+            if (SendReadiness.UNVERIFIED in departure.readiness.text) Answer("Départ possible, envoi non garanti", Tone.WARNING, STAY_PLUGGED, text)
+            else Answer("$GO, sans envoi pour l'instant", Tone.INFO, STAY_PLUGGED, text)
             if (departure.mobileWouldHelp) SecondaryAction("Autoriser les données mobiles") { BackupModel.allowMobileData(context) }
         }
         Level.ACTION -> Blocked(departureFix(departure.readiness.text), copying, onConnect)
@@ -79,7 +81,8 @@ private fun Blocked(fix: DepartureFix, copying: Boolean, onConnect: () -> Unit) 
     val before = remember { message }
     Answer(
         if (copying) "À faire avant de partir" else NOT_SENT, Tone.WARNING,
-        if (copying) "$NOT_SENT. ${fix.text}" else fix.text,
+        // Pendant la copie, court : l'avancement doit rester visible dessous, même en grands caractères.
+        if (copying) "$NOT_SENT. ${fix.text.removeSuffix(" $GOOGLE_ASKS")}" else fix.text,
         if (copying) "La copie vers le SSD continue." else null,
     )
     if (message != before) DriveFeedback()

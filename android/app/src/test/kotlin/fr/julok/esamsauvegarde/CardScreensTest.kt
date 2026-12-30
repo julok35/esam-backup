@@ -62,7 +62,8 @@ class CardScreensTest : PluggedScreens() {
     private fun waitGone(text: String) = screen.waitUntil(20_000) { screen.onAllNodes(contains(text)).fetchSemanticsNodes().isEmpty() }
 
     private fun analyse() {
-        waitFor("Branchée")
+        // Avec un bilan ou une reprise, les supports tiennent en une ligne.
+        screen.waitUntil(20_000) { listOf("Branchée", "Carte et SSD branchés").any { screen.onAllNodes(contains(it)).fetchSemanticsNodes().isNotEmpty() } }
         screen.onNodeWithText("Analyser la carte").performClick()
     }
 

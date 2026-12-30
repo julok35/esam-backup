@@ -79,7 +79,9 @@ import fr.julok.esamsauvegarde.ui.Loading
 import fr.julok.esamsauvegarde.ui.LocalOpenBackup
 import fr.julok.esamsauvegarde.ui.LocalSnackbar
 import fr.julok.esamsauvegarde.ui.MainAction
+import fr.julok.esamsauvegarde.ui.MessageLines
 import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.ProgressBar
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.RunDetails
@@ -90,6 +92,7 @@ import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
+import fr.julok.esamsauvegarde.ui.Verdict
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.icon
 import fr.julok.esamsauvegarde.ui.number
@@ -318,7 +321,7 @@ private fun QueueList(
             item(key = "cause-${group.cause}") { Box(Modifier.padding(top = if (group === groups.first()) 0.dp else 12.dp)) { FailureNotice(group) } }
             val open = group.items.size <= FEW_FILES || group.cause in unfolded
             // Une cause ne doit pas repousser la suivante hors de l'écran.
-            lines(if (open) group.items else group.items.take(FEW_FILES), live, free, remove, group.canRetry && (active || retryable > 1), group.settled)
+            lines(if (open) group.items else group.items.take(FEW_FILES), live, free, remove, group.canRetry, inMenu = retryable > 1 || !active, settled = group.settled)
             if (group.items.size > FEW_FILES) {
                 item(key = "suite-${group.cause}") {
                     FoldLine("Voir les ${files(group.items.size)}", open) {
@@ -354,8 +357,8 @@ private fun QueueList(
     }
 }
 
-private fun LazyListScope.lines(items: List<QueueItem>, live: Map<Long, FileProgress>, free: Boolean, remove: (Long) -> Unit, canRetry: Boolean = false, settled: Boolean = false) =
-    items(items, key = { it.id }) { QueueLine(it, live[it.id], free, remove, canRetry, settled) }
+private fun LazyListScope.lines(items: List<QueueItem>, live: Map<Long, FileProgress>, free: Boolean, remove: (Long) -> Unit, canRetry: Boolean = false, inMenu: Boolean = false, settled: Boolean = false) =
+    items(items, key = { it.id }) { QueueLine(it, live[it.id], free, remove, canRetry, inMenu, settled) }
 
 @Composable
 private fun MobileData(queue: QueueSnapshot, coming: Coming?, free: Boolean) {
@@ -379,12 +382,16 @@ private fun Finished(queue: QueueSnapshot, run: RunState?) {
         return RunVerdict(run.copy(message = run.message.replace(" Ne pas formater", "\nNe pas formater")))
     }
     if (!failed) return Notice("Les fichiers de cette liste sont arrivés et vérifiés. Avant de formater une carte, regardez l'onglet Carte.", Tone.SUCCESS)
-    Notice(listOfNotNull("Envoi terminé, mais incomplet. Ne pas formater la carte : des fichiers ne sont pas dans Drive.", QueueRunner.incompleteFlights(queue.items)).joinToString(" "), Tone.WARNING)
+    // Même forme que le bilan du moteur : la consigne sur sa ligne, puis les vols.
+    Panel {
+        Verdict("Envoi terminé, mais incomplet", Tone.WARNING)
+        MessageLines(listOfNotNull("Ne pas formater la carte : des fichiers ne sont pas dans Drive.", QueueRunner.incompleteFlights(queue.items)))
+    }
 }
 
-/** Un fichier de la file. Le retrait, rare, est dans le menu. [canRetry] : un échec qu'une relance peut réparer. [settled] : déjà réparé. */
+/** Un fichier de la file. Le retrait, rare, est dans le menu. [canRetry] : un échec qu'une relance peut réparer. [inMenu] : un bouton commun les relance déjà tous. [settled] : déjà réparé. */
 @Composable
-private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean, remove: (Long) -> Unit, canRetry: Boolean, settled: Boolean) {
+private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean, remove: (Long) -> Unit, canRetry: Boolean, inMenu: Boolean, settled: Boolean) {
     val context = LocalContext.current
     val percent = progress?.let { percentDone(it.bytesDone, item.size) ?: 0 }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -405,9 +412,9 @@ private fun QueueLine(item: QueueItem, progress: FileProgress?, free: Boolean, r
             )
             if (percent != null) ProgressBar(percent)
             // Sous le nom, et non à côté : il ne lui laisserait que quelques lettres.
-            if (canRetry) SecondaryAction("Relancer", free) { SendModel.retry(context, item.id) }
+            if (canRetry && !inMenu) SecondaryAction("Relancer", free) { SendModel.retry(context, item.id) }
         }
-        if (!item.status.isArrived) LineMenu(item, free, remove)
+        if (!item.status.isArrived) LineMenu(item, free, remove, canRetry)
     }
 }
 
@@ -435,11 +442,19 @@ private const val LOW_SCREEN_DP = 480
 private const val HOT = 2
 
 @Composable
-private fun LineMenu(item: QueueItem, free: Boolean, remove: (Long) -> Unit) {
+private fun LineMenu(item: QueueItem, free: Boolean, remove: (Long) -> Unit, canRetry: Boolean) {
+    val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }, Modifier.size(56.dp)) { Ico(R.drawable.ic_more, "Autres actions pour ${item.name}", EsamColors.textSecondary) }
         DropdownMenu(open, { open = false }) {
+            if (canRetry) DropdownMenuItem(
+                text = { Body("Relancer ce fichier") }, enabled = free,
+                onClick = {
+                    open = false
+                    SendModel.retry(context, item.id)
+                },
+            )
             DropdownMenuItem(
                 text = { Body("Retirer de la file") }, enabled = free,
                 onClick = {

@@ -78,9 +78,10 @@ internal fun answerOf(advice: String, tone: Tone): Pair<String, String> {
 
 /** Réponse à la seule question qui compte : cette carte peut-elle être formatée ? [cardName] : nom du support, pour une carte jamais vue. */
 @Composable
-internal fun CardVerdict(plugged: PluggedCard, cardName: String? = null) {
+internal fun CardVerdict(plugged: PluggedCard, cardName: String? = null, brief: Boolean = false) {
     val tone = plugged.tone
     val (answer, reason) = answerOf(plugged.advice, tone)
+    if (brief && tone != Tone.SUCCESS) return StatusLine(listOfNotNull(answer.trimEnd('.'), reason).joinToString(". "), tone, style = MaterialTheme.typography.titleMedium)
     // Le nom du support est lu à part et peut dater de la carte d'avant : jamais à côté d'une autorisation.
     val name = (plugged as? PluggedCard.Known)?.let { it.balance.label ?: if (tone == Tone.SUCCESS) null else cardName?.let(::readableCardName) }
     Answer(

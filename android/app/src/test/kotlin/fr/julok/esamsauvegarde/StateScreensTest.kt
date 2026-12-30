@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import org.robolectric.shadows.ShadowNetworkCapabilities
+import android.os.BatteryManager
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -181,6 +184,36 @@ class StateScreensTest : PluggedScreens() {
         screen.waitForIdle()
         shot("etat-large-envoi")
     }
+
+    /** Le bilan prend la place : l'état des supports reste en haut, et « Changer » à un appui. */
+    @Test
+    fun `accueil avec un bilan, les supports tiennent en une ligne qui s'ouvre`() {
+        showBackup(target, CardSafety(complete = true, saved = 3, toSend = 3, sent = 3))
+        waitFor("Carte et SSD branchés")
+        screen.onNodeWithText("Carte et SSD branchés").assertIsDisplayed()
+        screen.onAllNodes(contains("Source originelle")).assertCountEquals(0)
+        screen.onNodeWithText("Carte et SSD branchés").performClick()
+        waitFor("Source originelle")
+        screen.waitForIdle()
+        shot("etat-supports-ouverts")
+    }
+
+    private fun battery(percent: Int, charging: Boolean, name: String, text: String) {
+        shadowOf(context.getSystemService(BatteryManager::class.java)).run {
+            setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, percent)
+            setIsCharging(charging)
+        }
+        screen.onNode(hasContentDescription("Réglages")).performClick()
+        waitFor(text)
+        screen.onNode(contains(text)).performScrollTo()
+        shot(name)
+    }
+
+    @Test
+    fun `reglages, batterie en charge`() = battery(82, true, "etat-batterie-charge", "82 %, en charge")
+
+    @Test
+    fun `reglages, batterie faible`() = battery(18, false, "etat-batterie-faible", "Batterie à 18 %, et le téléphone ne se recharge pas")
 
     /** Une notification ne se rend pas en image ici : ses mots, au moins, sont relus. */
     @Test

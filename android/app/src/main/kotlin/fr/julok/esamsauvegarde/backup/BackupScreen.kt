@@ -20,14 +20,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.julok.esamsauvegarde.R
-import fr.julok.esamsauvegarde.copy.CardLine
 import fr.julok.esamsauvegarde.copy.CopyEssay
 import fr.julok.esamsauvegarde.copy.CopyModel
 import fr.julok.esamsauvegarde.copy.CopyUiState
-import fr.julok.esamsauvegarde.copy.DriveLine
 import fr.julok.esamsauvegarde.copy.SsdAnswers
-import fr.julok.esamsauvegarde.copy.SsdLine
 import fr.julok.esamsauvegarde.copy.SupportQuestion
+import fr.julok.esamsauvegarde.copy.Supports
 import fr.julok.esamsauvegarde.copy.rememberCardPicker
 import fr.julok.esamsauvegarde.copy.rememberPresence
 import fr.julok.esamsauvegarde.copy.rememberSsdPicker
@@ -113,9 +111,7 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
             if (departure != null && !run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
             RunProgress(run)
             if (departure?.needsAction == true && run.needsAction) DepartureNotice(departure, copying = true, onReconnect)
-            if (operation != null) {
-                Panel { InterventionName(operation.target.intervention, operation.target.source) }
-            }
+            // La consigne avant le nom du dossier : elle se lit avant de verrouiller, et ne doit pas passer sous le bouton.
             if (!run.needsAction) {
                 Body(
                     (if (departure is Departure.Checked && !departure.needsAction) "" else "Laissez la carte et le SSD branchés. ") +
@@ -129,6 +125,9 @@ private fun InProgress(run: RunState, ui: BackupUi, onReconnect: () -> Unit) {
                         else "",
                 )
                 if (!notified) SecondaryAction("Autoriser les notifications") { openNotificationSettings(context) }
+            }
+            if (operation != null) {
+                Panel { InterventionName(operation.target.intervention, operation.target.source) }
             }
             RunDetails(run)
         }
@@ -166,18 +165,16 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             }
             // D'abord la carte branchée : peut-elle être formatée ?
             val answered = showsVerdict(ui, plugged, supports.hasCard, running)
-            if (answered) CardVerdict(plugged, supports.cardName ?: presence.cardName)
+            // Un support vient d'être refusé ou mis en question : cette réponse-là passe devant, la consigne tient en une ligne.
+            if (answered) CardVerdict(plugged, supports.cardName ?: presence.cardName, brief = supports.ssdQuestion != null || supports.error != null)
+            // Avec un bilan à lire dessous, les supports se résument : leur état reste visible sans défiler.
+            val folded = ui.interrupted != null || safety != null
             ui.interrupted?.let { Interrupted(it, run, otherCard, answered) }
+            if (folded) Supports(presence, free, pickCard, pickSsd, summed = true)
             if (safety != null) LastBackup(ui, plugged, operation, safety, run)
             // Arrêt avant tout début de copie : la seule explication est ici.
             else if (operation == null && run?.outcome != null) RunVerdict(run)
-            Panel {
-                CardLine(presence, free, pickCard)
-                HorizontalDivider(color = EsamColors.grid)
-                SsdLine(presence, free, pickSsd)
-                HorizontalDivider(color = EsamColors.grid)
-                DriveLine()
-            }
+            if (!folded) Supports(presence, free, pickCard, pickSsd, summed = false)
             KnownCards(ui.cards)
             if (run?.outcome != null) RunDetails(run)
         }

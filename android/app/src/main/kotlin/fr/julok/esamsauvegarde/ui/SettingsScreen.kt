@@ -10,12 +10,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import fr.julok.esamsauvegarde.BuildConfig
 import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.copy.CopyModel
@@ -24,8 +28,12 @@ import fr.julok.esamsauvegarde.copy.SsdLine
 import fr.julok.esamsauvegarde.copy.SupportQuestion
 import fr.julok.esamsauvegarde.copy.rememberPresence
 import fr.julok.esamsauvegarde.copy.rememberSsdPicker
+import fr.julok.esamsauvegarde.core.metrics.batteryWarning
+import fr.julok.esamsauvegarde.core.metrics.isBatteryLow
 import fr.julok.esamsauvegarde.drive.DriveConnection
+import fr.julok.esamsauvegarde.run.DeviceProbe
 import fr.julok.esamsauvegarde.run.RunHub
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun SettingsScreen(onBack: () -> Unit, onEssays: () -> Unit) {
@@ -52,6 +60,7 @@ internal fun SettingsScreen(onBack: () -> Unit, onEssays: () -> Unit) {
                     SecondaryAction("Autoriser les notifications") { openNotificationSettings(context) }
                 }
             }
+            BatteryState()
             SectionTitle("Autres")
             Row(
                 Modifier.rowPanel().clickable(role = Role.Button, onClick = onEssays).heightIn(min = 64.dp).padding(16.dp),
@@ -67,3 +76,30 @@ internal fun SettingsScreen(onBack: () -> Unit, onEssays: () -> Unit) {
         }
     }
 }
+
+/** Une batterie vide arrête la copie : son niveau se vérifie ici, avant de partir. Rien si le téléphone ne le donne pas. */
+@Composable
+private fun BatteryState() {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val battery by produceState<Pair<Int, Boolean?>?>(null, lifecycle) {
+        val probe = DeviceProbe(context)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = probe.batteryPercent()?.takeIf { it in 1..100 }?.let { it to probe.state().charging }
+                delay(BATTERY_PERIOD_MS)
+            }
+        }
+    }
+    val (percent, charging) = battery ?: return
+    SectionTitle("Batterie")
+    Panel {
+        if (isBatteryLow(percent, charging)) StatusLine(batteryWarning(percent), Tone.WARNING)
+        else {
+            Body("$percent %" + when (charging) { true -> ", en charge"; false -> ", sans recharge"; null -> "" })
+            Detail("L'appli prévient pendant un travail si elle devient faible.")
+        }
+    }
+}
+
+private const val BATTERY_PERIOD_MS = 5_000L

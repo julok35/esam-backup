@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -36,6 +40,7 @@ import fr.julok.esamsauvegarde.R
 import fr.julok.esamsauvegarde.backup.BackupModel
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.readableCardName
 import fr.julok.esamsauvegarde.core.drive.yearFolderReminder
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.unbreakable
@@ -46,14 +51,18 @@ import fr.julok.esamsauvegarde.files.SupportNames
 import fr.julok.esamsauvegarde.ui.Detail
 import fr.julok.esamsauvegarde.ui.EsamColors
 import fr.julok.esamsauvegarde.ui.FlushStart
+import fr.julok.esamsauvegarde.ui.FoldSign
+import fr.julok.esamsauvegarde.ui.Folded
 import fr.julok.esamsauvegarde.ui.Ico
 import fr.julok.esamsauvegarde.ui.LocalOpenSend
 import fr.julok.esamsauvegarde.ui.MainAction
 import fr.julok.esamsauvegarde.ui.Notice
+import fr.julok.esamsauvegarde.ui.Panel
 import fr.julok.esamsauvegarde.ui.QuietAction
 import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.Tone
+import fr.julok.esamsauvegarde.ui.rowPanel
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -162,6 +171,54 @@ internal fun SsdLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
     )
 }
 
+/** Les trois supports. [summed] : en une ligne, qui s'ouvre, quand l'écran a déjà un bilan à montrer. */
+@Composable
+internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Unit, onPickSsd: () -> Unit, summed: Boolean) {
+    val context = LocalContext.current
+    val state by CopyModel.state.collectAsStateWithLifecycle()
+    val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
+    var open by rememberSaveable { mutableStateOf(false) }
+    val lines: @Composable () -> Unit = {
+        Panel {
+            CardLine(presence, enabled, onPickCard)
+            HorizontalDivider(color = EsamColors.grid)
+            SsdLine(presence, enabled, onPickSsd)
+            HorizontalDivider(color = EsamColors.grid)
+            DriveLine()
+        }
+    }
+    // Un choix à faire ne se cache pas.
+    val toDo = !state.hasCard || !state.hasSsd || drive.folder?.let { yearFolderReminder(it.name, LocalDate.now().year) } != null
+    if (!summed || toDo) return lines()
+    Row(
+        Modifier.rowPanel().clickable(role = Role.Button, onClickLabel = if (open) "Fermer" else "Voir ou changer les supports") { open = !open }
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp).semantics { stateDescription = if (open) "Ouvert" else "Fermé" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val missing = presence.card == false || presence.ssd == false
+        Ico(if (missing) R.drawable.ic_warning else R.drawable.ic_storage, tint = if (missing) EsamColors.warning else EsamColors.accent)
+        Column(Modifier.weight(1f)) {
+            SupportName(
+                when {
+                    presence.card == null || presence.ssd == null -> "Carte et SSD : recherche..."
+                    presence.card && presence.ssd -> "Carte et SSD branchés"
+                    presence.ssd -> "Carte pas branchée"
+                    presence.card -> "SSD pas branché"
+                    else -> "Carte et SSD pas branchés"
+                },
+            )
+            Detail(
+                listOfNotNull(
+                    presence.ssdFreeBytes?.takeIf { presence.ssd == true }?.let { "${formatBytes(it)} libres" },
+                    drive.folder?.let { "Drive : « ${it.name} »" } ?: "Drive pas connecté",
+                ).joinToString(", "),
+            )
+        }
+        FoldSign(open)
+    }
+    Folded(open) { lines() }
+}
+
 /** Rappel du stockage définitif. Il se connecte dans l'onglet Envoi ou dans les réglages. */
 @Composable
 internal fun DriveLine() {
@@ -236,7 +293,7 @@ private fun SupportLine(
         Column(Modifier.weight(1f)) {
             Column(Modifier.semantics(mergeDescendants = true) {}) {
                 Detail(place.role)
-                SupportName(if (chosen && name != null) "« $name »" else SupportNames.fallback(place))
+                SupportName(if (chosen && name != null) readableCardName(name).replaceFirstChar { it.uppercase() } else SupportNames.fallback(place))
                 when {
                     !chosen -> Detail(none)
                     plugged == null -> Detail("Recherche...")

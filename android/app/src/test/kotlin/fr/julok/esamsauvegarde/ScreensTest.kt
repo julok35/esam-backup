@@ -247,8 +247,11 @@ abstract class PluggedScreens {
         shown.any { text in it.replace('\u00A0', ' ') }
     }
 
-    /** « Branché », suivi de la place libre une fois l'index écrit. */
-    protected fun waitForSsd() = screen.waitUntil(20_000) { (screen.onAllNodesWithText("Branché").fetchSemanticsNodes() + screen.onAllNodes(contains("Branché :")).fetchSemanticsNodes()).isNotEmpty() }
+    /** « Branché », suivi de la place libre une fois l'index écrit. Avec un bilan, les supports tiennent en une ligne. */
+    protected fun waitForSsd() = screen.waitUntil(20_000) {
+        listOf(hasText("Branché"), contains("Branché :"), hasText("Carte et SSD branchés"), hasText("Carte pas branchée"))
+            .any { screen.onAllNodes(it).fetchSemanticsNodes().isNotEmpty() }
+    }
 
     protected fun shot(name: String) = screen.shot(name)
 

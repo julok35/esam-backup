@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -216,7 +217,10 @@ class SendScreensTest : PluggedScreens() {
         screen.onNode(hasScrollToIndexAction()).performScrollToNode(contains("Voir les 30 fichiers"))
         shot("envoi-dix-mille-suite")
         screen.onNode(contains("Voir les 30 fichiers")).performClick()
-        screen.onAllNodesWithText("Relancer").fetchSemanticsNodes().let { assertTrue(it.size > 1) }
+        // Un bouton commun en tête ; un fichier seul se relance depuis son menu, sans un bouton par ligne.
+        screen.onAllNodesWithText("Relancer").assertCountEquals(0)
+        screen.onAllNodes(hasContentDescription("Autres actions pour", substring = true))[0].performClick()
+        waitFor("Relancer ce fichier")
     }
 
     @Test
@@ -386,7 +390,7 @@ class SendScreensTest : PluggedScreens() {
     fun `Drive reconnecte, l'envoi repart sans autre appui`() {
         fill("DJI_20261018143205_0001_W.MP4" to null, settings = login)
         openSend()
-        waitFor("l'envoi reprendra ensuite tout seul")
+        waitFor("L'envoi reprendra ensuite tout seul")
         // Rien ne repart tant que rien n'a été demandé, même si l'accord change ailleurs.
         val settings = DriveSettingsStore.get(context)
         settings.update { it.copy(consentAtMs = 1) }
@@ -407,13 +411,13 @@ class SendScreensTest : PluggedScreens() {
     fun `Drive reconnecte, un envoi mis en pause a la main reste en pause`() {
         fill("DJI_20261018143205_0001_W.MP4" to null, settings = login)
         openSend()
-        waitFor("l'envoi reprendra ensuite tout seul")
+        waitFor("L'envoi reprendra ensuite tout seul")
         val settings = DriveSettingsStore.get(context)
         screen.onNodeWithText("Se reconnecter à Drive").performClick()
         screen.waitUntil(20_000) { settings.settings.value.consentAtMs == null && DriveEssay.busy.value == null }
         // Google abandonné, puis l'envoi mis en pause. L'accord ne revient que plus tard, depuis les réglages.
         queue { it.updateSettings { s -> s.copy(paused = true) } }
-        waitFor("puis sur « Reprendre l'envoi »")
+        waitFor("Ensuite, appuyez sur « Reprendre l'envoi »")
         settings.update { it.copy(consentAtMs = 2) }
         waitFor("à votre demande")
         assertNull(scheduler.getPendingJob(SendJobService.JOB_ID))
