@@ -135,6 +135,32 @@ class SendEngineTest {
     }
 
     @Test
+    fun `envoi en cours avec les donnees mobiles, un nouvel envoi en Wi-Fi uniquement le coupe`() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        fun wifiOnly() = jobs.getPendingJob(SendJobService.JOB_ID)!!.requiredNetwork!!.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        val queue = onWorker { QueueStore.get(context).also { it.clear() } }
+        // La copie va encore remplir la file : l'envoi attend dans son service, avec le réseau de son départ.
+        QueueFeed.set(Coming(1, 10))
+        onWorker { queue.updateSettings { it.copy(allowMobileData = true) } }
+        assertTrue(SendJobService.schedule(context, queue))
+        val service = Robolectric.buildService(SendJobService::class.java).create().get()
+        service.onBind(null)
+        assertTrue(service.onStartJob(parameters()))
+        val posted = jobs.getPendingJob(SendJobService.JOB_ID)
+        assertTrue(SendJobService.schedule(context, queue))
+        assertTrue("Même choix : l'envoi en cours n'est pas coupé", posted === jobs.getPendingJob(SendJobService.JOB_ID))
+        assertTrue(SendJobService.running.value)
+        assertFalse(wifiOnly())
+
+        onWorker { queue.updateSettings { it.copy(allowMobileData = false) } }
+        assertTrue(SendJobService.schedule(context, queue))
+        assertTrue("Android ne doit plus donner que du Wi-Fi", wifiOnly())
+        waitUntil { !SendJobService.running.value }
+        QueueFeed.set(null)
+        onWorker { queue.clear() }
+    }
+
+    @Test
     fun `sans reseau donne par Android, les donnees mobiles ne servent pas en Wi-Fi uniquement`() {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val capabilities = ShadowNetworkCapabilities.newInstance()

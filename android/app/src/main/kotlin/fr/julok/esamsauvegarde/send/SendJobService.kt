@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.PowerManager
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.copy.CopyService
@@ -339,7 +340,18 @@ class SendJobService : JobService() {
         /** À appeler avec l'appli visible à l'écran, condition imposée par Android. */
         fun schedule(context: Context, queue: UploadQueue, expectedBytes: Long = 0): Boolean {
             // Reprogrammer un travail en cours l'arrêterait. Il verra de lui-même les fichiers ajoutés.
-            if (running.value && current?.mustEnd == false) return true
+        /** Vrai si le travail posé n'a pas le réseau choisi depuis. */
+        private fun networkChoiceChanged(context: Context, queue: UploadQueue): Boolean {
+            val posted = context.getSystemService(JobScheduler::class.java).getPendingJob(JOB_ID)?.requiredNetwork ?: return false
+            return posted.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == queue.state.value.settings.allowMobileData
+        }
+
+            if (running.value && current?.mustEnd == false) {
+                if (!networkChoiceChanged(context, queue)) return true
+                // Android ne change pas le réseau d'un travail en cours : il continuerait en données mobiles malgré
+                // « Wi-Fi uniquement ». L'envoi s'arrête, puis repart là où il en était.
+                pause(context)
+            }
             val state = queue.state.value
             val totals = QueueTotals.of(state.items)
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, SendJobService::class.java))
