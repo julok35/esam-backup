@@ -100,12 +100,12 @@ object RunNotifications {
     fun clearBattery(context: Context) = manager(context).cancel(BATTERY_ID)
 
     /** Envoi en pause, sans son : Julok vient de le demander. [resume] null si un appui ici ne peut pas le faire repartir. */
-    fun paused(context: Context, text: String, resume: Notification.Action?) {
+    fun paused(context: Context, text: String, resume: Notification.Action?, title: String = "Envoi en pause") {
         // Un ordre reçu appli fermée passe ici avant tout écran.
         ensureChannels(context)
         val shown = Redactor.text(text)
         val builder = builder(context, ONGOING_CHANNEL)
-            .setContentTitle("Envoi en pause")
+            .setContentTitle(title)
             .setContentText(shown)
             .setStyle(Notification.BigTextStyle().bigText(shown))
             .setShowWhen(false)

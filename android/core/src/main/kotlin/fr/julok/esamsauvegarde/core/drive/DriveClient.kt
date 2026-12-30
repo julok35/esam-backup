@@ -12,6 +12,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -83,6 +84,18 @@ enum class FolderState {
                 "Ne formatez pas sa carte avant de l'avoir retrouvé dans Drive."
         }
     }
+}
+
+/** Ce que Drive dit d'un envoi commencé. */
+internal sealed interface SessionState {
+    data class Finished(val fileId: String) : SessionState
+
+    /** Il manque des octets : sans eux, le fichier n'existera jamais. */
+    data object Partial : SessionState
+
+    /** Tout est reçu, le fichier peut apparaître d'un instant à l'autre. */
+    data object Full : SessionState
+    data object Lost : SessionState
 }
 
 /**
@@ -199,6 +212,26 @@ class DriveClient(
         // Recherche partielle : conclure « absent » créerait un doublon.
         if (found == null && answer.isIncomplete()) throw incomplete()
         return found
+    }
+
+    /** Où en est l'envoi ouvert à l'adresse [session]. Ne lui envoie aucun octet. */
+    internal fun sessionState(session: String, total: Long): SessionState {
+        val url = session.toHttpUrlOrNull()?.takeIf { it.hasSameOrigin(baseUrl) } ?: return SessionState.Lost
+        // La question elle-même terminerait un envoi vide, et créerait le fichier.
+        if (total == 0L) return SessionState.Partial
+        return withFreshToken(tokens) { token ->
+            val request = Request.Builder().url(url).header("Content-Range", "bytes */$total").put(ByteArray(0).toRequestBody())
+                .authorize(token, baseUrl)
+            control.execute({ http().newCall(request) }) { response ->
+                val body = response.readText()
+                when (response.code) {
+                    200, 201 -> SessionState.Finished(parseObject(body)?.text("id") ?: throw unreadable())
+                    308 -> if (response.header("Range")?.trim()?.endsWith("-${total - 1}") == true) SessionState.Full else SessionState.Partial
+                    404, 410 -> SessionState.Lost
+                    else -> throw response.toDriveException(body)
+                }
+            }
+        }
     }
 
     /** Compte auquel appartient le jeton. À garder en stockage privé, jamais dans le journal. */

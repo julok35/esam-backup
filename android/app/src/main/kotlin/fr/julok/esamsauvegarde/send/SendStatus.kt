@@ -7,6 +7,7 @@ import fr.julok.esamsauvegarde.core.queue.Coming
 import fr.julok.esamsauvegarde.core.queue.FileProgress
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.NOT_THE_CARD_COPY
+import fr.julok.esamsauvegarde.core.queue.LooseCopy
 import fr.julok.esamsauvegarde.core.queue.QueueItem
 import fr.julok.esamsauvegarde.core.queue.QueueRunner
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
@@ -33,13 +34,13 @@ internal data class FailureGroup(
 )
 
 /** Une ligne par cause : cent fichiers refusés pour la même raison ne demandent qu'un geste. Les fichiers à recopier d'abord. */
-internal fun failureGroups(items: List<QueueItem>): List<FailureGroup> {
+internal fun failureGroups(items: List<QueueItem>, loose: List<LooseCopy> = emptyList()): List<FailureGroup> {
     val settled = replacedCopies(items)
     val (replaced, failed) = items.filter { it.status == ItemStatus.FAILED }.partition { it.id in settled }
     // Sans fichier rattaché : le bon peut être arrivé, et figure alors déjà parmi les arrivés.
-    val damaged = QueueRunner.damagedInDrive(items)?.let {
+    val damaged = QueueRunner.damagedInDrive(items, loose.filter { it.isWrong })?.let {
         val arrived = items.all { item -> item.status.isArrived }
-        val many = items.sumOf { item -> item.upload.damaged.size } > 1
+        val many = items.sumOf { item -> item.upload.damaged.size } + loose.count { copy -> copy.isWrong } > 1
         FailureGroup(
             if (!arrived) "Un fichier abîmé est resté dans Drive."
             else if (many) "Vos fichiers sont arrivés. D'autres, abîmés, sont à supprimer dans Drive."

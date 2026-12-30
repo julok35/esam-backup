@@ -39,7 +39,7 @@ le téléphone.
 - Dossier d'arrivée à la corbeille ou introuvable : l'appli dit combien de fichiers y étaient déjà arrivés, ce qu'ils risquent et
   quoi faire.
 - Notification d'envoi : « Mettre en pause », puis « Reprendre », sans ouvrir l'appli. La pause est prise en compte tout de suite, et sa
-  notification revient après un redémarrage du téléphone.
+  notification revient après un redémarrage du téléphone, comme celle d'un envoi arrêté qui attend un geste.
 - « Retiré de la file » se rattrape avec « Annuler » pendant une dizaine de secondes : le fichier reprend sa place et son avancement.
 - Après « Se reconnecter à Drive », l'envoi reprend seul.
 - Mots communs : « Reprendre » pour ce qui est arrêté ou en pause, « Relancer » pour ce qui a échoué.
@@ -69,7 +69,9 @@ le téléphone.
   dossier vivant.
 - Drive ne reçoit plus deux fois le même fichier après un retrait annulé, un changement de dossier, ou quand le même dossier a
   été choisi de deux façons.
-- Fichier arrivé abîmé alors qu'il venait d'être retiré ou envoyé ailleurs : il est renommé dans Drive, ou l'appli le dit.
+- Fichier mis à la corbeille de Drive à chaque envoi : l'appli s'arrête après un seul nouvel essai, au lieu de quatre.
+- Fichier arrivé abîmé alors qu'il venait d'être retiré ou envoyé ailleurs : il est renommé dans Drive, ou l'appli le dit,
+  même après une pause ou un redémarrage.
 - Droit d'écriture retiré sur un dossier déjà utilisé : l'envoi s'arrête et l'explique, au lieu d'échouer fichier par fichier.
 - Un fichier marqué « abîmé, ne pas utiliser » ne compte plus comme copie dans Drive : il est renvoyé.
 - Le même contenu envoyé depuis deux SSD à la fois n'arrive plus en double.

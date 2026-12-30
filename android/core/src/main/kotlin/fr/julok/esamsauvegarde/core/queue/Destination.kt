@@ -42,8 +42,14 @@ internal class Destination(
         val usable = files.filterNot { it.isSetAside || it.id in refused }
         if (usable.any { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }) return null
         // Un autre fichier de la file l'envoie en ce moment : l'attendre, sinon Drive garderait le contenu en double.
-        if (state.sha256 != null && content.taken.any { (id, promise) -> id != item.id && promise.sha256 == state.sha256 && isLeaving(id) }) {
+        // Reçu mais pas encore vérifié, il compte aussi : la liste de Drive peut ne pas le montrer.
+        if (state.sha256 != null && (isPromised(content, item, state.sha256) || isUnverified(content, item, state.sha256))) {
             throw DriveException(DriveErrorKind.ACTION_REQUIRED, SAME_CONTENT, "Le même contenu est en cours d'envoi.")
+        }
+        if (state.sessionUri != null) {
+            // Son nom et son dossier sont déjà donnés à Drive. Les autres doivent savoir qu'il part.
+            content.taken[item.id] = Promise(state.name, state.sha256)
+            return state
         }
         // Drive calcule encore l'empreinte de ce fichier : attendre plutôt que d'envoyer un double.
         if (files.any { it.sha256 == null && isNameOf(item.name, it.name) && (it.size == null || it.size == state.size) }) {
@@ -56,6 +62,13 @@ internal class Destination(
         val name = resolveFileNameCollision(item.name, used)
         content.taken[item.id] = Promise(name, state.sha256)
         return state.copy(parentId = content.folder.id, name = name)
+    }
+
+    private fun isPromised(content: Content, item: QueueItem, sha256: String) =
+        content.taken.any { (id, promise) -> id != item.id && promise.sha256 == sha256 && isLeaving(id) }
+
+    private fun isUnverified(content: Content, item: QueueItem, sha256: String) = queue.state.value.items.any {
+        it.id != item.id && it.status == ItemStatus.PENDING && it.upload.fileId != null && it.upload.sha256 == sha256 && it.upload.parentId == content.folder.id
     }
 
     /** « A.MP4 », ou un nom décalé par l'appli comme « A_2.MP4 ». */

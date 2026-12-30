@@ -52,8 +52,14 @@ import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,6 +123,25 @@ class SendEngineTest {
         assertTrue(reopened.items.all { it.batchId == second?.id && it.status == ItemStatus.PENDING })
         assertEquals("L'avancement est gardé", 7, reopened.items.first().upload.confirmedBytes)
         assertTrue(reopened.items.all { it.upload.expectedSha256 == "ab".repeat(32) })
+    }
+
+    /** Base de la version installée : mêmes tables, aucune ligne pour ces exemplaires. */
+    @Test
+    fun `exemplaire sans ligne garde apres un retrait, une file videe et un redemarrage`() = onWorker {
+        val file = File(temporary.root, "envoi.db")
+        fun open() = UploadQueue(openPersistence(context, file))
+        val queue = open()
+        queue.add(plan("A.MP4", "B.MP4"), TargetFolder("annee", "2026"), 1)
+        queue.updateSettings { it.copy(paused = true) }
+        assertEquals(queue.state.value, open().state.value)
+        queue.state.value.items.forEach { item -> queue.modify(item.id) { it.copy(upload = it.upload.copy(sessionUri = "https://exemple/${item.id}")) } }
+        queue.remove(setOf(queue.state.value.items.first().id))
+        assertEquals(1, queue.state.value.loose.size)
+        assertEquals(queue.state.value, open().state.value)
+        queue.clear()
+        assertEquals(2, queue.state.value.loose.size)
+        assertEquals(queue.state.value, open().state.value)
+        assertFalse("les réglages repartent de zéro", open().state.value.settings.paused)
     }
 
     @Test
@@ -329,6 +354,45 @@ class SendEngineTest {
         assertTrue(state.settings.blockedBy.orEmpty(), state.settings.blockedBy.orEmpty().contains("reconnectez-vous"))
         assertEquals("Le fichier n'est pas en cause", ItemStatus.PENDING, state.items.single().status)
         assertEquals(0, state.items.single().attempts)
+        onWorker { queue.clear() }
+    }
+
+    /** L'envoi se ferme, mais Android le croit encore en cours : reposer le même travail l'interromprait avant son bilan. */
+    @Test
+    @Config(sdk = [34], shadows = [ShadowFileCalls::class])
+    fun `envoi demande pendant la fermeture du precedent, pose seulement apres sa fin`() {
+        FakeDocuments.install()
+        val disk = temporary.newFolder("ssd")
+        File(disk, "A.MP4").writeText("contenu")
+        FakeDocuments.volumes["SSD1-0001"] = disk
+        val address = DocumentsContract.buildDocumentUriUsingTree(FakeDocuments.tree("SSD1-0001"), "SSD1-0001:A.MP4").toString()
+        val queue = onWorker {
+            QueueStore.get(context).also {
+                it.clear()
+                val file = PlannedFile(emptyList(), "A.MP4", listOf(SourcePart(address, 7)), 7, null, "video/mp4")
+                it.add(SendPlan("Dolly", listOf(file)), TargetFolder("annee", "2026"), 1)
+            }
+        }
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        val asked = AtomicBoolean()
+        val early = AtomicBoolean()
+        val watch = CoroutineScope(Dispatchers.Unconfined)
+        watch.launch {
+            RunHub.runs.map { it.send }.collect { run ->
+                if (run?.outcome != null && asked.compareAndSet(false, true)) {
+                    assertTrue(SendJobService.schedule(context, queue))
+                    early.set(jobs.getPendingJob(SendJobService.JOB_ID) != null)
+                }
+            }
+        }
+        val service = Robolectric.buildService(SendJobService::class.java).create().get()
+        service.onBind(null)
+        service.onStartJob(jobParameters())
+        waitUntil { !SendJobService.running.value }
+        watch.cancel()
+        assertTrue(asked.get())
+        assertFalse("posé avant la fin du précédent", early.get())
+        assertNotNull(jobs.getPendingJob(SendJobService.JOB_ID))
         onWorker { queue.clear() }
     }
 

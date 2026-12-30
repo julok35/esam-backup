@@ -439,12 +439,15 @@ internal object SendModel {
         }
     }
 
-    /** Après un redémarrage du téléphone, Android a effacé la notification de pause : rien ne dirait plus que l'envoi attend. */
+    /** Après un redémarrage du téléphone, Android a effacé la notification : rien ne dirait plus que l'envoi attend un geste. */
     fun remindPause(context: Context, done: () -> Unit) {
         scope.launch {
             try {
                 val queue = QueueStore.getOrNull(context) ?: return@launch
-                if (queue.state.value.settings.paused && queue.state.value.hasWork) showPaused(context, queue)
+                val settings = queue.state.value.settings
+                // SSD absent : Android garde l'envoi et le relancera seul.
+                val waits = settings.paused || settings.blockedBy != null && !SendJobService.isPending(context)
+                if (waits && queue.state.value.hasWork) showPaused(context, queue)
             } finally {
                 done()
             }
@@ -452,9 +455,10 @@ internal object SendModel {
     }
 
     private fun showPaused(context: Context, queue: UploadQueue) {
-        val cause = queue.state.value.settings.blockedBy
+        val settings = queue.state.value.settings
+        val cause = settings.blockedBy
         // Une cause qui demande un geste dans l'appli ne se lève pas depuis la notification.
-        if (cause != null) RunNotifications.paused(context, "$cause Appuyez ici pour ouvrir l'appli.", resume = null)
+        if (cause != null) RunNotifications.paused(context, "$cause Appuyez ici pour ouvrir l'appli.", resume = null, if (settings.paused) "Envoi en pause" else "Envoi arrêté")
         else RunNotifications.paused(context, pausedText(queue.state.value), SendOrderReceiver.resume(context))
     }
 
@@ -566,10 +570,12 @@ internal object SendModel {
     /** À appeler une fois la place prise ; la rend toujours. [asked] : pauses déjà demandées au moment de l'appui. */
     private suspend fun perform(context: Context, asked: Int, action: suspend () -> String?) {
         var problem: String? = "Action interrompue. Réessayez."
+        var seen = asked
         try {
             problem = problemOf(action)
             // Une pause demandée depuis a pu être levée par cette action, commencée avant elle : la plus récente gagne.
-            if (kept.get() > asked) {
+            seen = kept.get()
+            if (seen > asked) {
                 problemOf {
                     val queue = QueueStore.get(context)
                     if (expectsWork(context, queue)) hold(context, queue)
@@ -578,6 +584,12 @@ internal object SendModel {
             }
         } finally {
             mutable.update { it.copy(busy = null, error = problem) }
+            // Pause touchée entre le dernier regard et la libération de l'écran : refusée par [claim], elle serait perdue.
+            if (kept.get() > maxOf(seen, asked)) act(context, "Mise en pause...") {
+                val queue = QueueStore.get(context)
+                if (expectsWork(context, queue)) hold(context, queue)
+                null
+            }
         }
     }
 

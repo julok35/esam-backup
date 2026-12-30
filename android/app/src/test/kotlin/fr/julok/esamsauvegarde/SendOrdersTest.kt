@@ -322,6 +322,27 @@ class SendOrdersTest {
         assertNull(job)
     }
 
+    @Test
+    fun `telephone redemarre, envoi arrete par une cause, la notification la redit sans Reprendre`() {
+        fun restart() {
+            context.sendBroadcast(Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(context.packageName))
+            shadowOf(Looper.getMainLooper()).idle()
+            finish()
+        }
+        settings { it.copy(blockedBy = "Drive plein.") }
+        restart()
+        assertEquals("Drive plein. Appuyez ici pour ouvrir l'appli.", checkNotNull(paused).text())
+        assertEquals("Envoi arrêté", checkNotNull(paused).extras.getString(Notification.EXTRA_TITLE))
+        assertTrue(checkNotNull(paused).labels().isEmpty())
+        assertNull(job)
+        RunNotifications.clearPaused(context)
+        // SSD absent : Android relancera de lui-même, il n'y a rien à redire.
+        settings { it.copy(blockedBy = SendJobService.SSD_AWAY) }
+        assertTrue(SendJobService.schedule(context, queue))
+        restart()
+        assertNull(paused)
+    }
+
     /** L'écran se dit libre : un appui à cet instant précis doit compter. */
     @Test
     fun `appui des que l'ecran se libere, pas ignore`() {

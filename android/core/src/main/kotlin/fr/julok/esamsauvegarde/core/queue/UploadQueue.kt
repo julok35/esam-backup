@@ -23,7 +23,10 @@ interface QueuePersistence {
     fun save(items: List<QueueItem>)
     fun save(folder: QueueFolder)
     fun save(settings: QueueSettings)
+    fun saveLoose(copies: List<LooseCopy>)
     fun remove(itemIds: Set<Long>)
+
+    /** Oublie tout, sauf ce que [saveLoose] a enregistré. */
     fun clear()
 }
 
@@ -109,6 +112,8 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
             )
         }
         if (items.isEmpty() && joined.isEmpty()) return null
+        val relaunched = joined.mapTo(HashSet()) { it.id }
+        keepLoose(before.items.filter { it.id in relaunched }.flatMap { it.abandoned() })
         persistence.add(batch.takeIf { existing == null }, folders.created, items, joined)
         val moved = joined.associateBy { it.id }
         lastBatch = maxOf(lastBatch, batch.id)
@@ -116,7 +121,7 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
         lastItem = nextItem - 1
         mutable.value = before.copy(
             batches = if (existing == null) before.batches + batch else before.batches, folders = before.folders + folders.created,
-            items = before.items.map { moved[it.id] ?: it } + items,
+            items = before.items.map { moved[it.id] ?: it } + items, loose = mutable.value.loose,
         )
         return batch
     }
@@ -179,11 +184,13 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
             there[key(item)] = kept
             changed[kept.id] = kept
         }
+        keepLoose(leaving.flatMap { it.unfollowed() } + before.items.filter { it.id in changed && it.id !in left }.flatMap { it.abandoned() })
         persistence.add(null, folders.created, emptyList(), changed.values.toList(), dropped)
         lastFolder += folders.created.size
         removed.forEach { gone[it.id] = it }
         mutable.value = before.copy(
             folders = before.folders + folders.created, items = before.items.filter { it.id !in dropped }.map { changed[it.id] ?: it },
+            loose = mutable.value.loose,
         )
         return left - dropped
     }
@@ -222,8 +229,10 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
      */
     @Synchronized
     fun remove(ids: Set<Long>): List<QueueItem> {
-        persistence.remove(ids)
         val (removed, kept) = mutable.value.items.partition { it.id in ids }
+        // Avant le retrait : l'appli tuée entre les deux contrôlera un exemplaire pour rien, au lieu d'en oublier un.
+        keepLoose(removed.flatMap { it.unfollowed() + it.wrongCopies() })
+        persistence.remove(ids)
         mutable.value = mutable.value.copy(items = kept)
         removed.associateByTo(gone) { it.id }
         return removed
@@ -250,6 +259,8 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
         // La file se relit dans l'ordre des numéros : même place, à l'écran comme après un redémarrage.
         mutable.value = before.copy(items = (before.items + back).sortedBy { it.id })
         gone -= back.id
+        // La ligne répond de nouveau de son envoi et de ses exemplaires abîmés.
+        setLoose(mutable.value.loose.filterNot { copy -> copy.isSameAs(back.upload) || back.upload.damaged.any { it.id == copy.upload.fileId } })
         return true
     }
 
@@ -272,11 +283,11 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
 
     /** Relance un échec, ou tous si [id] est null. Repart du dernier octet confirmé quand c'est possible. */
     @Synchronized
-    fun retry(id: Long? = null) = replace(
-        mutable.value.items
-            .filter { it.status == ItemStatus.FAILED && (id == null || it.id == id) }
-            .map { it.relaunched() },
-    )
+    fun retry(id: Long? = null) {
+        val failed = mutable.value.items.filter { it.status == ItemStatus.FAILED && (id == null || it.id == id) }
+        keepLoose(failed.flatMap { it.abandoned() })
+        replace(failed.map { it.relaunched() })
+    }
 
     private fun QueueItem.relaunched() = copy(
         status = ItemStatus.PENDING, attempts = 0, retryAtMs = 0, lastPassDone = false,
@@ -293,9 +304,44 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
     /** Oublie toute la file. Ne supprime rien, ni sur le SSD ni sur Drive. */
     @Synchronized
     fun clear() {
+        keepLoose(mutable.value.items.flatMap { it.unfollowed() + it.wrongCopies() })
         persistence.clear()
         gone.clear()
-        mutable.value = QueueSnapshot()
+        mutable.value = QueueSnapshot(loose = mutable.value.loose)
+    }
+
+    /** L'envoi laissé par une ligne qui change d'avis : Drive l'a peut-être reçu en entier, sans contrôle. */
+    private fun QueueItem.unfollowed() =
+        if (status.isArrived || upload.sessionUri == null && upload.fileId == null) emptyList() else listOf(LooseCopy(upload.copy(damaged = emptyList())))
+
+    /** Reçu par Drive mais jamais confirmé, puis relancé : l'exemplaire d'avant garde son nom tant qu'il n'est pas contrôlé. */
+    private fun QueueItem.abandoned() = if (status == ItemStatus.FAILED && upload.fileId != null) unfollowed() else emptyList()
+
+    private fun QueueItem.wrongCopies() =
+        upload.damaged.map { LooseCopy(upload.restarted().copy(name = it.name, fileId = it.id, damaged = emptyList()), isWrong = true) }
+
+    /** Suit jusqu'au bout un envoi dont la ligne n'est plus là, ou est partie ailleurs. */
+    @Synchronized
+    fun leave(upload: UploadState, isWrong: Boolean = false) {
+        if (upload.sessionUri == null && upload.fileId == null) settled(upload)
+        else keepLoose(listOf(LooseCopy(upload.copy(damaged = emptyList()), isWrong)))
+    }
+
+    /** Plus rien à craindre de cet exemplaire. */
+    @Synchronized
+    fun settled(upload: UploadState) = setLoose(mutable.value.loose.filterNot { it.isSameAs(upload) })
+
+    private fun keepLoose(copies: List<LooseCopy>) = setLoose(
+        copies.fold(mutable.value.loose) { all, copy ->
+            val (same, others) = all.partition { it.isSameAs(copy.upload) }
+            others + copy.copy(isWrong = copy.isWrong || same.any { it.isWrong })
+        },
+    )
+
+    private fun setLoose(copies: List<LooseCopy>) {
+        if (copies == mutable.value.loose) return
+        persistence.saveLoose(copies)
+        mutable.value = mutable.value.copy(loose = copies)
     }
 
     private fun replace(items: List<QueueItem>) {
