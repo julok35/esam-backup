@@ -299,5 +299,8 @@ Aucun n'a été observé sur un téléphone ; aucun n'y a été cherché.
 | Pas de règles d'extraction de données : un transfert vers un nouveau téléphone pourrait emporter les réglages sans la file | Non essayé | Fiche R14 |
 | Base de la file corrompue : Android la supprimerait | File vidée sans message ; la carte reste à une copie | Non essayé |
 | Fichier abîmé que Drive refuse de renommer | Il reste sous un nom normal ; l'appli le nomme (bilan et onglet Envoi) | Le supprimer soi-même dans Drive |
-| Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | « Choisir un autre dossier » garde la liste. Si l'ancien est à la corbeille, les fichiers déjà arrivés y sont aussi : sortez-les-en, ils comptent toujours comme envoyés |
+| Dossier d'arrivée perdu | Toute la file se bloque, même les envois vers un autre dossier | « Choisir un autre dossier » garde la liste. Si l'ancien est à la corbeille, les fichiers déjà arrivés ne comptent plus : la carte repasse à « Ne pas formater ». Analysez-la de nouveau pour les renvoyer |
+| Corbeille faite dans Google Drive | L'appli ne l'apprend qu'en regardant ce dossier : envoi vers lui, contrôle avant de partir, « Choisir un autre dossier », ouverture dans le rangement. D'ici là, la carte peut encore afficher « peut être formatée » | Passer par l'appli, ou ouvrir le dossier dans « Ranger dans Drive » avant de formater |
+| Dossier à la corbeille après « Vider la file » | L'appli ne sait plus quels fichiers y étaient : rien n'est décompté | Ne pas vider la file tant que la carte n'est pas formatée |
+| Dossier d'arrivée introuvable (supprimé ou accès retiré) | Le bilan ne change pas, l'envoi s'arrête en le disant | Décision de Julok : le décompter aussi ou non |
 | Écrans jamais vus sur le téléphone : la mise en page est vérifiée sur des images de test, pas sur un S24 Ultra, ni avec TalkBack | Texte coupé ou bouton sous le bord possibles | Fiches P22 à P24 et R9 |

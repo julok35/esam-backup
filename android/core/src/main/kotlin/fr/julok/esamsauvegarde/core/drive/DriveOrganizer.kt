@@ -52,6 +52,8 @@ class DriveOrganizer(
     private val client: DriveClient,
     private val tokens: AccessTokens,
     private val baseUrl: HttpUrl = DriveClient.GOOGLE_URL,
+    /** Un fichier affiché est en fait déjà à la corbeille : il ne doit plus compter comme copie. */
+    private val onTrashed: (SentFile) -> Unit = {},
     private val http: () -> OkHttpClient,
 ) {
     /** Dossiers puis fichiers de [folder] visibles par l'appli, les interventions récentes d'abord. */
@@ -182,7 +184,10 @@ class DriveOrganizer(
 
     private fun accepted(file: SentFile): SentFile {
         file.refusal?.let { throw refused(it) }
-        if (file.trashed) throw refused("déjà dans la corbeille de Drive.")
+        if (file.trashed) {
+            onTrashed(file)
+            throw refused("déjà dans la corbeille de Drive.")
+        }
         return file
     }
 

@@ -1,4 +1,4 @@
-// Copies mises à la corbeille de Drive depuis l'appli : retirées de tous les bilans avant la demande à Google.
+// Copies mises à la corbeille de Drive depuis l'appli, ou vues à la corbeille : retirées de tous les bilans.
 package fr.julok.esamsauvegarde.backup
 
 import android.content.Context
@@ -14,8 +14,6 @@ internal class WithdrawnStore(context: Context) {
 
     val hashes: Set<String> get() = store.getStringSet(KEY, null).orEmpty().toSet()
 
-    fun add(sha256: String) = save(hashes + sha256)
-
     /** Ces contenus viennent d'arriver de nouveau dans Drive, vérifiés. */
     fun restore(arrived: Collection<String>) {
         val before = hashes
@@ -23,12 +21,27 @@ internal class WithdrawnStore(context: Context) {
         if (next != before) save(next)
     }
 
-    private fun save(next: Set<String>) {
-        if (!store.edit().putStringSet(KEY, next).commit()) throw IOException("Retrait non enregistré")
+    fun add(sha256: String) = add(setOf(sha256))
+
+    fun add(sha256: Collection<String>) = save(hashes + sha256)
+
+    /**
+     * Dossiers et fichiers vus à la corbeille, et pas encore décomptés partout. Notés avant tout le reste : une
+     * coupure ou une file fermée ne fait qu'attendre. Privés, jamais dans un journal.
+     */
+    val seen: Set<String> get() = store.getStringSet(SEEN, null).orEmpty().toSet()
+
+    fun see(driveId: String) = save(seen + driveId, SEEN)
+
+    fun settled(driveId: String) = save(seen - driveId, SEEN)
+
+    private fun save(next: Set<String>, key: String = KEY) {
+        if (!store.edit().putStringSet(key, next).commit()) throw IOException("Retrait non enregistré")
     }
 
     private companion object {
         const val KEY = "empreintes"
+        const val SEEN = "vus"
     }
 }
 
@@ -53,6 +66,21 @@ internal fun withdraw(context: Context, file: SentFile) {
         throw refused("le bilan des cartes n'a pas pu être corrigé. Il reste dans Drive. Débranchez et rebranchez le SSD, puis réessayez.")
     } finally {
         BackupModel.copiesChanged(context)
+    }
+}
+
+/**
+ * L'appli vient de voir [driveId] à la corbeille de Drive : un dossier d'arrivée, ou un fichier de contenu [sha256]. Ce
+ * qui s'y trouve ne compte plus comme copie, et les cartes repassent à « Ne pas formater ». Contrairement à [withdraw],
+ * jamais refusé : c'est constaté, pas demandé. Sans le SSD ou la file, le reste se fait à leur retour. La copie ne compte
+ * de nouveau qu'après un nouvel envoi vérifié, qui ne transfère rien si le fichier est revenu à sa place.
+ */
+internal fun noticeTrashed(context: Context, driveId: String, sha256: String? = null) {
+    var changed = true
+    try {
+        changed = BackupMemory(context).trashSeen(context, driveId, sha256)
+    } finally {
+        if (changed) BackupModel.copiesChanged(context)
     }
 }
 

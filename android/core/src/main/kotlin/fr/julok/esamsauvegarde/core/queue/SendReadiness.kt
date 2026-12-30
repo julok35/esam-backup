@@ -30,11 +30,12 @@ data class SendReadiness(val level: Level, val text: String) {
         const val UNVERIFIED = "Google ne répond pas : l'autorisation et le dossier n'ont pas pu être vérifiés. " +
             "L'envoi essaiera tout seul, et une notification vous préviendra s'il faut agir."
 
-        /** Un appel à Drive, qui demande aussi un jeton sans écran. Bloquant. */
-        fun ofDestination(client: DriveClient, folderId: String, folderName: String): SendReadiness = try {
+        /** Un appel à Drive, qui demande aussi un jeton sans écran. Bloquant. [onTrashed] : le dossier est à la corbeille. */
+        fun ofDestination(client: DriveClient, folderId: String, folderName: String, onTrashed: () -> Unit): SendReadiness = try {
             val folder = client.getItem(folderId)
+            if (folder.trashed) onTrashed()
             when {
-                folder.trashed -> action("Le dossier « ${folder.name} » est dans la corbeille de Drive. Choisissez-en un autre.")
+                folder.trashed -> action("Le dossier « ${folder.name} » est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Choisissez-en un autre.")
                 !folder.isFolder -> action("« ${folder.name} » n'est pas un dossier. Choisissez le dossier de l'année.")
                 folder.canAddChildren == false ->
                     action("Votre compte n'a pas le droit d'ajouter des fichiers dans « ${folder.name} ».")

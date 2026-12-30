@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import fr.julok.esamsauvegarde.backup.noticeTrashed
 import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveItem
@@ -384,7 +385,7 @@ class SendScreensTest : PluggedScreens() {
         val elsewhere = "Ou appuyez sur « Choisir un autre dossier » : la liste est gardée."
         val causes = listOf(
             "Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi.",
-            "Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi.",
+            "Le dossier d'arrivée est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Ne formatez pas la carte. Sortez-le de la corbeille, puis reprenez l'envoi.",
             "Votre compte n'a pas le droit d'ajouter des fichiers dans le dossier d'arrivée. Demandez ce droit au responsable de Drive, puis reprenez l'envoi.",
         )
         fill("DJI_20261018143205_0001_W.MP4" to null)
@@ -413,6 +414,7 @@ class SendScreensTest : PluggedScreens() {
     private fun sendAll(drive: FolderDrive) = queue { queue ->
         val support = object : QueueSupport {
             override fun isReachable(item: QueueItem) = true
+            override fun onTrashed(driveId: String) = noticeTrashed(context, driveId)
             override fun source(item: QueueItem) = object : UploadSource {
                 private val bytes = item.name.encodeToByteArray()
                 override val name = item.name
@@ -455,7 +457,9 @@ class SendScreensTest : PluggedScreens() {
         settings.update { it.choosing(DriveFolder("neuf", "2026", null)).copy(consentAtMs = 2) }
 
         waitFor("« $INTERVENTION » sera créé dans « 2026 »")
-        waitFor("Le fichier déjà arrivé reste dans l'ancien dossier « 2026 » et n'est pas renvoyé.")
+        waitFor("Ne formatez pas la carte. L'ancien dossier « 2026 » est à la corbeille de Drive")
+        screen.onNode(contains("reste dans l'ancien dossier")).assertDoesNotExist()
+        queue { q -> assertEquals("A ne compte plus", listOf("B.MP4", "C.MP4"), q.state.value.items.map { it.name }) }
         screen.onNodeWithText("Utiliser aussi les données mobiles").assertDoesNotExist()
         shot("envoi-autre-dossier-2-choix")
         screen.onNode(contains("Envoyer ici")).performClick()
@@ -469,6 +473,20 @@ class SendScreensTest : PluggedScreens() {
         assertTrue(drive.folders.none { it.parent == "annee" })
         assertEquals("GET, POST, PUT", drive.methods.toSortedSet().joinToString())
         assertEquals("la prochaine sauvegarde suit", "neuf", settings.settings.value.folderFor(2026)?.id)
+    }
+
+    @Test
+    fun `dossier ferme mais pas a la corbeille, le fichier arrive y reste et compte toujours`() {
+        drive(FolderDrive.Folder("annee", "2026", null, open = false), FolderDrive.Folder("neuf", "2026", null))
+        fill("A.MP4" to null, "B.MP4" to null, settings = lost)
+        change("A.MP4") { it.copy(status = ItemStatus.SENT) }
+        openSend()
+        DriveSettingsStore.get(context).update { it.choosing(DriveFolder("neuf", "2026", null)).copy(consentAtMs = 2) }
+        waitFor("Choisir un autre dossier")
+        screen.onNodeWithText("Choisir un autre dossier").performClick()
+        waitFor("Le fichier déjà arrivé reste dans l'ancien dossier « 2026 » et n'est pas renvoyé.")
+        screen.onNode(contains("Ne formatez pas la carte")).assertDoesNotExist()
+        queue { q -> assertEquals(2, q.state.value.items.size) }
     }
 
     @Test

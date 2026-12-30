@@ -18,6 +18,8 @@ compris ses consignes de mise à jour. Essais : [lot 5](../docs/android-lot-5-es
 
 - Un fichier mis à la corbeille depuis l'appli ne compte plus comme copie : la carte repasse à « Ne pas formater » avant même
   la demande à Google, et jusqu'à un nouvel envoi vérifié. Jamais de suppression définitive.
+- Un dossier d'arrivée mis à la corbeille **dans Google Drive** est pris en compte dès que l'appli le voit : ce qui y était
+  arrivé ne compte plus, même sans le SSD, et la carte repasse à « Ne pas formater » jusqu'à un nouvel envoi vérifié.
 - Corbeille refusée sans le SSD qui a servi pour la carte, ou si la file d'envoi ne s'ouvre pas.
 - Aucun rangement pendant une copie ou un envoi.
 - Un fichier renommé ou déplacé avec l'appli est reconnu : il n'est pas renvoyé en double.
@@ -25,8 +27,9 @@ compris ses consignes de mise à jour. Essais : [lot 5](../docs/android-lot-5-es
 
 ### À savoir
 
-- Une mise à la corbeille faite directement dans Google Drive n'est pas détectée. Pour une carte pas encore formatée,
-  passer par l'appli.
+- Une mise à la corbeille faite directement dans Google Drive n'est vue que lorsque l'appli regarde ce dossier : en y
+  envoyant, avant un départ, ou en l'ouvrant dans « Ranger dans Drive ». Pour une carte pas encore formatée, passer par
+  l'appli. Après « Vider la file », elle ne sait plus quels fichiers étaient dans ce dossier.
 - Un fichier ressorti de la corbeille ne compte de nouveau qu'après un renvoi par l'appli, qui ne transfère rien s'il est
   toujours dans Drive.
 

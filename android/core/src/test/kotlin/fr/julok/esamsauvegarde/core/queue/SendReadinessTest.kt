@@ -19,7 +19,8 @@ class SendReadinessTest {
     @After
     fun close() = drive.close()
 
-    private fun check(id: String = "dossier") = SendReadiness.ofDestination(DriveClient(tokens, drive.url) { http }, id, "2026")
+    private val trashed = mutableListOf<String>()
+    private fun check(id: String = "dossier") = SendReadiness.ofDestination(DriveClient(tokens, drive.url) { http }, id, "2026") { trashed += id }
 
     @Test
     fun `dossier accessible, pret, et rien n'est cree dans Drive`() {
@@ -32,6 +33,7 @@ class SendReadinessTest {
         drive.folders["jete"] = FakeDrive.Folder("jete", "2026", "racine", trashed = true)
         assertEquals(Level.ACTION, check("jete").level)
         val lost = check("inconnu")
+        assertEquals("la corbeille est signalée, pas l'absence", listOf("jete"), trashed)
         assertEquals(Level.ACTION, lost.level)
         assertTrue(lost.text, lost.text.contains("« 2026 »"))
         tokens.needsUser = true

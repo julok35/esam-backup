@@ -44,6 +44,7 @@ import fr.julok.esamsauvegarde.ui.ScrollBody
 import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.files
+import fr.julok.esamsauvegarde.ui.unbreakable
 import java.time.LocalDate
 
 /** Dossiers montrés d'office. */
@@ -106,6 +107,14 @@ private fun Folders(ui: SendUi, mobile: Boolean, onMobile: (Boolean) -> Unit, on
         ListBody(gap = 0.dp) {
             ui.error?.let { item { Box(Modifier.padding(bottom = 12.dp)) { Notice(it) } } }
             year?.let { (text, tone) -> item(key = "annee") { Box(Modifier.padding(bottom = 16.dp)) { Notice(text, tone) } } }
+            if (moving != null && moving.trashed) {
+                item(key = "corbeille") {
+                    Text(
+                        unbreakable("Ne formatez pas la carte. L'ancien dossier « ${moving.from} » est à la corbeille de Drive : les fichiers déjà arrivés n'y comptent plus comme copie. Pour les renvoyer, analysez de nouveau la carte."),
+                        Modifier.padding(bottom = 16.dp), color = EsamColors.text, style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
             if (moving != null && moving.arrived > 0) {
                 item(key = "arrives") {
                     Text(

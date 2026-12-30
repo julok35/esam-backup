@@ -66,6 +66,13 @@ interface QueueSupport {
 
     /** Vrai si le SSD de ce fichier répond en ce moment. */
     fun isReachable(item: QueueItem): Boolean
+
+    /**
+     * Le dossier ou le fichier de Drive [driveId] est à la corbeille. Au retour, ce qui y était arrivé
+     * ([QueueSnapshot.arrivedUnder]) ne doit plus être dans la file, ni compter comme copie d'une carte. Lève une
+     * IOException si ce n'est pas enregistré. Appelé d'un fil d'envoi, parfois plusieurs fois pour le même.
+     */
+    fun onTrashed(driveId: String)
 }
 
 /**
@@ -95,7 +102,7 @@ class QueueRunner(
     private val clock = { System.nanoTime() / 1_000_000 }
     private val flights = ConcurrentHashMap<Long, Flight>()
     private val folderControl = UploadControl()
-    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http))
+    private val destination = Destination(queue, DriveClient(tokens, baseUrl, folderControl, http), support::onTrashed)
     private val hashed = AtomicLong()
     private val sent = AtomicLong()
     private val lock = ReentrantLock()
@@ -315,12 +322,17 @@ class QueueRunner(
                 DriveUpload.NETWORK -> offline(item)
                 DriveUpload.FOLDER_GONE -> {
                     destination.forgetAll()
+                    destination.look(item.folderId)
                     retryLater(item, "Le dossier d'arrivée n'est plus dans Drive.")
                 }
                 else -> retryLater(item, SLOW_DRIVE)
             }
             UploadStatus.SOURCE_CHANGED -> retryLater(item, "Le fichier du SSD a changé pendant l'envoi.")
-            UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
+            UploadStatus.SENT_UNVERIFIED -> {
+                // Un envoi commencé finit dans l'ancien dossier, peut-être à la corbeille avec d'autres fichiers déjà comptés.
+                destination.look(item.folderId)
+                retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
+            }
             UploadStatus.MISMATCH -> {
                 // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera.
                 val wrong = queue.item(item.id)?.takeIf { it.folderId == item.folderId }

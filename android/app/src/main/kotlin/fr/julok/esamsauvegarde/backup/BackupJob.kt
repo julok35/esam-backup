@@ -173,12 +173,14 @@ internal class BackupJob(
         val finished = report.status == BackupStatus.COMPLETE || report.status == BackupStatus.INCOMPLETE
         val (here, elsewhere) = report.saved.partition(feeder::isHere)
         val older = elsewhere.mapTo(HashSet()) { it.sha256 }
+        val withdrawn = WithdrawnStore(context).hashes
         var safety = CardSafety(
             complete = report.status == BackupStatus.COMPLETE, saved = report.saved.size,
+            // Lue au début de la copie : une corbeille vue depuis, par l'envoi qui avance à côté, compte aussi.
             // La fiche dit fichier par fichier ce que Drive a confirmé. Sans fiche, sur un autre SSD par exemple, rien ne le dit.
             older = report.onDrive.let { sure ->
                 val hashes = elsewhere.mapTo(HashSet()) { it.sha256 }
-                if (sure != null) hashes.count { it !in sure } else hashes.size
+                if (sure != null) hashes.count { it !in sure || it in withdrawn } else hashes.size
             },
         )
         var problem: String? = null

@@ -27,6 +27,7 @@ import fr.julok.esamsauvegarde.backup.PluggedCard
 import fr.julok.esamsauvegarde.backup.SdCard
 import fr.julok.esamsauvegarde.backup.SsdStore
 import fr.julok.esamsauvegarde.backup.WithdrawnStore
+import fr.julok.esamsauvegarde.backup.noticeTrashed
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.CardBalance
 import fr.julok.esamsauvegarde.core.backup.CardBook
@@ -117,7 +118,7 @@ class DeskScreensTest : PluggedScreens() {
         }
         val http = DriveClient.newHttpClient()
         val client = DriveClient(tokens, server.url("/")) { http }
-        DeskModel.connect = { DeskDrive(client, DriveOrganizer(client, tokens, server.url("/")) { http }) }
+        DeskModel.connect = { DeskDrive(client, DriveOrganizer(client, tokens, server.url("/"), { noticeTrashed(context, it.id, it.sha256) }) { http }) }
         DriveSettingsStore.get(context).update { it.copy(email = "essai@example.org", folder = DriveFolder("annee", "2026", "d")) }
     }
 
@@ -418,6 +419,106 @@ class DeskScreensTest : PluggedScreens() {
         assertFalse(entries.getValue("b4").trashed)
         assertCorrectedBeforeGoogle(hashes[1])
         assertFalse(plugged().canFormat)
+    }
+
+    // Corbeille faite avec Google Drive, et constatée par l'appli.
+
+    @Test
+    fun `dossier d'arrivee vu a la corbeille, la carte repasse a Ne pas formater jusqu'au nouvel envoi verifie`() {
+        val (_, hashes) = savedTwice()
+        assertTrue(plugged().canFormat)
+        entries.getValue("annee").trashed = true
+        openDesk()
+        tap("2026")
+        waitFor("ce qu'il contient ne compte plus comme copie")
+        shot("rangement-13-dossier-a-la-corbeille")
+        assertEquals(hashes.toSet(), WithdrawnStore(context).hashes)
+        assertEquals("les deux exemplaires de la fiche", listOf(emptySet<String>(), emptySet()), rawOnDrive())
+        assertTrue(queue.state.value.items.isEmpty())
+        assertEquals(1, BackupMemory(context).operation?.safety?.copies)
+        assertFalse(plugged().canFormat)
+        assertEquals(1, BackupModel.state.value.cards.single().copies)
+        screen.onAllNodesWithText("Carte").onLast().performClick()
+        waitFor("Ne pas formater")
+        screen.onAllNodes(contains("peut être formatée")).assertCountEquals(0)
+        shot("rangement-14-carte-dossier-a-la-corbeille")
+
+        // Sorti de la corbeille : le voir ne suffit pas, il faut que chaque fichier soit vérifié de nouveau.
+        entries.getValue("annee").trashed = false
+        DeskModel.open(context, DriveFolder("annee", "2026", "d"))
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && here?.id == "annee" } }
+        assertFalse(plugged().canFormat)
+        send(88, "a1" to hashes[0], "b2" to hashes[1])
+        assertFalse("il en manque un", plugged().canFormat)
+        BackupMemory(context).follow(Delivery(BackupMemory(context).operation!!.cardId!!, 88, hashes.toSet()))
+        send(88, "x9" to hashes[2])
+        runBlocking(Dispatchers.IO) { BackupMemory(context).conclude(context, queue.state.value) }
+        assertTrue(plugged().canFormat)
+    }
+
+    @Test
+    fun `corbeille constatee sans le SSD, decomptee tout de suite, fiche corrigee a son retour`() {
+        savedTwice()
+        FakeDocuments.unplugged += SSD
+        entries.getValue("annee").trashed = true
+        openDesk()
+        tap("2026")
+        waitFor("ce qu'il contient ne compte plus comme copie")
+        assertEquals(1, BackupMemory(context).operation?.safety?.copies)
+        FakeDocuments.unplugged.clear()
+        assertFalse(plugged().canFormat)
+        assertEquals(listOf(emptySet<String>(), emptySet()), rawOnDrive())
+    }
+
+    @Test
+    fun `corbeille constatee sans la file d'envoi, rien n'est dit formatable, puis decompte a son retour`() {
+        val (_, hashes) = savedTwice()
+        openDesk()
+        closeQueue(context)
+        entries.getValue("annee").trashed = true
+        tap("2026")
+        waitFor("ce qu'il contient ne compte plus comme copie")
+        runBlocking { BackupModel.watchCard(context, fresh = true) }
+        assertTrue(BackupModel.state.value.plugged is PluggedCard.Unreadable)
+        assertTrue(BackupModel.state.value.cards.isEmpty())
+        openQueue(context)
+        // L'essai a effacé la base : ses envois sont remis tels que la vraie les aurait gardés.
+        runBlocking(Dispatchers.IO) {
+            val opened = QueueStore.get(context)
+            opened.updateSettings { it.copy(paused = true) }
+            opened.add(
+                SendPlan("Essai", hashes.indices.map { PlannedFile(listOf("Dolly"), "$it.MP4", listOf(SourcePart("content://$it", 5)), 5, 0, "video/mp4") }),
+                TargetFolder("annee", "2026"), 77,
+            )
+            opened.state.value.items.zip(hashes) { item, sha -> opened.modify(item.id) { it.copy(status = ItemStatus.SENT, upload = it.upload.copy(sha256 = sha)) } }
+        }
+        assertFalse(plugged().canFormat)
+        assertTrue(WithdrawnStore(context).seen.isEmpty())
+        assertEquals(hashes.toSet(), WithdrawnStore(context).hashes)
+        assertEquals(listOf(emptySet<String>(), emptySet()), rawOnDrive())
+    }
+
+    @Test
+    fun `fichier deja a la corbeille quand l'appli le relit, il ne compte plus`() {
+        val (_, hashes) = savedTwice()
+        selectSecond()
+        entries.getValue("b2").trashed = true
+        DeskModel.rename(context, "b2", "Treuil")
+        waitFor("déjà dans la corbeille de Drive")
+        assertEquals(setOf(hashes[1]), WithdrawnStore(context).hashes)
+        assertFalse(plugged().canFormat)
+        assertEquals(1, plugged().notOnDrive)
+    }
+
+    @Test
+    fun `dossier introuvable, le bilan ne change pas`() {
+        savedTwice()
+        entries.remove("annee")
+        openDesk()
+        DeskModel.open(context, DriveFolder("annee", "2026", "d"))
+        screen.waitUntil(WAIT_MS) { DeskModel.state.value.run { busy == null && message != null } }
+        assertTrue(WithdrawnStore(context).hashes.isEmpty())
+        assertTrue(plugged().canFormat)
     }
 
     @Test

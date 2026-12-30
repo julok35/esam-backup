@@ -99,6 +99,12 @@ data class QueueSnapshot(
     fun pathOf(folderId: Long): List<QueueFolder> =
         generateSequence(folders.firstOrNull { it.id == folderId }) { child -> folders.firstOrNull { it.id == child.parentId } }.toList().reversed()
 
+    /** Fichiers arrivés sous le dossier de Drive [driveId], à tous les niveaux, ou le fichier lui-même. */
+    fun arrivedUnder(driveId: String): List<QueueItem> {
+        val under = folders.filter { folder -> pathOf(folder.id).any { it.driveId == driveId } }.mapTo(HashSet()) { it.id }
+        return items.filter { it.status.isArrived && (it.folderId in under || it.upload.fileId == driveId) }
+    }
+
     /** Fichiers pas encore arrivés, dont le dossier désigné est [rootId]. */
     fun leftUnder(rootId: Long): List<QueueItem> {
         val under = folders.filter { pathOf(it.id).firstOrNull()?.id == rootId }.mapTo(HashSet()) { it.id }

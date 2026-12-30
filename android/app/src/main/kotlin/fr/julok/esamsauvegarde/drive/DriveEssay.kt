@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import fr.julok.esamsauvegarde.backup.noticeTrashed
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.volumeId
 import fr.julok.esamsauvegarde.core.copy.TEMPORARY_SUFFIX
@@ -111,7 +112,10 @@ object DriveEssay {
         if (ids.size > 1) return problem("Plusieurs éléments choisis. Recommencez et choisissez un seul dossier.")
         val item = client.getItem(ids.single())
         if (!item.isFolder) return problem("« ${item.name} » n'est pas un dossier. Recommencez.")
-        if (item.trashed) return problem("Ce dossier est dans la corbeille. Choisissez-en un autre.")
+        if (item.trashed) {
+            noticeTrashed(context, item.id)
+            return problem("Ce dossier est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Choisissez-en un autre.")
+        }
         if (item.canAddChildren == false) {
             return problem("Votre compte n'a pas le droit d'ajouter des fichiers dans « ${item.name} ».")
         }

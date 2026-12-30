@@ -65,9 +65,9 @@ class DriveClient(
         },
     )
 
-    /** Vrai si ce dossier existe encore, hors de la corbeille, et accepte des fichiers. Une panne lève une erreur : elle ne dit rien du dossier. */
-    fun canReceive(id: String): Boolean = try {
-        getItem(id).let { it.isFolder && !it.trashed && it.canAddChildren != false }
+    /** Vrai si ce dossier existe encore, hors de la corbeille, et accepte des fichiers. Une panne lève une erreur : elle ne dit rien du dossier. [onTrashed] : il est à la corbeille. */
+    fun canReceive(id: String, onTrashed: () -> Unit): Boolean = try {
+        getItem(id).also { if (it.trashed) onTrashed() }.let { it.isFolder && !it.trashed && it.canAddChildren != false }
     } catch (e: DriveException) {
         if (e.httpCode != 404) throw e
         false

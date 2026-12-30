@@ -199,6 +199,8 @@ class FakeDrive(prompt: Boolean = false) : AutoCloseable {
 
     /** Ce dossier, puis ceux qui le contiennent : la corbeille et les droits d'un dossier valent pour tout son contenu. */
     private fun above(id: String) = generateSequence(folders[id]) { folders[it.parent] }
+    fun isTrashed(file: StoredFile) = file.trashed || isTrashed(file.parent)
+
     private fun isTrashed(id: String) = above(id).any { it.trashed }
 
     private fun get(id: String): MockResponse {

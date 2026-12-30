@@ -42,6 +42,7 @@ class QueueRunnerTest {
     private var queue = UploadQueue(persistence)
     private val sources = ConcurrentHashMap<String, MemorySource>()
     @Volatile private var ssdPresent = true
+    @Volatile private var unwritable = false
     private val target = TargetFolder(ROOT, "2026")
 
     /** Fichiers dans l'ordre où leur envoi a commencé. */
@@ -57,6 +58,12 @@ class QueueRunnerTest {
         }
 
         override fun isReachable(item: QueueItem) = ssdPresent
+
+        /** L'appli corrige d'abord ses bilans : voir `BackupMemory.trashSeen`. */
+        override fun onTrashed(driveId: String) {
+            if (unwritable) throw java.io.IOException("disque plein")
+            queue.remove(queue.state.value.arrivedUnder(driveId).map { it.id }.toSet())
+        }
     }
     private val config = QueueConfig(
         maxAttempts = 3, retryBaseMs = 1, retryMaxMs = 5, maxOfflineMs = 300, bigFileBytes = 50_000, pollMs = 5,
@@ -202,6 +209,56 @@ class QueueRunnerTest {
         assertEquals(2, drive.folders.values.count { it.name == "Dolly" })
         val sent = drive.files.values.last()
         assertFalse(drive.folders.getValue(sent.parent).trashed)
+        assertEquals("A n'est plus compté", listOf("B.MP4"), queue.state.value.items.map { it.name })
+    }
+
+    @Test
+    fun `dossier de l'annee a la corbeille, tout ce qui y etait arrive ne compte plus, a tous les niveaux`() {
+        drive.folders[ELSEWHERE] = FakeDrive.Folder(ELSEWHERE, "2025", "drive-1")
+        queue.add(SendPlan("Max", listOf(file("Z.MP4", 700, "Max"))), TargetFolder(ELSEWHERE, "2025"), 1)
+        add(file("A.MP4", 5_000, "Dolly", "Drone"), file("B.MP4", 5_000))
+        runner().run()
+        drive.folders.getValue(ROOT).trashed = true
+        add(file("C.MP4", 5_000, "Dolly"))
+        val outcome = runner().run()
+        assertTrue(outcome.message, outcome.message.contains("Ne formatez pas la carte"))
+        assertEquals("l'autre dossier garde les siens", listOf("Z.MP4" to ItemStatus.SENT, "C.MP4" to ItemStatus.PENDING), queue.state.value.items.map { it.name to it.status })
+
+        // Sorti de la corbeille, puis renvoyé : reconnu à sa place, compté de nouveau sans transfert.
+        drive.folders.getValue(ROOT).trashed = false
+        val files = drive.files.size
+        queue.updateSettings { it.copy(blockedBy = null) }
+        add(file("A.MP4", 5_000, "Dolly", "Drone"))
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals("seul C est transféré", files + 1, drive.files.size)
+        assertEquals(ItemStatus.ALREADY_THERE, statuses().last())
+    }
+
+    @Test
+    fun `dossier introuvable ou ferme, ce qui y est arrive garde son compte`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        add(file("B.MP4", 5_000, "Dolly"))
+        drive.folders.getValue(ROOT).open = false
+        queue.update(queue.state.value.folders.single { it.parentId != null }.copy(driveId = null))
+        assertEquals(QueueStatus.BLOCKED, runner().run().status)
+        val folder = drive.folders.remove(ROOT)!!
+        queue.updateSettings { it.copy(blockedBy = null) }
+        assertEquals(QueueStatus.BLOCKED, runner().run().status)
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.PENDING), statuses())
+        drive.folders[ROOT] = folder
+    }
+
+    @Test
+    fun `corbeille impossible a noter, l'envoi s'arrete sans rien promettre`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        drive.folders.getValue(ROOT).trashed = true
+        add(file("B.MP4", 5_000, "Dolly"))
+        unwritable = true
+        val outcome = runner().run()
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, outcome.message.contains("Libérez de la place"))
     }
 
     @Test
@@ -244,6 +301,7 @@ class QueueRunnerTest {
 
         val before = queue.state.value
         val left = before.items.filter { !it.status.isArrived }
+        assertEquals("A est à la corbeille avec son dossier : plus compté", listOf("B.MP4", "C.JPG"), before.items.map { it.name })
         val root = before.folders.single { it.parentId == null }
         assertEquals(left, before.leftUnder(root.id))
         assertEquals("même dossier, rétabli : rien ne change", emptySet<Long>(), queue.retarget(root.id, target))
@@ -254,14 +312,13 @@ class QueueRunnerTest {
             assertEquals(0L, it.confirmedBytes)
             assertEquals(null, it.upload.sessionUri)
         }
-        assertEquals("l'arrivé ne bouge pas", before.items.first(), queue.state.value.items.first())
         val opens = sourceOf("B.MP4").opens
         queue = UploadQueue(persistence)
         assertEquals(QueueStatus.FINISHED, runner().run().status)
         assertEquals("lu pour l'envoi, sans nouvelle empreinte", opens + 1, sourceOf("B.MP4").opens)
         // La session ouverte de B a fini dans l'ancien dossier, à la corbeille : invérifiable, donc jamais comptée.
         assertEquals(setOf("Dolly/Drone/A.MP4", "Dolly/Drone/B.MP4", "ailleurs/Dolly/Drone/B.MP4", "ailleurs/Dolly/C.JPG"), remote())
-        assertEquals("deja", drive.folders.getValue(drive.files.getValue(queue.state.value.items[1].upload.fileId!!).parent).parent)
+        assertEquals("deja", drive.folders.getValue(drive.files.getValue(queue.state.value.items[0].upload.fileId!!).parent).parent)
         assertEquals(1, drive.folders.values.count { it.parent == ELSEWHERE })
         assertTrue(statuses().all { it == ItemStatus.SENT })
         assertEquals(listOf(batch!!.id), queue.state.value.items.map { it.batchId }.distinct())
@@ -971,7 +1028,7 @@ class QueueRunnerTest {
         drive.describe = { file -> normal(file).also { if (file === old) old.trashed = true } }
         add(file("A.MP4", 5_000, "Dolly"))
         runner().run()
-        assertEquals(listOf(ItemStatus.SENT, ItemStatus.SENT), statuses())
+        assertEquals("le premier, vu à la corbeille, ne compte plus", listOf(ItemStatus.SENT), statuses())
         assertEquals(2, drive.files.size)
         // Et déplacé puis mis à la corbeille : il faut aussi le renvoyer.
         drive.describe = normal

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.noticeTrashed
 import fr.julok.esamsauvegarde.backup.withdraw
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.core.drive.DriveClient
@@ -71,7 +72,7 @@ internal object DeskModel {
     internal var connect: (Context) -> DeskDrive = { context ->
         val auth = GoogleAuth(context)
         val client = DriveClient(auth) { http }
-        DeskDrive(client, DriveOrganizer(client, auth) { http })
+        DeskDrive(client, DriveOrganizer(client, auth, onTrashed = { noticeTrashed(context, it.id, it.sha256) }) { http })
     }
 
     val state: StateFlow<DeskUi> = mutable.asStateFlow()
@@ -135,7 +136,9 @@ internal object DeskModel {
         val ui = mutable.value
         val target = ui.here ?: return
         change(context, "Déplacement...") { organizer ->
-            val report = organizer.move(ui.moving, client(context).getItem(target.id))
+            val folder = client(context).getItem(target.id)
+            if (folder.trashed) noticeTrashed(context, folder.id)
+            val report = organizer.move(ui.moving, folder)
             mutable.update { it.copy(moving = emptyList()) }
             summary(report, "déplacé", "déplacés")
         }
@@ -185,7 +188,7 @@ internal object DeskModel {
             return problem("Ce n'est pas le compte connecté à l'appli. Recommencez avec le même compte.")
         }
         store.update { it.copy(consentAtMs = System.currentTimeMillis()) }
-        val folders = GoogleAuth.pickedIds(result).map(client::getItem).filter { it.isFolder && !it.trashed }
+        val folders = GoogleAuth.pickedIds(result).map(client::getItem).onEach { if (it.trashed) noticeTrashed(context, it.id) }.filter { it.isFolder && !it.trashed }
         if (folders.isEmpty()) return problem("Aucun dossier choisi. Recommencez et choisissez un dossier.")
         store.update { folders.fold(it) { all, item -> all.withFavorite(DriveFolder(item.id, item.name, item.driveId)) } }
         return done("Ajouté aux favoris : ${folders.joinToString(", ") { "« ${it.name} »" }}.")
@@ -194,7 +197,10 @@ internal object DeskModel {
     /** Ouvre le dernier dossier de [path]. Son nom est relu : il a pu changer dans Google Drive. */
     private fun show(context: Context, path: List<DriveFolder>): ActionMessage? {
         val item = client(context).getItem(path.last().id)
-        if (item.trashed) return problem("« ${item.name} » est dans la corbeille de Drive.")
+        if (item.trashed) {
+            noticeTrashed(context, item.id)
+            return problem("« ${item.name} » est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Ne formatez pas les cartes concernées.")
+        }
         val folder = DriveFolder(item.id, item.name, item.driveId)
         val entries = organizer(context).browse(folder.id, folder.driveId)
         mutable.update { it.copy(path = path.dropLast(1) + folder, search = null, entries = entries, chosen = emptySet()) }

@@ -101,7 +101,8 @@ internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refus�
 internal const val WITHOUT_QUEUE = "$QUEUE_CLOSED La copie vers le SSD marche quand même."
 private const val NOT_SAVED = "La copie continue, mais le téléphone n'a pas pu enregistrer ce choix pour l'envoi. Libérez de la place, puis réessayez."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
-internal const val DRIVE_CHANGED = "Des fichiers viennent de partir à la corbeille de Drive. Analysez de nouveau la carte."
+private const val UNKNOWN_LOSS = "des fichiers sont à la corbeille de Drive, et la file d'envoi ne dit pas lesquels. Libérez de la place dans le téléphone, puis rouvrez l'appli."
+internal const val DRIVE_CHANGED = "Des fichiers sont à la corbeille de Drive. Analysez de nouveau la carte."
 
 /** Dossier de Drive où ira cette sauvegarde. Un nom de dossier qui n'est pas une année compte pour l'année en cours. */
 internal val BackupTarget.yearNumber: Int get() = year.toIntOrNull() ?: LocalDate.now().year
@@ -254,6 +255,7 @@ internal object BackupModel {
             when {
                 card == null -> PluggedCard.Absent
                 ssd == null -> PluggedCard.SsdAbsent
+                mine.hasUnknownLoss -> PluggedCard.Unreadable(UNKNOWN_LOSS)
                 else -> {
                     val read = PreparedBackup.inspect(SdCard(context, card), ssd, now, ::hasPriorityWork)
                     // Une action vient de démarrer : cette lecture ne dit pas tout.
@@ -268,7 +270,7 @@ internal object BackupModel {
             PluggedCard.Unreadable(CopyMessages.problem(e.side, e.problem))
         }
         val cards = try {
-            ssd?.let(CardBalance::all).orEmpty()
+            if (mine.hasUnknownLoss) emptyList() else ssd?.let(CardBalance::all).orEmpty()
         } catch (_: StorageException) {
             emptyList()
         }
@@ -291,7 +293,10 @@ internal object BackupModel {
 
     /** Une copie vient d'être retirée de Drive : rien de ce qui a été lu avant ne vaut encore. */
     fun copiesChanged(context: Context) {
-        mutable.update { it.copy(era = it.era + 1, plugged = PluggedCard.Unchecked, cards = emptyList(), prepared = null) }
+        mutable.update {
+            // L'analyse affichée disparaît parfois pendant un envoi, sans aucun appui : dire pourquoi.
+            it.copy(era = it.era + 1, plugged = PluggedCard.Unchecked, cards = emptyList(), prepared = null, error = if (it.prepared != null) DRIVE_CHANGED else it.error)
+        }
         refresh(context)
     }
 

@@ -32,6 +32,7 @@ internal class SteppedStore : BackupStore {
     @Volatile var plugged = true
     @Volatile var killed = false
     var free: Long? = null
+    override var withdrawn: Set<String> = emptySet()
 
     private fun step(operation: String, path: String) {
         if (killed) throw Killed()

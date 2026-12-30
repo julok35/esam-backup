@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.send
 
 import android.content.Context
+import fr.julok.esamsauvegarde.backup.noticeTrashed
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.yearFolderMismatch
@@ -33,7 +34,7 @@ internal object SendCheck {
         val http = DriveClient.newHttpClient().newBuilder().callTimeout(LIMIT_MS / 2, TimeUnit.MILLISECONDS).build()
         val drive = withTimeoutOrNull(LIMIT_MS) {
             runInterruptible(Dispatchers.IO) {
-                SendReadiness.ofDestination(DriveClient(tokens) { http }, folder.id, folder.name)
+                SendReadiness.ofDestination(DriveClient(tokens) { http }, folder.id, folder.name) { noticeTrashed(context, folder.id) }
             }
         } ?: SendReadiness(Level.WARNING, SendReadiness.UNVERIFIED)
         return drive.withWarning(JobNetwork.departureWarning(context, allowMobileData))

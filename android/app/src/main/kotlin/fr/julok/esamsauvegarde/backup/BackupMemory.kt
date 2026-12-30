@@ -219,9 +219,16 @@ internal class BackupMemory(context: Context) {
      * autres sont retirés des fiches du SSD, s'il n'était pas branché à ce moment-là.
      */
     private fun settleWithdrawn(context: Context, tree: Uri?) {
-        if (withdrawn.hashes.isEmpty()) return
+        if (withdrawn.hashes.isEmpty() && withdrawn.seen.isEmpty()) return
+        // Sans la file, rien ne dit ce qui est perdu ou revenu : tout reste décompté.
+        val opened = QueueStore.getOrNull(context) ?: return
+        try {
+            settleTrash(opened)
+        } catch (_: IOException) {
+            return
+        }
         // La file du moment, et non celle reçue par l'appelant : lue avant le retrait, elle rendrait la copie perdue.
-        val back = QueueStore.get(context).state.value.items.filter { it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+        val back = opened.state.value.items.filter { it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
         try {
             withdrawn.restore(back)
             operation?.let { current -> if (current.lost.any { it in back }) operation = current.copy(lost = current.lost - back) }
@@ -237,23 +244,69 @@ internal class BackupMemory(context: Context) {
      * demande ne doit pas partir. [ssd] : celui de [holderOf].
      */
     fun withdraw(ssd: SsdStore, sha256: String, queue: UploadQueue) = synchronized(LOCK) {
-        withdrawn.add(sha256)
-        operation?.let { current ->
-            val safety = current.safety
-            if (safety != null && sha256 !in current.lost) {
-                operation = current.copy(
-                    safety = safety.withdrawn(sent = sha256 in current.hashes, older = sha256 in current.elsewhere), lost = current.lost + sha256,
-                )
-            }
-        }
-        val before = deliveries
-        val after = before.map { if (sha256 in it.arrived) it.copy(arrived = it.arrived - sha256, noted = 0) else it }
-        if (after != before) deliveries = after
+        forget(setOf(sha256))
         // En dernier de ce qui est sur le téléphone : un envoi arrivé et encore dans la file rendrait sa copie à la carte.
         val sent = queue.state.value.items.filter { it.status.isArrived && it.upload.sha256 == sha256 }
         if (sent.isNotEmpty()) queue.remove(sent.mapTo(HashSet()) { it.id })
         if (!CardBook(ssd).withdraw(withdrawn.hashes)) throw IOException("Fiches des cartes illisibles")
     }
+
+    /** Décompte ces contenus sur ce téléphone, sauf dans la file. */
+    private fun forget(hashes: Set<String>) {
+        withdrawn.add(hashes)
+        operation?.let { current ->
+            val lost = hashes - current.lost
+            val safety = current.safety
+            if (safety != null && lost.isNotEmpty()) {
+                operation = current.copy(
+                    safety = lost.fold(safety) { left, it -> left.withdrawn(sent = it in current.hashes, older = it in current.elsewhere) },
+                    lost = current.lost + lost,
+                )
+            }
+        }
+        val before = deliveries
+        val after = before.map { if (it.arrived.any(hashes::contains)) it.copy(arrived = it.arrived - hashes, noted = 0) else it }
+        if (after != before) deliveries = after
+    }
+
+    /** Voir [noticeTrashed]. Faux si rien ne comptait encore là. */
+    fun trashSeen(context: Context, driveId: String, sha256: String?): Boolean = synchronized(LOCK) {
+        val before = withdrawn.hashes
+        withdrawn.see(driveId)
+        val queue = QueueStore.getOrNull(context) ?: return true
+        val counted = queue.state.value.arrivedUnder(driveId).isNotEmpty()
+        settleTrash(queue)
+        if (sha256 != null && queue.state.value.items.none { it.status.isArrived && it.upload.sha256 == sha256 }) forget(setOf(sha256))
+        if (!counted && withdrawn.hashes == before) return false
+        val ssd = CopyMemory(context).ssd ?: return true
+        try {
+            CardBook(SsdStore(context, ssd)).withdraw(withdrawn.hashes)
+        } catch (_: IOException) {
+            // Refait à la prochaine lecture. D'ici là, une fiche lue par l'appli est déjà corrigée : [SsdStore.withdrawn].
+        }
+        true
+    }
+
+    /**
+     * Décompte ce qui était arrivé sous chaque élément vu à la corbeille, puis le retire de la file. Un contenu arrivé
+     * aussi dans un autre dossier garde cette copie-là.
+     */
+    private fun settleTrash(queue: UploadQueue) {
+        for (driveId in withdrawn.seen) {
+            val state = queue.state.value
+            val lost = state.arrivedUnder(driveId)
+            if (lost.isNotEmpty()) {
+                val ids = lost.mapTo(HashSet()) { it.id }
+                val elsewhere = state.items.filter { it.status.isArrived && it.id !in ids }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+                forget(lost.mapNotNullTo(HashSet()) { it.upload.sha256 } - elsewhere)
+                queue.remove(ids)
+            }
+            withdrawn.settled(driveId)
+        }
+    }
+
+    /** Une corbeille a été constatée, mais la file ne s'ouvre pas : impossible de dire quelles cartes ont perdu une copie. */
+    val hasUnknownLoss: Boolean get() = withdrawn.seen.isNotEmpty()
 
     /**
      * SSD branché, s'il porte la fiche de toute carte que ce téléphone connaît pour ce contenu. Null sinon : ailleurs,

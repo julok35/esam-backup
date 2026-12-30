@@ -134,7 +134,8 @@ class UploadQueue(private val persistence: QueuePersistence, private val now: ()
     /**
      * Change l'arrivée de tout ce qui n'est pas encore dans Drive sous le dossier désigné [rootId], avec les mêmes
      * sous-dossiers. Un fichier commencé repart de zéro : sa session écrirait encore dans l'ancien dossier. Ce qui est
-     * arrivé y reste et compte toujours. Rien n'est supprimé. Retourne les fichiers déplacés.
+     * arrivé y reste, et compte toujours, sauf si l'ancien dossier est à la corbeille : voir [QueueSupport.onTrashed].
+     * Rien n'est supprimé. Retourne les fichiers déplacés.
      * [withoutTop] : [target] est déjà le premier sous-dossier des fichiers, qui n'y est pas recréé.
      */
     @Synchronized

@@ -519,6 +519,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
                 if (from !== disk && !everywhere) throw ioError(StorageSide.SOURCE, StorageProblem.DISCONNECTED)
                 return StoreSource(from, item.parts.single().uri.substringAfter(':'), lostAt)
             }
+            override fun onTrashed(driveId: String) = trashSeen(driveId)
             override fun isReachable(item: QueueItem) = (diskOf(item) === disk || everywhere) && diskOf(item).store.plugged
         }
         val runner = QueueRunner(queue, support, tokens!!, { _, _, _ -> }, listener, CONFIG, drive.url, now = { clock += 1; clock }) { http!! }
@@ -607,13 +608,17 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
                 normal(file)
             }
             send(withFaults = false)
-        } else if (chance(70)) {
+        } else if (chance(70) && queue.state.value.hasWork) {
+            // Sans rien à envoyer, l'appli ne lance pas d'envoi : elle n'apprend la corbeille qu'en regardant ce dossier.
             send(withFaults = false)
         }
         moveTo(old, next)
         root = next
         val now = queue.state.value.items.associateBy { it.id }
-        before.items.filter { it.status.isArrived }.forEach {
+        val trashed = drive.folders.getValue(old).trashed
+        if (trashed) queue.state.value.arrivedUnder(old).firstOrNull()?.let { broken(3, "${it.name} compte encore comme envoyé, dans un dossier à la corbeille") }
+        val lost = if (trashed) before.arrivedUnder(old).toSet() else emptySet()
+        before.items.filter { it.status.isArrived && it !in lost }.forEach {
             // Seule différence permise : un ancien fichier abîmé que Drive a enfin laissé renommer.
             val after = now[it.id] ?: broken(3, "${it.name}, arrivé avant le changement de dossier, n'est plus dans la file")
             val same = after.copy(upload = after.upload.copy(damaged = it.upload.damaged)) == it
@@ -628,6 +633,8 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
     }
 
     private fun moveTo(old: String, next: String) {
+        // « Choisir un autre dossier » regarde d'abord où en est l'ancien.
+        if (drive?.folders?.getValue(old)?.trashed == true) trashSeen(old)
         val from = queue.state.value.folders.firstOrNull { it.parentId == null && it.driveId == old } ?: return
         val moved = queue.retarget(from.id, TargetFolder(next, "2026"))
         tell("  ${moved.size} fichiers iront dans « $next »")
@@ -713,6 +720,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
     /** Même enchaînement que `BackupMemory.settle` dans l'appli : à garder pareil. */
     private fun settle() {
         distrustChanged()
+        settleWithdrawn()
         val state = queue.state.value
         deliveries = deliveries.map { d -> d.copy(arrived = d.arrived + arrivedHashes(state, d.batchAtMs).filter { it in d.hashes }) }
         deliveries.filter { it.arrived.isNotEmpty() }.forEach { CardBook(ssd).confirmOnDrive(it.cardId, it.arrived, isoInstant(clock)) }
@@ -720,7 +728,45 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
 
     private fun arrivedHashes(queue: QueueSnapshot, sinceMs: Long): Set<String> {
         val batches = queue.batches.filter { it.createdAtMs >= sinceMs }.mapTo(HashSet()) { it.id }
-        return queue.items.filter { it.batchId in batches && it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+        return queue.items.filter { it.batchId in batches && it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 } - withdrawn
+    }
+
+    /** Contenus vus à la corbeille, et éléments pas encore décomptés : `WithdrawnStore` dans l'appli. Survivent à une coupure. */
+    private var withdrawn = emptySet<String>()
+        set(value) {
+            field = value
+            disks.forEach { it.store.withdrawn = value }
+        }
+    private var seenTrashed = emptySet<String>()
+
+    /** Même enchaînement que `BackupMemory.trashSeen` dans l'appli : à garder pareil. */
+    private fun trashSeen(driveId: String) = synchronized(deliveriesLock) {
+        seenTrashed += driveId
+        settleTrash()
+    }
+
+    private fun settleTrash() {
+        for (driveId in seenTrashed) {
+            val state = queue.state.value
+            val lost = state.arrivedUnder(driveId)
+            if (lost.isNotEmpty()) {
+                val hashes = lost.mapNotNull { it.upload.sha256 }.toSet() - (state.items - lost.toSet()).filter { it.status.isArrived }.mapNotNull { it.upload.sha256 }.toSet()
+                withdrawn += hashes
+                deliveries = deliveries.map { it.copy(arrived = it.arrived - hashes) }
+                queue.remove(lost.map { it.id }.toSet())
+                tell("  ${lost.size} fichiers vus à la corbeille, décomptés")
+            }
+            seenTrashed -= driveId
+        }
+    }
+
+    private val deliveriesLock = Any()
+
+    /** Même enchaînement que `BackupMemory.settleWithdrawn` dans l'appli. */
+    private fun settleWithdrawn() = synchronized(deliveriesLock) {
+        settleTrash()
+        withdrawn -= queue.state.value.items.filter { it.status.isArrived }.mapNotNull { it.upload.sha256 }.toSet()
+        if (withdrawn.isNotEmpty()) CardBook(ssd).withdraw(withdrawn)
     }
 
     /** Même règle que `BackupMemory.distrustChanged` dans l'appli : à garder pareille. */
@@ -751,7 +797,7 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
     }
 
     private fun inDrive(bytes: ByteArray): Boolean = drive != null &&
-        synchronized(drive.files) { drive.files.values.any { "abîmé" !in it.name && it.content.contentEquals(bytes) } }
+        synchronized(drive.files) { drive.files.values.any { "abîmé" !in it.name && it.content.contentEquals(bytes) && !drive.isTrashed(it) } }
 
     private fun checkSaved(card: FakeCard, claim: String) = card.files.forEach { (path, file) ->
         if (!onSsd(file.bytes) && sha256(file.bytes) !in damaged) broken(1, "$claim, mais $path (${describe(file.bytes)}) n'est pas sur le SSD")

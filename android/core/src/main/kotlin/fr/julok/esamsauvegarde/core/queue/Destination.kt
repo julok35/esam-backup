@@ -5,6 +5,7 @@ import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
 import fr.julok.esamsauvegarde.core.drive.DriveItem
+import fr.julok.esamsauvegarde.core.drive.DriveUpload
 import fr.julok.esamsauvegarde.core.drive.SET_ASIDE
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.naming.resolveFileNameCollision
@@ -16,7 +17,7 @@ import java.io.IOException
  *
  * Un seul fil à la fois, réseau compris : c'est ce qui évite deux dossiers du même nom.
  */
-internal class Destination(private val queue: UploadQueue, private val client: DriveClient) {
+internal class Destination(private val queue: UploadQueue, private val client: DriveClient, private val onTrashed: (String) -> Unit) {
     /** Contenu connu d'un dossier de Drive. */
     private inner class Content(val folder: DriveItem, val items: MutableList<DriveItem>, val taken: MutableMap<Long, String>) {
         /** Envoyés ici, puis déplacés avec Google Drive : la file s'en souvient. Leur nom est libre ici. */
@@ -112,6 +113,23 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     @Synchronized
     fun forgetAll() = contents.clear()
 
+    /** Regarde si ce dossier est à la corbeille, sans rien décider d'autre. Une panne de réseau ne dit rien : ce sera refait. */
+    @Synchronized
+    fun look(folderId: Long) {
+        try {
+            existing(queue.folder(folderId)?.driveId ?: return)
+        } catch (e: IOException) {
+            if ((e as? DriveException)?.reason == DriveUpload.STATE_NOT_SAVED) throw e
+        }
+    }
+
+    /** Ce qui est à la corbeille ne compte plus, avant toute autre décision. */
+    private fun trashed(id: String) = try {
+        onTrashed(id)
+    } catch (e: IOException) {
+        throw DriveException(DriveErrorKind.ACTION_REQUIRED, DriveUpload.STATE_NOT_SAVED, "Impossible d'enregistrer l'avancement. Libérez de la place dans le téléphone.")
+    }
+
     private fun contentOf(folderId: Long): Content = contents[folderId] ?: run {
         val folder = find(checkNotNull(queue.folder(folderId)) { "Dossier inconnu" })
         val listed = client.listChildren(folder)
@@ -153,7 +171,7 @@ internal class Destination(private val queue: UploadQueue, private val client: D
 
     /** Null si l'élément a été supprimé ou mis à la corbeille depuis. Un dossier sera alors recréé. */
     private fun existing(id: String): DriveItem? = try {
-        client.getItem(id).takeUnless { it.trashed }
+        client.getItem(id).takeUnless { it.trashed }.also { if (it == null) trashed(id) }
     } catch (e: DriveException) {
         if (e.httpCode != 404) throw e
         null
@@ -166,7 +184,13 @@ internal class Destination(private val queue: UploadQueue, private val client: D
             if (e.httpCode != 404) throw e
             throw unavailable("Le dossier d'arrivée est introuvable dans Drive. Rétablissez ce dossier ou votre accès, puis reprenez l'envoi. $ELSEWHERE")
         }
-        if (item.trashed) throw unavailable("Le dossier d'arrivée est dans la corbeille de Drive. Sortez-le de la corbeille, puis reprenez l'envoi. $ELSEWHERE")
+        if (item.trashed) {
+            trashed(id)
+            throw unavailable(
+                "Le dossier d'arrivée est dans la corbeille de Drive : ce qu'il contient ne compte plus comme copie. Ne formatez pas la carte. " +
+                    "Sortez-le de la corbeille, puis reprenez l'envoi. $ELSEWHERE",
+            )
+        }
         return writable(item)
     }
 
