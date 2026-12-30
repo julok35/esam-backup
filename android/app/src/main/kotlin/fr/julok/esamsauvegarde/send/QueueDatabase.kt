@@ -22,6 +22,7 @@ import fr.julok.esamsauvegarde.core.queue.QueuePersistence
 import fr.julok.esamsauvegarde.core.queue.QueueSettings
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
 import fr.julok.esamsauvegarde.core.queue.SourcePart
+import fr.julok.esamsauvegarde.core.queue.SplitFiles
 import fr.julok.esamsauvegarde.core.queue.UploadQueue
 import java.io.File
 import java.io.IOException
@@ -116,7 +117,7 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
         val batches = dao.batches().map { QueueBatch(it.id, it.title, it.createdAtMs) }
         val folders = dao.folders().map { QueueFolder(it.id, it.parentId, it.name, it.driveId) }
         val settings = dao.settings()?.let { QueueSettings(it.allowMobileData, it.paused, it.runId, it.blockedBy) }
-        return QueueSnapshot(batches, folders, dao.items().mapNotNull { it.toItem() }, settings ?: QueueSettings())
+        return QueueSnapshot(batches, folders, dao.items().map { it.toItem() }, settings ?: QueueSettings())
     }
 
     override fun add(batch: QueueBatch?, folders: List<QueueFolder>, items: List<QueueItem>, changed: List<QueueItem>) = saving {
@@ -149,22 +150,36 @@ private class RoomPersistence(private val dao: QueueDao) : QueuePersistence {
         size, upload.toJson(), status.name, attempts, retryAtMs, problem, lastPassDone,
     )
 
-    /** Null si la ligne est illisible : les autres restent utilisables. */
-    private fun ItemRow.toItem(): QueueItem? {
-        val parts = try {
+    /**
+     * Une ligne illisible n'empêche pas les autres de partir, mais reste dans la file, en échec : retirée sans rien
+     * dire, son fichier manquerait dans Drive et l'envoi serait annoncé complet.
+     */
+    private fun ItemRow.toItem(): QueueItem {
+        val readParts = try {
             val list = JSONArray(parts)
             List(list.length()) { list.getJSONObject(it).let { part -> SourcePart(part.getString("uri"), part.getLong("size")) } }
         } catch (_: JSONException) {
-            return null
+            emptyList()
         }
+        val readUpload = UploadState.fromJson(upload)
+        val readStatus = ItemStatus.entries.firstOrNull { it.name == status }
+        if (readParts.isNotEmpty() && readUpload != null && readStatus != null) {
+            return QueueItem(
+                id, batchId, folderId, name, location, readParts, size, readUpload, readStatus, attempts, retryAtMs, problem, lastPassDone,
+            )
+        }
+        val known = readParts.ifEmpty { listOf(SourcePart("illisible:$id", size)) }
+        val state = readUpload ?: UploadState(
+            runId = "", sourceUri = known.first().uri, name = name, mimeType = SplitFiles.mimeType(name), parentId = "", startedAtMs = 0,
+        )
         return QueueItem(
-            id, batchId, folderId, name, location, parts.ifEmpty { return null }, size,
-            UploadState.fromJson(upload) ?: return null,
-            ItemStatus.entries.firstOrNull { it.name == status } ?: return null,
-            attempts, retryAtMs, problem, lastPassDone,
+            id, batchId, folderId, name, location, known, size, state, ItemStatus.FAILED, attempts, 0, UNREADABLE_LINE, lastPassDone = true,
         )
     }
 }
+
+/** Début de la phrase d'une ligne abîmée, reconnue par [failureGroups]. */
+internal const val UNREADABLE_LINE = "Cette ligne de la file ne se lit plus. Impossible de savoir si ce fichier est arrivé dans Drive."
 
 internal fun openPersistence(context: Context, file: File): QueuePersistence =
     RoomPersistence(Room.databaseBuilder(context, QueueDatabase::class.java, file.absolutePath).build().queue())

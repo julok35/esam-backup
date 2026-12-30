@@ -189,6 +189,8 @@ class QueueRunnerTest {
         val outcome = runner().run()
         assertEquals(QueueStatus.BLOCKED, outcome.status)
         assertTrue(outcome.message, outcome.message.contains("corbeille"))
+        // Un autre dossier ne servirait qu'aux envois suivants : ceux-ci garderaient l'ancien.
+        assertFalse(outcome.message, outcome.message.contains("hoisissez-en un autre"))
         assertTrue(statuses().all { it == ItemStatus.PENDING })
     }
 
@@ -515,6 +517,36 @@ class QueueRunnerTest {
         runner().run()
         assertEquals(listOf(ItemStatus.SENT), statuses())
         assertEquals(setOf("A.MP4", "A_2.MP4"), remote())
+    }
+
+    @Test
+    fun `renommage du fichier abime toujours refuse, la fin de l'envoi le dit`() {
+        drive.renameFailure = { error(403, "insufficientFilePermissions") }
+        drive.onData += { session, _ ->
+            session.received.write(ByteArray(5_000))
+            drive.finish(session)
+            drive.status(session)
+        }
+        add(fromCard("A.MP4", 5_000))
+        val outcome = runner().run()
+        assertTrue(outcome.message, outcome.message.contains("« A.MP4 » est abîmé"))
+        assertTrue(outcome.message, outcome.message.contains("« A_2.MP4 »"))
+
+        // Même après la fermeture de l'appli, l'envoi suivant réessaie, puis n'en parle plus.
+        queue = UploadQueue(persistence)
+        drive.renameFailure = null
+        add(file("B.MP4", 10))
+        val next = runner().run()
+        assertFalse(next.message, next.message.contains("abîmé"))
+        assertEquals(setOf("A (abîmé, ne pas utiliser).MP4", "A_2.MP4", "B.MP4"), remote())
+    }
+
+    @Test(timeout = 20_000)
+    fun `horloge du telephone reculee, l'envoi ne dort pas jusqu'a l'ancienne heure`() {
+        add(file("A.MP4", 5_000))
+        queue.modify(queue.state.value.items.single().id) { it.copy(attempts = 1, retryAtMs = System.currentTimeMillis() + 86_400_000) }
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(listOf(ItemStatus.SENT), statuses())
     }
 
     @Test

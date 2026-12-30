@@ -2,6 +2,7 @@ package fr.julok.esamsauvegarde.core.queue
 
 import fr.julok.esamsauvegarde.core.backup.Flights
 import fr.julok.esamsauvegarde.core.drive.AccessTokens
+import fr.julok.esamsauvegarde.core.drive.DamagedCopy
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveUpload
 import fr.julok.esamsauvegarde.core.drive.UploadConfig
@@ -173,12 +174,15 @@ class QueueRunner(
     private fun next(): QueueItem? {
         val time = now()
         val ready = queue.state.value.items.filter {
-            it.status == ItemStatus.PENDING && it.retryAtMs <= time && !flights.containsKey(it.id)
+            it.status == ItemStatus.PENDING && isDue(it, time) && !flights.containsKey(it.id)
         }.sortedBy { it.attempts > 0 }
         val onlyBig = flights.isNotEmpty() && flights.values.all { it.big }
         val small = if (onlyBig) ready.firstOrNull { it.size <= config.bigFileBytes } else null
         return small ?: ready.firstOrNull()
     }
+
+    /** Une attente plus longue que la plus longue possible : l'heure du téléphone a reculé, le délai ne veut plus rien dire. */
+    private fun isDue(item: QueueItem, time: Long) = item.retryAtMs <= time || item.retryAtMs - time > config.retryMaxMs
 
     /** En fin de file, redonne une dernière chance à chaque échec. Vrai s'il ne reste vraiment rien. */
     private fun nothingLeft(): Boolean {
@@ -199,14 +203,24 @@ class QueueRunner(
         return false
     }
 
+    /** Dernier essai de renommage des fichiers faux que Google avait refusé de renommer. */
+    private fun setDamagedAside() = queue.state.value.items.filter { it.upload.damaged.isNotEmpty() }.forEach { item ->
+        val left = item.upload.damaged.filterNot(destination::setAside)
+        journal.log("damaged_left_in_drive", mapOf("item" to item.id, "files" to left.size))
+        if (left.size < item.upload.damaged.size) {
+            saving { queue.modify(item.id) { it.copy(upload = it.upload.copy(damaged = left)) } }
+        }
+    }
+
     private fun finished(): QueueOutcome {
+        setDamagedAside()
         val items = queue.state.value.items
         val totals = QueueTotals.of(items)
         val text = when (totals.filesFailed) {
             0 -> "Envoi terminé : ${totals.filesArrived} fichier(s) dans Drive, tous vérifiés."
             else -> "${totals.filesArrived} fichier(s) dans Drive, vérifiés. ${totals.filesFailed} en échec, à relancer."
         }
-        return QueueOutcome(QueueStatus.FINISHED, listOfNotNull(text, incompleteFlights(items)).joinToString(" "))
+        return QueueOutcome(QueueStatus.FINISHED, listOfNotNull(text, incompleteFlights(items), damagedInDrive(items)).joinToString(" "))
     }
 
     private fun work(item: QueueItem, flight: Flight) {
@@ -291,9 +305,11 @@ class QueueRunner(
             UploadStatus.SENT_UNVERIFIED -> retryLater(item, "Envoyé, mais Drive n'a pas confirmé son contenu.")
             UploadStatus.MISMATCH -> {
                 // D'abord le renommage : si l'appli est tuée entre les deux, la vérification le refera.
-                val renamed = queue.item(item.id)?.let(destination::setAside) == true
+                val wrong = queue.item(item.id)
+                val renamed = wrong?.let(destination::setAside) == true
                 journal.log("mismatch_set_aside", mapOf("item" to item.id, "renamed" to renamed))
-                queue.modify(item.id) { it.copy(upload = it.upload.restarted()) }
+                val left = wrong?.upload?.takeUnless { renamed }?.let { DamagedCopy(it.fileId ?: return@let null, it.name) }
+                queue.modify(item.id) { it.copy(upload = it.upload.restarted().copy(damaged = it.upload.damaged + listOfNotNull(left))) }
                 retryLater(item, "Le fichier reçu par Drive était différent. Il est renvoyé en entier.")
             }
             UploadStatus.ACTION_REQUIRED ->
@@ -367,6 +383,18 @@ class QueueRunner(
             val more = flights.size - MAX_FLIGHTS
             return "Dans Drive : " + flights.take(MAX_FLIGHTS).joinToString(". ") +
                 if (more > 0) ". Et $more autre(s) vol(s) incomplet(s)." else "."
+        }
+
+        /** Fichiers faux restés dans Drive sous un vrai nom, en une phrase qui dit quoi faire, ou null. */
+        fun damagedInDrive(items: List<QueueItem>): String? {
+            val wrong = items.flatMap { item -> item.upload.damaged.map { it.name to item } }
+            if (wrong.isEmpty()) return null
+            val named = wrong.take(MAX_FLIGHTS).joinToString(" ") { (name, item) ->
+                val good = if (item.status == ItemStatus.SENT) " Le bon est « ${item.upload.name} »." else ""
+                "Dans Drive, « $name » est abîmé : ne l'utilisez pas et supprimez-le vous-même dans Drive.$good"
+            }
+            val more = wrong.size - MAX_FLIGHTS
+            return named + if (more > 0) " Et $more autre(s) fichier(s) abîmé(s)." else ""
         }
 
         /** Au-delà, la notification devient illisible : la liste complète est dans la file. */
