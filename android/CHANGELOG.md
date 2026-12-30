@@ -40,6 +40,7 @@ le téléphone.
 - Fichier à recopier depuis la carte : le bouton « Ouvrir l'onglet Carte » remplace une relance inutile.
 - Notifications coupées : l'appli le dit et mène au réglage, au lieu de promettre un son.
 - Ce que vous avez saisi reste en place quand vous changez d'onglet.
+- Corrigé : à la fin d'un envoi avec plusieurs échecs, le bilan et son « Ne pas formater » restaient cachés au-dessus de l'écran.
 
 ### Corrigé
 

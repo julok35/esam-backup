@@ -17,6 +17,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -279,9 +281,20 @@ private fun QueueList(
     val (busy, idle) = queue.items.partition { it.id in live }
     val pending = idle.filter { it.status == ItemStatus.PENDING }
     val arrived = idle.filter { it.status.isArrived }
-    ListBody {
+    val finished = !active && groups.isEmpty()
+    // Le résultat, avec son « Ne pas formater », passe avant le détail des causes.
+    val summed = !active && groups.isNotEmpty() && run?.outcome == RunOutcome.PARTIAL
+    val list = rememberLazyListState()
+    // Une liste garde sa première ligne en place : ce qui arrive au-dessus, bilan ou pause, resterait caché.
+    // Celui qui a déjà fait défiler n'est pas ramené en haut.
+    val above = listOf(ui.error != null, questions != null, standing != null, finished, summed)
+    var shownAbove by remember { mutableStateOf(above) }
+    if (above != shownAbove) SideEffect {
+        shownAbove = above
+        if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0)
+    }
+    ListBody(list) {
         ui.error?.let { item { Notice(it) } }
-        val finished = !active && groups.isEmpty()
         if (questions != null || standing != null || finished) item(key = "etat") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 questions?.invoke()
@@ -293,8 +306,6 @@ private fun QueueList(
                 if (finished) Finished(queue, run)
             }
         }
-        // Le résultat, avec son « Ne pas formater », passe avant le détail des causes.
-        val summed = !active && groups.isNotEmpty() && run?.outcome == RunOutcome.PARTIAL
         if (summed) item(key = "bilan") { Finished(queue, run) }
         // Un seul échec : le bouton du bas le relance déjà.
         val retryable = groups.sumOf { if (it.canRetry) it.items.size else 0 }
