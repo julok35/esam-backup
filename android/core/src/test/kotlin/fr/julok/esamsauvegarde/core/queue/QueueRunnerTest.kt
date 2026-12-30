@@ -480,6 +480,29 @@ class QueueRunnerTest {
     }
 
     @Test
+    fun `copie abimee puis refaite et arrivee, l'ancien echec ne compte plus`() {
+        add(fromCard("DJI_20261018_0001_D.MP4", 5_000))
+        val good = sources.getValue("ssd:DJI_20261018_0001_D.MP4").content.copyOf()
+        alter("DJI_20261018_0001_D.MP4")
+        runner().run()
+        assertEquals(1, QueueTotals.of(queue.state.value.items).filesFailed)
+
+        // La carte est recopiée à côté, avec le bon contenu, puis envoyée.
+        val again = fromCard("DJI_20261018_0001_D_2.MP4", 5_000)
+        sources.getValue("ssd:DJI_20261018_0001_D_2.MP4").content = good
+        val sha = queue.state.value.items.single().upload.expectedSha256
+        Thread.sleep(5)
+        add(again.copy(sha256 = sha))
+        // Tant qu'elle n'est pas arrivée, l'échec compte toujours.
+        assertEquals(1, QueueTotals.of(queue.state.value.items).filesFailed)
+        val outcome = runner().run()
+        assertEquals(listOf(ItemStatus.FAILED, ItemStatus.SENT), statuses())
+        val totals = QueueTotals.of(queue.state.value.items)
+        assertEquals("100 % - 1 fichier sur 1 - ${formatBytes(5_000)} sur ${formatBytes(5_000)}", totals.text)
+        assertEquals("Envoi terminé : 1 fichier(s) dans Drive, tous vérifiés.", outcome.message)
+    }
+
+    @Test
     fun `fichier remplace sur le SSD depuis la copie de la carte, rien ne part`() {
         add(fromCard("A.MP4", 5_000))
         alter("A.MP4")

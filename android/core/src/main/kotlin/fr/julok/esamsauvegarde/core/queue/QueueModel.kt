@@ -1,5 +1,6 @@
 package fr.julok.esamsauvegarde.core.queue
 
+import fr.julok.esamsauvegarde.core.drive.DriveUpload
 import fr.julok.esamsauvegarde.core.drive.UploadState
 import fr.julok.esamsauvegarde.core.metrics.formatBytes
 import fr.julok.esamsauvegarde.core.metrics.percentDone
@@ -92,6 +93,25 @@ data class QueueSnapshot(
     val hasWork: Boolean get() = items.any { it.status == ItemStatus.PENDING }
 }
 
+/** Début de [DriveUpload.NOT_THE_CARD_COPY_TEXT], seule trace de la cause dans la file. Un test vérifie qu'il n'a pas changé. */
+const val NOT_THE_CARD_COPY = "Ce fichier du SSD n'est plus identique à celui de la carte."
+
+/** Le fichier du SSD a changé depuis la copie de la carte : seule la carte a encore le bon. */
+val QueueItem.needsRecopy: Boolean
+    get() = status == ItemStatus.FAILED && problem?.startsWith(NOT_THE_CARD_COPY) == true
+
+/**
+ * Copies abîmées, refaites depuis : le bon fichier est arrivé dans Drive. La nouvelle copie porte un autre nom sur le
+ * SSD, donc une autre ligne de la file : l'empreinte les relie. Arrivée d'un envoi plus ancien, elle ne prouverait pas
+ * que le SSD a de nouveau le bon fichier.
+ */
+fun replacedCopies(items: List<QueueItem>): Set<Long> {
+    val changed = items.filter { it.needsRecopy && it.upload.expectedSha256 != null }
+    if (changed.isEmpty()) return emptySet()
+    val arrivedAt = items.filter { it.status.isArrived }.groupBy({ it.upload.sha256 }, { it.upload.startedAtMs }).mapValues { it.value.max() }
+    return changed.filter { (arrivedAt[it.upload.expectedSha256] ?: 0) > it.upload.startedAtMs }.mapTo(HashSet()) { it.id }
+}
+
 /** Avancement d'un fichier pendant l'envoi. */
 data class FileProgress(val stage: Stage, val bytesDone: Long) {
     enum class Stage { PREPARING, SENDING, CHECKING }
@@ -125,7 +145,10 @@ data class QueueTotals(
 
     companion object {
         /** [coming] compte dans le total : sinon le pourcentage reculerait à chaque fichier ajouté. */
-        fun of(items: List<QueueItem>, live: Map<Long, FileProgress> = emptyMap(), coming: Coming? = null): QueueTotals {
+        fun of(all: List<QueueItem>, live: Map<Long, FileProgress> = emptyMap(), coming: Coming? = null): QueueTotals {
+            // Une copie refaite depuis compte déjà par la ligne de son bon fichier.
+            val replaced = replacedCopies(all)
+            val items = if (replaced.isEmpty()) all else all.filter { it.id !in replaced }
             var arrived = 0L
             var skipped = 0L
             for (item in items) {

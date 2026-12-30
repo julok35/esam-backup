@@ -218,7 +218,7 @@ class SendJobService : JobService() {
     }
 
     private fun close(execution: Execution, queue: UploadQueue, session: RunSession, outcome: QueueOutcome) {
-        val failures = queue.state.value.items.any { it.status == ItemStatus.FAILED }
+        val failures = QueueTotals.of(queue.state.value.items).filesFailed > 0
         val result = when (outcome.status) {
             QueueStatus.FINISHED -> if (failures) RunOutcome.PARTIAL else RunOutcome.VERIFIED
             QueueStatus.STOPPED -> if (execution.pausedByUser) RunOutcome.CANCELLED else RunOutcome.INTERRUPTED
