@@ -9,6 +9,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.julok.esamsauvegarde.copy.CopyModel
+import fr.julok.esamsauvegarde.copy.rememberPresence
 import fr.julok.esamsauvegarde.core.backup.BackupTarget
 import fr.julok.esamsauvegarde.core.backup.PreparedBackup
 import fr.julok.esamsauvegarde.drive.DriveSettingsStore
@@ -27,6 +29,8 @@ import fr.julok.esamsauvegarde.ui.files
 internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Boolean) {
     val context = LocalContext.current
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
+    val supports by CopyModel.state.collectAsStateWithLifecycle()
+    val presence = rememberPresence(active = true)
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var mobile by rememberSaveable { mutableStateOf(false) }
     val unsent = ui.unsent.entries.toList()
@@ -46,7 +50,7 @@ internal fun NothingNewScreen(ui: BackupUi, prepared: PreparedBackup, free: Bool
     ) {
         ScrollBody {
             ui.error?.let { Notice(it, ui.errorTone) }
-            CardVerdict(verdictFor(ui.plugged, prepared))
+            CardVerdict(verdictFor(ui.plugged, prepared), supports.cardName ?: presence.cardName)
             CardChanged(ui.plugged, prepared)
             SsdWarning(prepared)
             Panel {

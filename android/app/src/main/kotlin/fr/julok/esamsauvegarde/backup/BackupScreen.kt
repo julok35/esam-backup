@@ -248,8 +248,8 @@ private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, r
     val lines = run?.message.orEmpty().lines().filter { it.isNotBlank() && it !in outdated && withoutFormatPermission(it) == it }
     val plugged = ui.plugged as? PluggedCard.Known
     val isPlugged = plugged?.isLast == true
-    // Ses coches vertes ne disent rien de la carte branchée.
-    SectionTitle(if (plugged?.isLast == false) "Dernière sauvegarde : une autre carte" else "Dernière sauvegarde")
+    val otherCard = plugged?.isLast == false
+    SectionTitle(if (otherCard) "Dernière sauvegarde : une autre carte" else "Dernière sauvegarde")
     Panel {
         Column {
             Text(operation.target.intervention, color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
@@ -258,16 +258,19 @@ private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, r
         HorizontalDivider(color = EsamColors.grid)
         CopyPlace(
             "SSD : ${files(safety.saved)} ${if (safety.saved > 1) "vérifiés" else "vérifié"}",
-            if (safety.complete) Tone.SUCCESS else Tone.WARNING,
+            if (safety.complete) reached(otherCard) else Tone.WARNING,
             // Réussite : la première phrase détaille ce nombre, ou ne fait que le répéter. Sinon, elle dit quoi faire.
             lines.firstOrNull()?.takeIf { safety.complete && NOTHING_MORE !in it },
         )
-        CopyPlace("Drive : ${driveText(safety)}", driveTone(safety))
+        CopyPlace("Drive : ${driveText(safety)}", driveTone(safety).let { if (it == Tone.SUCCESS) reached(otherCard) else it })
         MessageLines(lines.drop(if (safety.complete) 1 else 0))
         // Branchée, sa réponse est déjà en tête d'écran.
         if (!isPlugged) MessageLines(listOf(awayAdvice(operation, safety, ui.cards)))
     }
 }
+
+/** Une autre carte est branchée : sans vert, rien ici ne peut passer pour son verdict. */
+private fun reached(otherCard: Boolean) = if (otherCard) Tone.INFO else Tone.SUCCESS
 
 /** Le SSD relu passe avant le souvenir du téléphone : un fichier a pu en disparaître. */
 private fun awayAdvice(operation: Operation, safety: CardSafety, cards: List<CardBalance>): String =

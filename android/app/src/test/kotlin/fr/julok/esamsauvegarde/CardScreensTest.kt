@@ -106,6 +106,15 @@ class CardScreensTest : PluggedScreens() {
     }
 
     @Test
+    @Config(fontScale = 2f)
+    fun `une autre carte est branchee, police doublee`() {
+        otherCardAfterTwoCopies()
+        screen.onNode(contains("Carte branchée : « 5678-EF00 »")).assertIsDisplayed()
+        screen.onNode(contains("Dernière sauvegarde : une autre carte")).assertIsDisplayed()
+        shot("raccord-1-police-2")
+    }
+
+    @Test
     fun `carte ou SSD retire, le feu vert disparait`() {
         showBackup(target, twoCopies)
         waitFor("La carte peut être formatée dans l'appareil")
@@ -427,6 +436,7 @@ class CardScreensTest : PluggedScreens() {
         refresh()
         analyse()
         waitFor("Rien de nouveau")
+        waitFor("Carte branchée : « ")
         assertNever("Aucune carte branchée")
         warnedWithoutScrolling("raccord-21-fiches-illisibles-rien")
     }

@@ -185,6 +185,7 @@ Aucune ombre. La profondeur vient du fond (`background`, `surface`, `surfaceHigh
 - **Bouton secondaire** (`SecondaryAction`) : 56 dp, contour seul. **Action discrète** (`QuietAction`) : 56 dp, texte seul, pour le rare.
 - **Réponse** (`Answer`) : la réponse en Anton, la raison dessous, une précision au besoin. Pour le bilan d'une carte, le départ, un support débranché, une carte vide. Lue par TalkBack dès qu'elle change.
 - **Bilan d'une carte** (`CardVerdict`) : les mots du moteur. Orange tant qu'il n'y a pas deux copies vérifiées. En vert seulement, l'ordre s'inverse : « La carte peut être formatée dans l'appareil », puis « Deux copies vérifiées, SSD et Drive. »
+- **De quelle carte parle-t-on** : la réponse nomme la carte branchée (l'appareil, sinon le nom du support). Si la dernière sauvegarde concerne une autre carte, son titre le dit et ses coches perdent le vert.
 - **Question sur le SSD** (`SupportQuestion`, `SsdAnswers`) : la question en haut, les deux réponses fixes en bas.
 - **Message** (`Notice`) : encadré avec icône, lu par TalkBack dès qu'il apparaît.
 - **Ligne d'état** (`StatusLine`) : icône et mot de la même couleur. Une phrase du moteur qui commence par « Ne pas formater » en devient toujours une (`MessageLines`).
