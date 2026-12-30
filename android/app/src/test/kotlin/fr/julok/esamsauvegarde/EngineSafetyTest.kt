@@ -262,14 +262,15 @@ class EngineSafetyTest {
         override fun log(event: String, data: Map<String, Any?>) = Unit
     }
 
-    private fun startJob(session: Session, send: Boolean = false) {
+    /** [readNow] : lit la carte pour noter son empreinte. Faux quand la carte ne se laisse pas lire. */
+    private fun startJob(session: Session, send: Boolean = false, readNow: Boolean = true) {
         val (card, ssd) = FakeDocuments.tree(CARD) to FakeDocuments.tree(SSD)
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         context.contentResolver.takePersistableUriPermission(card, read)
         context.contentResolver.takePersistableUriPermission(ssd, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         CopyMemory(context).card = card
         CopyMemory(context).ssd = ssd
-        val fingerprint = PreparedBackup.prepare(SdCard(context, card), SsdStore(context, ssd), 0).fingerprint.id
+        val fingerprint = if (readNow) PreparedBackup.prepare(SdCard(context, card), SsdStore(context, ssd), 0).fingerprint.id else "carte"
         BackupMemory(context).operation = Operation(target, isoInstant(System.currentTimeMillis()), fingerprint, send)
         BackupJob(context, session, CancelSignal()) { false }.run()
     }
@@ -291,6 +292,20 @@ class EngineSafetyTest {
         assertForeignIntact("fin")
         assertNothingTruncated("fin")
         assertEquals(0, BackupMemory(context).operation?.safety?.copies)
+    }
+
+    @Test
+    fun `carte qui decroche a chaque lecture de ses dossiers, la sauvegarde finit par s'arreter`() {
+        FakeDocuments.before = { action, id -> if (action == "consulter" && id == "$CARD:DCIM/101MEDIA") FakeDocuments.unplugged += CARD }
+        val losses = AtomicInteger()
+        val session = Session {
+            check(losses.incrementAndGet() < 8) { "la sauvegarde tourne sans fin" }
+            FakeDocuments.unplugged.clear()
+        }
+        startJob(session, readNow = false)
+        assertEquals(session.text, RunOutcome.INTERRUPTED, session.outcome)
+        assertTrue(session.text, "Reprendre" in session.text && "Gardez la carte" in session.text)
+        assertEquals(null, BackupMemory(context).operation?.safety)
     }
 
     @Test
