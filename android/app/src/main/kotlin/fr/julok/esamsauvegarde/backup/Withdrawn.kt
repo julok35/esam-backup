@@ -1,0 +1,55 @@
+// Copies mises à la corbeille de Drive depuis l'appli : retirées de tous les bilans avant la demande à Google.
+package fr.julok.esamsauvegarde.backup
+
+import android.content.Context
+import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
+import fr.julok.esamsauvegarde.core.drive.DriveException
+import fr.julok.esamsauvegarde.core.drive.SentFile
+import fr.julok.esamsauvegarde.send.QueueStore
+import java.io.IOException
+
+/** Empreintes qui ne comptent plus comme deuxième copie. Gardées même quand la carte ou le SSD ne sont pas là. */
+internal class WithdrawnStore(context: Context) {
+    private val store = context.applicationContext.getSharedPreferences("corbeille", Context.MODE_PRIVATE)
+
+    val hashes: Set<String> get() = store.getStringSet(KEY, null).orEmpty().toSet()
+
+    fun add(sha256: String) = save(hashes + sha256)
+
+    /** Ces contenus viennent d'arriver de nouveau dans Drive, vérifiés. */
+    fun restore(arrived: Collection<String>) {
+        val before = hashes
+        val next = before - arrived.toSet()
+        if (next != before) save(next)
+    }
+
+    private fun save(next: Set<String>) {
+        if (!store.edit().putStringSet(KEY, next).commit()) throw IOException("Retrait non enregistré")
+    }
+
+    private companion object {
+        const val KEY = "empreintes"
+    }
+}
+
+/**
+ * À appeler avant de demander la mise à la corbeille de [file]. Lève une erreur si un bilan n'a pas pu être corrigé :
+ * le fichier reste alors dans Drive. Le contenu ne compte plus, même si une autre copie en reste dans Drive : le doute
+ * profite à la carte, et un nouvel envoi retrouvera cette autre copie sans rien renvoyer. Faux si le SSD n'est pas là.
+ */
+internal fun withdraw(context: Context, file: SentFile): Boolean {
+    val sha256 = file.sha256 ?: throw refused("Drive contrôle encore ce fichier.")
+    val queue = QueueStore.get(context)
+    if (queue.state.value.items.any { !it.status.isArrived && it.upload.fileId == file.id }) {
+        throw refused("son envoi n'est pas terminé. Attendez la fin de l'envoi.")
+    }
+    try {
+        return BackupMemory(context).withdraw(context, sha256, queue)
+    } catch (_: IOException) {
+        throw refused("le bilan des cartes n'a pas pu être corrigé. Il reste dans Drive. Débranchez et rebranchez le SSD, puis réessayez.")
+    } finally {
+        BackupModel.copiesChanged(context)
+    }
+}
+
+private fun refused(message: String) = DriveException(DriveErrorKind.ACTION_REQUIRED, "refusedByApp", message)

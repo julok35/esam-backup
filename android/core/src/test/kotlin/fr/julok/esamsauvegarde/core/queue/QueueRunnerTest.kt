@@ -4,6 +4,7 @@ import fr.julok.esamsauvegarde.core.drive.AccessTokens
 import fr.julok.esamsauvegarde.core.drive.DriveClient
 import fr.julok.esamsauvegarde.core.drive.DriveErrorKind
 import fr.julok.esamsauvegarde.core.drive.DriveException
+import fr.julok.esamsauvegarde.core.drive.DriveOrganizer
 import fr.julok.esamsauvegarde.core.drive.FakeDrive
 import fr.julok.esamsauvegarde.core.drive.FakeDrive.Companion.error
 import fr.julok.esamsauvegarde.core.drive.FakeTokens
@@ -608,6 +609,65 @@ class QueueRunnerTest {
         add(file("A.MP4", 5_000, "Dolly"))
         runner().run()
         assertEquals(1, drive.files.size)
+        assertEquals(ItemStatus.SENT, statuses().last())
+    }
+
+    private fun organizer() = DriveOrganizer(DriveClient(tokens, drive.url) { http }, tokens, drive.url) { http }
+
+    @Test
+    fun `fichier renomme et deplace avec l'appli, renvoye vers son premier dossier, pas de doublon`() {
+        for (forgotten in listOf(false, true)) {
+            queue.clear()
+            drive.files.clear()
+            add(file("A.MP4", 5_000, "Dolly"), file("B.MP4", 6_000, "Rex"))
+            runner().run()
+            val sent = drive.files.values.single { it.name == "A.MP4" }
+            val first = sent.parent
+            organizer().rename(sent.id, "Treuil")
+            val client = DriveClient(tokens, drive.url) { http }
+            for (folder in listOf(drive.files.values.single { it.name == "B.MP4" }.parent, ROOT)) {
+                assertEquals(1, organizer().move(listOf(sent.id), client.getItem(folder)).done)
+            }
+            assertEquals("le premier dossier reste noté après deux déplacements", first, sent.origin)
+            // Appli réinstallée ou file vidée : la note laissée sur le fichier suffit.
+            if (forgotten) queue.clear()
+            add(file("A.MP4", 5_000, "Dolly"))
+            runner().run()
+            assertEquals(ItemStatus.ALREADY_THERE, statuses().last())
+            assertEquals(setOf("Treuil.MP4", "Rex/B.MP4"), remote())
+        }
+    }
+
+    @Test
+    fun `fichier deplace avec Google Drive, la file s'en souvient`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        drive.files.values.single().parent = ROOT
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.ALREADY_THERE), statuses())
+        assertEquals(1, drive.files.size)
+    }
+
+    @Test
+    fun `fichier a la corbeille encore montre par la liste, il n'est pas dit deja la`() {
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        val old = drive.files.values.single()
+        val normal = drive.describe
+        // La liste retarde : elle le dit encore présent. Interrogé sur lui seul, Drive dit la vérité.
+        drive.describe = { file -> normal(file).also { if (file === old) old.trashed = true } }
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
+        assertEquals(listOf(ItemStatus.SENT, ItemStatus.SENT), statuses())
+        assertEquals(2, drive.files.size)
+        // Et déplacé puis mis à la corbeille : il faut aussi le renvoyer.
+        drive.describe = normal
+        val second = drive.files.values.last()
+        organizer().move(listOf(second.id), DriveClient(tokens, drive.url) { http }.getItem(ROOT))
+        organizer().trash(listOf(second.id)) {}
+        add(file("A.MP4", 5_000, "Dolly"))
+        runner().run()
         assertEquals(ItemStatus.SENT, statuses().last())
     }
 

@@ -33,7 +33,7 @@ class JournalTest {
     private fun lines(): List<JournalLine> = buildList { JournalReader.forEachLine(file, ::add) }
 
     private fun sample(ms: Long, bytes: Long, speed: Double, phase: Phase = Phase.UPLOAD) =
-        Sample(ms, phase, bytes, speed, DeviceState(1, "Wi-Fi", screenOn = false, charging = true))
+        Sample(ms, phase, bytes, speed, DeviceState(1, "Wi-Fi", screenOn = false, charging = true, battery = 64))
 
     private fun JournalWriter.sample(sample: Sample) {
         elapsed.set(sample.elapsedMs)
@@ -183,9 +183,9 @@ class JournalTest {
         FileOutputStream(file, true).use { it.write("{\"t\"".toByteArray()) }
         val csv = StringWriter().also { JournalReader.exportCsv(file, it) }.toString()
         assertEquals(
-            "\uFEFFDate et heure;Temps (s);Phase;Volume (Mo);Vitesse (Mo/s);État thermique;Réseau;Écran;Alimentation\r\n" +
-                "2026-12-27 14:30:00;1,5;Copie;1234,5;85,30;Chauffe légère;Wi-Fi;Éteint;En charge\r\n" +
-                "2026-12-27 14:30:00;2,5;Attente;0,0;0,00;Inconnu;Aucun;Inconnu;Inconnu\r\n",
+            "\uFEFFDate et heure;Temps (s);Phase;Volume (Mo);Vitesse (Mo/s);État thermique;Réseau;Écran;Alimentation;Batterie (%)\r\n" +
+                "2026-12-27 14:30:00;1,5;Copie;1234,5;85,30;Chauffe légère;Wi-Fi;Éteint;En charge;64\r\n" +
+                "2026-12-27 14:30:00;2,5;Attente;0,0;0,00;Inconnu;Aucun;Inconnu;Inconnu;Inconnu\r\n",
             csv,
         )
         val json = StringWriter().also { JournalReader.exportJsonLines(file, it) }.toString()

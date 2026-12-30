@@ -1,6 +1,8 @@
 package fr.julok.esamsauvegarde.run
 
 import android.content.Context
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -13,6 +15,7 @@ internal class DeviceProbe(context: Context) {
     private val power = context.getSystemService(PowerManager::class.java)
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val battery = context.getSystemService(BatteryManager::class.java)
+    private val usb = context.getSystemService(UsbManager::class.java)
     private var headroomAt: Long? = null
 
     fun state() = DeviceState(
@@ -20,10 +23,8 @@ internal class DeviceProbe(context: Context) {
         network = runCatching(::network).getOrNull(),
         screenOn = runCatching { power.isInteractive }.getOrNull(),
         charging = runCatching { battery.isCharging }.getOrNull(),
+        battery = runCatching { battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }.getOrNull()?.takeIf { it in 0..100 },
     )
-
-    /** Négatif si le téléphone ne le donne pas. */
-    fun batteryPercent(): Int? = runCatching { battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }.getOrNull()
 
     /**
      * Marge avant la chauffe forte (1 = atteinte), prévue à 10 s. Android demande de ne pas
@@ -35,6 +36,12 @@ internal class DeviceProbe(context: Context) {
         headroomAt = now
         return runCatching { power.getThermalHeadroom(10) }.getOrNull()?.takeIf(Float::isFinite)
     }
+
+    /** Lecteur, SSD ou hub branchés, comme ils se nomment eux-mêmes : pour comparer le matériel ensuite. */
+    fun hardware(): String? = runCatching {
+        usb.deviceList.values.filter { device -> (0 until device.interfaceCount).any { device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE } }
+            .mapNotNull { it.productName?.trim()?.ifEmpty { null } }.distinct().sorted().joinToString(" + ").ifEmpty { null }
+    }.getOrNull()
 
     private fun network(): String? {
         val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return null

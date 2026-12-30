@@ -119,6 +119,12 @@ class DriveClient(
         return found.filterNot { it.trashed }
     }
 
+    /** Fichiers que l'appli a déplacés, dans ce Drive, hors du dossier [folder] où elle les avait envoyés. */
+    fun listMovedFrom(folder: DriveItem): List<DriveItem> {
+        require(ITEM_ID.matches(folder.id)) { "Identifiant incorrect" }
+        return search("appProperties has { key='$ORIGIN_KEY' and value='${folder.id}' } and trashed = false", folder.driveId)
+    }
+
     /** Fichier complet déjà créé par l'envoi [attemptId], ou null. Google ne liste que des envois terminés. */
     fun findUploaded(attemptId: String, parentId: String): DriveItem? {
         require(ATTEMPT_ID.matches(attemptId)) { "Identifiant d'essai incorrect" }
@@ -193,6 +199,9 @@ class DriveClient(
         val GOOGLE_URL: HttpUrl = "https://www.googleapis.com/".toHttpUrl()
         const val FOLDER_TYPE = "application/vnd.google-apps.folder"
         internal const val ATTEMPT_KEY = "esamEssai"
+
+        /** Dossier où l'appli avait envoyé un fichier qu'elle a déplacé depuis. */
+        internal const val ORIGIN_KEY = "esamOrigine"
         internal val JSON = "application/json; charset=UTF-8".toMediaType()
         private val ATTEMPT_ID = Regex("[0-9a-f-]{8,64}")
         private val ITEM_ID = Regex("[A-Za-z0-9_-]{1,200}")

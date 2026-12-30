@@ -347,11 +347,11 @@ class DestinationScreensTest {
 
     private fun folder(name: String) = DriveItem(name, name, DriveClient.FOLDER_TYPE, null, true, null, null, false)
 
-    private fun show(root: String, year: Int, folders: Int = 2, plan: Boolean = true) {
+    private fun show(root: String, year: Int, folders: Int = 2) {
         val name = "$year-08-02 Rex - Chamrousse"
         val ui = SendUi(
             SendStep.DESTINATION, entries = listOf(LocalEntry("a", name, true)), chosen = setOf("a"), mode = FolderMode.KEEP_FOLDER,
-            plan = if (plan) SendPlan(name, listOf(video("DJI_20260802143205_0001_W.MP4"))) else null,
+            plan = SendPlan(name, listOf(video("DJI_20260802143205_0001_W.MP4"))),
             drivePath = listOf(folder(root)), driveFolders = (1..folders).map { folder("$year-07-%02d Rex - Vif".format(it)) },
             date = LocalDate.of(year, 8, 2),
         )
@@ -384,14 +384,5 @@ class DestinationScreensTest {
         screen.onNodeWithText("Utiliser aussi les données mobiles").assertIsDisplayed()
         screen.onNodeWithText("Voir les 15 autres dossiers").performClick()
         screen.onNodeWithText("Voir les 15 autres dossiers").assertDoesNotExist()
-    }
-
-    @Test
-    fun `dossiers du Drive sans envoi en cours`() {
-        show("2026", 2026, plan = false)
-        screen.onNodeWithText("Nouveau dossier").assertIsDisplayed()
-        screen.onNodeWithText("Terminer").assertIsDisplayed()
-        screen.onNodeWithText("Envoyer ici", substring = true).assertDoesNotExist()
-        screen.shot("envoi-dossiers-hors-envoi")
     }
 }

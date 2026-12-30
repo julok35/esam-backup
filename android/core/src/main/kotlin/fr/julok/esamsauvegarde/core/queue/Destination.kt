@@ -16,7 +16,13 @@ import java.io.IOException
  */
 internal class Destination(private val queue: UploadQueue, private val client: DriveClient) {
     /** Contenu connu d'un dossier de Drive. */
-    private class Content(val folder: DriveItem, val items: MutableList<DriveItem>, val taken: MutableMap<Long, String>)
+    private inner class Content(val folder: DriveItem, val items: MutableList<DriveItem>, val taken: MutableMap<Long, String>) {
+        /** Envoyés ici, puis déplacés avec Google Drive : la file s'en souvient. Leur nom est libre ici. */
+        var movedAway: List<DriveItem> = emptyList()
+
+        /** Les mêmes, et ceux que l'appli a déplacés, d'après la note laissée sur eux. Demandé seulement au besoin. */
+        val moved by lazy { movedAway + client.listMovedFrom(folder) }
+    }
 
     private val contents = HashMap<Long, Content>()
 
@@ -24,8 +30,11 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     @Synchronized
     fun arrange(item: QueueItem, state: UploadState): UploadState? {
         val content = contentOf(item.folderId)
+        // La liste montre parfois encore un fichier tout juste mis à la corbeille : Drive, interrogé sur lui seul, fait foi.
+        if (content.items.any { it.holds(state) && existing(it.id) != null }) return null
+        content.items.removeAll { it.holds(state) }
+        if (content.moved.any { it.holds(state) && existing(it.id) != null }) return null
         val files = content.items.filterNot { it.isFolder }
-        if (files.any { it.sha256 != null && it.sha256 == state.sha256 && it.size == state.size }) return null
         // Drive calcule encore l'empreinte de ce fichier : attendre plutôt que d'envoyer un double.
         if (files.any { it.sha256 == null && isNameOf(item.name, it.name) && (it.size == null || it.size == state.size) }) {
             contents.remove(item.folderId)
@@ -38,6 +47,8 @@ internal class Destination(private val queue: UploadQueue, private val client: D
         content.taken[item.id] = name
         return state.copy(parentId = content.folder.id, name = name)
     }
+
+    private fun DriveItem.holds(state: UploadState) = !isFolder && sha256 != null && sha256 == state.sha256 && size == state.size
 
     /** « A.MP4 », ou un nom décalé par l'appli comme « A_2.MP4 ». */
     private fun isNameOf(wanted: String, actual: String): Boolean {
@@ -88,20 +99,23 @@ internal class Destination(private val queue: UploadQueue, private val client: D
     private fun contentOf(folderId: Long): Content = contents[folderId] ?: run {
         val folder = find(checkNotNull(queue.folder(folderId)) { "Dossier inconnu" })
         val listed = client.listChildren(folder)
-        Content(folder, (listed + justSent(folderId, folder, listed)).toMutableList(), mutableMapOf()).also { contents[folderId] = it }
+        val (here, elsewhere) = justSent(folderId, listed).partition { it.parents.isEmpty() || folder.id in it.parents }
+        Content(folder, (listed + here).toMutableList(), mutableMapOf()).also {
+            it.movedAway = elsewhere
+            contents[folderId] = it
+        }
     }
 
     /**
      * La liste de Drive a parfois du retard sur un envoi qui vient de finir. Ce que la file dit envoyé et que la
-     * liste ne montre pas est donc demandé un par un ; un fichier supprimé ou déplacé depuis ne compte pas.
+     * liste ne montre pas est donc demandé un par un. Supprimé ou à la corbeille, il ne compte pas ; déplacé, il est ailleurs dans Drive.
      */
-    private fun justSent(folderId: Long, folder: DriveItem, listed: List<DriveItem>): List<DriveItem> {
+    private fun justSent(folderId: Long, listed: List<DriveItem>): List<DriveItem> {
         val known = listed.mapTo(HashSet()) { it.id }
         return queue.state.value.items
             .filter { it.folderId == folderId && it.status == ItemStatus.SENT }
             .mapNotNull { it.upload.fileId }.distinct().filter { it !in known }
             .mapNotNull { existing(it) }
-            .filter { it.parents.isEmpty() || folder.id in it.parents }
     }
 
     private fun find(folder: QueueFolder): DriveItem {

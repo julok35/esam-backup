@@ -1,14 +1,18 @@
 pluginManagement {
+    val mavenMirror: String by settings
     repositories {
         google()
+        maven(mavenMirror)
         mavenCentral()
         gradlePluginPortal()
     }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    val mavenMirror: String by settings
     repositories {
         google()
+        maven(mavenMirror)
         mavenCentral()
     }
 }

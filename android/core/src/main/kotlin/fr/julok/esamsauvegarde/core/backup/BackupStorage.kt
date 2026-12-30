@@ -38,6 +38,12 @@ interface BackupStore {
     /** Écrit un fichier propre à l'appli dans « _systeme », seul endroit où un fichier est remplacé. */
     fun writeSystem(name: String, text: String)
 
+    /**
+     * Contenus mis à la corbeille de Drive depuis l'appli, et pas revenus depuis : aucune fiche de carte ne peut
+     * les compter comme copie, même une fiche lue avant ou un exemplaire resté ancien.
+     */
+    val withdrawn: Set<String> get() = emptySet()
+
     /** Efface les copies incomplètes laissées par une coupure, et seulement celles que l'appli a notées. */
     fun cleanLeftovers()
 

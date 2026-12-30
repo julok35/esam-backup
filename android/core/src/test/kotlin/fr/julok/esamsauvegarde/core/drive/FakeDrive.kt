@@ -18,7 +18,13 @@ import okio.Buffer
 
 /** Imitation de Drive, qui garde réellement les octets reçus pour comparer le contenu final. */
 class FakeDrive : AutoCloseable {
-    class StoredFile(val id: String, @Volatile var name: String, val parent: String, val attempt: String?, val content: ByteArray)
+    class StoredFile(
+        val id: String, @Volatile var name: String, @Volatile var parent: String, val attempt: String?, val content: ByteArray,
+        /** Dossier noté par l'appli au premier déplacement. */
+        @Volatile var origin: String? = null, @Volatile var trashed: Boolean = false,
+    ) {
+        val properties get() = listOfNotNull(attempt?.let { "\"esamEssai\":\"$it\"" }, origin?.let { "\"esamOrigine\":\"$it\"" }).joinToString(",")
+    }
 
     class Session(val name: String, val parent: String, val attempt: String, val total: Long) {
         val received = Buffer()
@@ -59,7 +65,7 @@ class FakeDrive : AutoCloseable {
 
     /** Transforme la fiche renvoyée par files.get. */
     var describe: (StoredFile) -> String = { file ->
-        """{"id":"${file.id}","name":"${file.name}","mimeType":"video/mp4","driveId":"drive-1","parents":["${file.parent}"],
+        """{"id":"${file.id}","name":"${file.name}","mimeType":"video/mp4","driveId":"drive-1","parents":["${file.parent}"],"trashed":${file.trashed},"appProperties":{${file.properties}},
            "size":"${file.content.size}","sha256Checksum":"${sha256(file.content)}"}"""
     }
     var incompleteSearch = false
@@ -98,7 +104,7 @@ class FakeDrive : AutoCloseable {
             path == "/drive/v3/about" -> json("""{"user":{"emailAddress":"essai@example.org"}}""")
             path == "/drive/v3/files" && request.method == "GET" -> list(url)
             path == "/drive/v3/files" && request.method == "POST" -> createFolder(body)
-            path.startsWith("/drive/v3/files/") && request.method == "PATCH" -> rename(url.pathSegments.last(), body)
+            path.startsWith("/drive/v3/files/") && request.method == "PATCH" -> change(url, body)
             path.startsWith("/drive/v3/files/") && request.method == "GET" -> get(url.pathSegments.last())
             else -> error(400, "badRequest")
         }
@@ -154,6 +160,9 @@ class FakeDrive : AutoCloseable {
     private fun list(url: HttpUrl): MockResponse {
         val query = url.queryParameter("q").orEmpty()
         PARENT.find(query)?.let { return children(it.groupValues[1], url.queryParameter("pageToken")?.toInt() ?: 0) }
+        ORIGIN.find(query)?.let { origin ->
+            return page(synchronized(files) { files.values.filter { it.origin == origin.groupValues[1] && !it.trashed }.map { describe(it) } }, 0)
+        }
         if ("appProperties" !in query) return page(everything(), url.queryParameter("pageToken")?.toInt() ?: 0)
         val found = synchronized(files) { files.values.filter { it.attempt != null && query.contains("'${it.attempt}'") } }
         return json("""{"incompleteSearch":$incompleteSearch,"files":[${found.joinToString(",") { describe(it) }}]}""")
@@ -164,7 +173,7 @@ class FakeDrive : AutoCloseable {
 
     private fun children(parent: String, start: Int): MockResponse = page(
         synchronized(folders) { folders.values.filter { it.parent == parent && !it.trashed }.map(::describe) } +
-            synchronized(files) { files.values.filter { it.parent == parent && it.id !in notListedYet }.map { describe(it) } },
+            synchronized(files) { files.values.filter { it.parent == parent && !it.trashed && it.id !in notListedYet }.map { describe(it) } },
         start,
     )
 
@@ -188,13 +197,17 @@ class FakeDrive : AutoCloseable {
         return json(describe(file))
     }
 
-    /** Seul le nom peut changer : toute autre demande est une erreur de l'appli. */
-    private fun rename(id: String, body: ByteArray): MockResponse {
+    /** Seuls le nom, le dossier et la corbeille peuvent changer : toute autre demande est une erreur de l'appli. */
+    private fun change(url: HttpUrl, body: ByteArray): MockResponse {
+        val id = url.pathSegments.last()
         renameFailure?.let { return it() }
         val change = Json.parseToJsonElement(body.decodeToString()).jsonObject
-        check(change.keys == setOf("name")) { "Modification inattendue : ${change.keys}" }
+        check(change.keys.all { it in setOf("name", "appProperties", "trashed") }) { "Modification inattendue : ${change.keys}" }
         val file = files[id] ?: return error(404, "notFound")
-        file.name = change.getValue("name").jsonPrimitive.content
+        change["name"]?.let { file.name = it.jsonPrimitive.content }
+        change["appProperties"]?.let { file.origin = it.jsonObject.getValue("esamOrigine").jsonPrimitive.content }
+        change["trashed"]?.let { file.trashed = it.jsonPrimitive.content == "true" }
+        url.queryParameter("addParents")?.let { file.parent = it }
         return json(describe(file))
     }
 
@@ -217,6 +230,7 @@ class FakeDrive : AutoCloseable {
 
     companion object {
         private val PARENT = Regex("'([^']+)' in parents")
+        private val ORIGIN = Regex("esamOrigine' and value='([^']+)'")
 
         fun json(body: String) = MockResponse.Builder().code(200).body(body).build()
 

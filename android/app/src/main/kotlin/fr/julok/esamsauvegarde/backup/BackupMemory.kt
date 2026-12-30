@@ -1,6 +1,7 @@
 package fr.julok.esamsauvegarde.backup
 
 import android.content.Context
+import android.net.Uri
 import androidx.core.content.edit
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyService
@@ -11,12 +12,16 @@ import fr.julok.esamsauvegarde.core.backup.CopyOrder
 import fr.julok.esamsauvegarde.core.backup.Flights
 import fr.julok.esamsauvegarde.core.backup.IndexStore
 import fr.julok.esamsauvegarde.core.backup.isoInstant
+import fr.julok.esamsauvegarde.core.backup.withdrawn
 import fr.julok.esamsauvegarde.core.drive.DriveUpload
 import fr.julok.esamsauvegarde.core.index.MediaIndex
 import fr.julok.esamsauvegarde.core.naming.withRecent
 import fr.julok.esamsauvegarde.core.queue.ItemStatus
 import fr.julok.esamsauvegarde.core.queue.QueueSnapshot
+import fr.julok.esamsauvegarde.core.queue.UploadQueue
 import fr.julok.esamsauvegarde.core.storage.StorageException
+import fr.julok.esamsauvegarde.send.QueueStore
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -38,10 +43,14 @@ internal data class Operation(
     val batchAtMs: Long? = null,
     /** Empreintes calculées à la lecture de la carte : seules celles-là comptent comme deuxième copie. */
     val hashes: Set<String> = emptySet(),
+    /** Empreintes des fichiers de la carte déjà sauvegardés dans d'autres interventions. */
+    val elsewhere: Set<String> = emptySet(),
     /** Par quels fichiers commencer, pour la copie comme pour l'envoi. */
     val order: CopyOrder = CopyOrder(),
     /** Envoyer chaque fichier dès sa vérification sur le SSD, sans attendre la fin de la copie. */
     val sendWhileCopying: Boolean = false,
+    /** Contenus mis à la corbeille de Drive depuis ce bilan : déjà décomptés de [safety]. */
+    val lost: Set<String> = emptySet(),
 ) {
     val awaitsBackup: Boolean get() = send && safety == null
 
@@ -49,6 +58,7 @@ internal data class Operation(
         put("year", target.year).put("intervention", target.intervention).put("source", target.source)
         put("startedAt", startedAt).put("fingerprint", fingerprint).put("send", send)
         put("cardId", cardId).put("batchAtMs", batchAtMs).put("hashes", JSONArray(hashes))
+        put("elsewhere", JSONArray(elsewhere)).put("lost", JSONArray(lost))
         put("order", order.toText()).put("sendWhileCopying", sendWhileCopying)
         safety?.let {
             put("complete", it.complete).put("saved", it.saved).put("older", it.older)
@@ -72,13 +82,17 @@ internal data class Operation(
                     null
                 },
                 if (json.has("batchAtMs")) json.getLong("batchAtMs") else null,
-                json.getJSONArray("hashes").let { list -> List(list.length(), list::getString).toSet() },
+                json.getJSONArray("hashes").toSet(),
+                json.optJSONArray("elsewhere")?.toSet().orEmpty(),
                 // Absents d'une sauvegarde lancée par une version plus ancienne.
                 CopyOrder.parse(json.optString("order")), json.optBoolean("sendWhileCopying"),
+                json.optJSONArray("lost")?.toSet().orEmpty(),
             )
         } catch (_: JSONException) {
             null
         }
+
+        private fun JSONArray.toSet() = List(length(), ::getString).toSet()
     }
 }
 
@@ -103,6 +117,7 @@ internal data class Delivery(
 /** Stockage privé, écrit tout de suite : l'appli peut être tuée à tout moment. */
 internal class BackupMemory(context: Context) {
     private val store = context.applicationContext.getSharedPreferences("sauvegarde", Context.MODE_PRIVATE)
+    private val withdrawn = WithdrawnStore(context)
 
     var operation: Operation?
         get() = store.getString("operation", null)?.let(Operation::fromJson)
@@ -177,6 +192,7 @@ internal class BackupMemory(context: Context) {
         val tree = CopyMemory(context).ssd
         // Une copie en cours réécrirait l'index à partir de ce qu'elle en a déjà lu : elle s'en charge à son départ.
         if (tree != null && !CopyService.isBusy) distrustChanged(SsdStore(context, tree), queue)
+        settleWithdrawn(context, tree)
         val before = deliveries
         if (before.isEmpty()) return@synchronized
         val seen = before.map { delivery ->
@@ -196,6 +212,50 @@ internal class BackupMemory(context: Context) {
             if (noted) delivery.copy(noted = delivery.arrived.size) else delivery
         }.filterNot { it.noted == it.hashes.size }
         if (after != seen) deliveries = after
+    }
+
+    /**
+     * Contenus mis à la corbeille : revenus dans Drive par un nouvel envoi vérifié, ils comptent de nouveau. Les
+     * autres sont retirés des fiches du SSD, s'il n'était pas branché à ce moment-là.
+     */
+    private fun settleWithdrawn(context: Context, tree: Uri?) {
+        if (withdrawn.hashes.isEmpty()) return
+        // La file du moment, et non celle reçue par l'appelant : lue avant le retrait, elle rendrait la copie perdue.
+        val back = QueueStore.get(context).state.value.items.filter { it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+        try {
+            withdrawn.restore(back)
+            operation?.let { current -> if (current.lost.any { it in back }) operation = current.copy(lost = current.lost - back) }
+            if (tree != null) CardBook(SsdStore(context, tree)).withdraw(withdrawn.hashes)
+        } catch (_: IOException) {
+            // Rien n'est perdu : ces contenus restent décomptés, et ce sera refait à la prochaine lecture.
+        }
+    }
+
+    /**
+     * Oublie partout la copie de [sha256] dans Drive : ce téléphone, le dernier bilan, l'envoi suivi, la file, puis les
+     * deux exemplaires des fiches du SSD. À appeler avant de demander la corbeille à Google : à la moindre erreur, la
+     * demande ne doit pas partir. Faux si le SSD n'est pas là : ses fiches seront corrigées à son retour, et ce
+     * téléphone ne les croit plus d'ici là.
+     */
+    fun withdraw(context: Context, sha256: String, queue: UploadQueue): Boolean = synchronized(LOCK) {
+        withdrawn.add(sha256)
+        operation?.let { current ->
+            val safety = current.safety
+            if (safety != null && sha256 !in current.lost) {
+                operation = current.copy(
+                    safety = safety.withdrawn(sent = sha256 in current.hashes, older = sha256 in current.elsewhere), lost = current.lost + sha256,
+                )
+            }
+        }
+        val before = deliveries
+        val after = before.map { if (sha256 in it.arrived) it.copy(arrived = it.arrived - sha256, noted = 0) else it }
+        if (after != before) deliveries = after
+        // En dernier de ce qui est sur le téléphone : un envoi arrivé et encore dans la file rendrait sa copie à la carte.
+        val sent = queue.state.value.items.filter { it.status.isArrived && it.upload.sha256 == sha256 }
+        if (sent.isNotEmpty()) queue.remove(sent.mapTo(HashSet()) { it.id })
+        val ssd = CopyMemory(context).ssd?.let { SsdStore(context, it) }?.takeIf { it.isReachable() } ?: return false
+        if (!CardBook(ssd).withdraw(withdrawn.hashes)) throw IOException("Fiches des cartes illisibles")
+        true
     }
 
     /**
@@ -227,7 +287,7 @@ internal class BackupMemory(context: Context) {
      */
     private fun arrivedHashes(queue: QueueSnapshot, sinceMs: Long): Set<String> {
         val batches = queue.batches.filter { it.createdAtMs >= sinceMs }.mapTo(HashSet()) { it.id }
-        return queue.items.filter { it.batchId in batches && it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 }
+        return queue.items.filter { it.batchId in batches && it.status.isArrived }.mapNotNullTo(HashSet()) { it.upload.sha256 } - withdrawn.hashes
     }
 
     /**

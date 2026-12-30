@@ -104,6 +104,7 @@ internal class SdCard(context: Context, private val tree: Uri) : CardSource {
 internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
     private val resolver = context.contentResolver
     private val memory = BackupMemory(context)
+    private val lostOnDrive = WithdrawnStore(context)
     private val root = Root(context, tree, SIDE)
     private val folders = Ssd(resolver, tree)
 
@@ -233,6 +234,8 @@ internal class SsdStore(context: Context, private val tree: Uri) : BackupStore {
     }
 
     override fun isReachable() = root.isReachable()
+
+    override val withdrawn: Set<String> get() = lostOnDrive.hashes
 
     /**
      * Fichiers réellement présents pour chaque entrée : un seul, ou ses morceaux. Null s'il en manque un.

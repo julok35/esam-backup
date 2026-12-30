@@ -184,19 +184,17 @@ internal object SendModel {
         null
     }
 
-    /** Range le Drive sans rien envoyer : mêmes dossiers, même création, sans fichier. */
-    fun organize(context: Context) = act("Lecture du Drive...") {
-        val year = DriveSettingsStore.get(context).settings.value.folderFor(LocalDate.now().year)
-            ?: return@act "Connectez-vous d'abord et choisissez le dossier de l'année."
+    fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }
+
+    /** Dossier gardé en favori, qui peut être ailleurs que dans celui de l'année. */
+    fun openFavorite(context: Context, id: String) = act("Lecture du Drive...") {
         val client = client(context)
-        val root = client.getItem(year.id)
-        if (root.trashed) return@act "Le dossier « ${root.name} » est dans la corbeille de Drive. Choisissez-en un autre."
-        val folders = client.listChildren(root).filter { it.isFolder }
-        mutable.update { SendUi(SendStep.DESTINATION, it.busy, drivePath = listOf(root), driveFolders = folders) }
+        val folder = client.getItem(id)
+        if (folder.trashed) return@act "Le dossier « ${folder.name} » est dans la corbeille de Drive."
+        val folders = client.listChildren(folder).filter { it.isFolder }
+        mutable.update { it.copy(drivePath = it.drivePath.take(1) + folder, driveFolders = folders) }
         null
     }
-
-    fun openDriveFolder(context: Context, folder: DriveItem) = openDrive(context) { it + folder }
 
     private fun openDrive(context: Context, move: (List<DriveItem>) -> List<DriveItem>) = act("Lecture du Drive...") {
         val path = move(mutable.value.drivePath)

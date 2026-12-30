@@ -243,7 +243,7 @@ private fun LastBackup(ui: BackupUi, operation: Operation, safety: CardSafety, r
             // Réussite : la première phrase ne fait que détailler ce nombre. Sinon, elle dit quoi faire.
             lines.firstOrNull()?.takeIf { safety.complete },
         )
-        CopyPlace("Drive : ${driveText(safety)}", driveTone(safety))
+        CopyPlace("Drive : ${driveText(safety, lost = operation.lost.count { it in operation.hashes })}", driveTone(safety))
         MessageLines(lines.drop(if (safety.complete) 1 else 0))
         // Branchée, sa réponse est déjà en tête d'écran.
         if (!isPlugged) MessageLines(listOf(awayAdvice(operation, safety, ui.cards)))
@@ -271,9 +271,12 @@ private fun driveTone(safety: CardSafety): Tone = when {
     else -> Tone.INFO
 }
 
-private fun driveText(safety: CardSafety): String = when {
+/** [lost] : fichiers de cet envoi mis depuis à la corbeille. Rien ne les renvoie tout seul. */
+private fun driveText(safety: CardSafety, lost: Int): String = when {
     safety.toSend == 0 -> "rien d'envoyé avec cette sauvegarde"
     safety.sent == safety.toSend -> "${files(safety.sent)} ${if (safety.sent > 1) "vérifiés" else "vérifié"}"
+    lost > 0 && safety.sent + safety.sendFailed + lost >= safety.toSend ->
+        "${safety.sent} sur ${safety.toSend}, $lost mis à la corbeille. Pour renvoyer, analysez de nouveau la carte."
     safety.sendFailed > 0 -> "${safety.sent} sur ${safety.toSend}, ${safety.sendFailed} en échec à relancer dans l'onglet Envoi"
     else -> "${files(safety.toSend)} à envoyer. Gardez le SSD branché."
 }

@@ -37,7 +37,45 @@ class CardBook(private val ssd: BackupStore) {
     fun load(): List<CardRecord>? = synchronized(LOCK) {
         // Sous verrou : pendant une écriture, les deux exemplaires lus l'un après l'autre pourraient sembler abîmés.
         val texts = listOf(FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem)
-        if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
+        val cards = if (texts.isEmpty()) emptyList() else if (texts.any(::isOtherVersion)) null else texts.firstNotNullOfOrNull(::parse)
+        cards?.without(ssd.withdrawn)
+    }
+
+    /**
+     * Retire des fiches, dans les deux exemplaires, des contenus mis à la corbeille de Drive : leurs cartes
+     * repassent à une seule copie. Faux si les fiches ne se lisent pas : elles peuvent alors encore compter ces copies.
+     */
+    fun withdraw(hashes: Set<String>): Boolean = synchronized(LOCK) {
+        val texts = listOf(FILE_NAME, COPY_NAME).mapNotNull(ssd::readSystem)
+        if (hashes.isEmpty() || texts.isEmpty()) return true
+        if (texts.any(::isOtherVersion)) return false
+        val copies = texts.map(::parse)
+        val cards = copies.firstNotNullOfOrNull { it } ?: return false
+        val after = cards.without(hashes).withoutOldPromises(hashes)
+        // Un exemplaire resté ancien servirait si l'autre s'abîmait.
+        if (after != cards || copies.any { it != null && it != after }) writeAll(after)
+        true
+    }
+
+    private fun List<CardRecord>.without(hashes: Set<String>): List<CardRecord> =
+        if (hashes.isEmpty()) this
+        else map { card ->
+            val lost = card.onDrive.orEmpty().any { it in hashes } || card.status != CardStatus.SAVED && card.contents.orEmpty().any { it in hashes }
+            if (lost) card.copy(onDrive = card.onDrive?.let { it - hashes }, status = CardStatus.SAVED) else card
+        }
+
+    /**
+     * Fiche d'une version plus ancienne, sans liste d'envois : « archivée » y vaut preuve pour tous ses fichiers.
+     * Si l'un d'eux est retiré, ou si l'index ne permet pas de le savoir, ce mot ne prouve plus rien.
+     */
+    private fun List<CardRecord>.withoutOldPromises(hashes: Set<String>): List<CardRecord> {
+        if (none { it.onDrive == null && it.status != CardStatus.SAVED }) return this
+        val index = IndexStore(ssd).peek().entries
+        val owners = index.filter { it.sha256 in hashes }.mapTo(HashSet()) { it.cardId }
+        return map { card ->
+            val old = card.onDrive == null && card.status != CardStatus.SAVED
+            if (old && (card.id in owners || index.none { it.cardId == card.id })) card.copy(status = CardStatus.SAVED) else card
+        }
     }
 
     /** Fiches entières, écrites par une version plus récente : à ne pas remplacer par un ancien exemplaire. */
@@ -64,7 +102,9 @@ class CardBook(private val ssd: BackupStore) {
     fun save(card: CardRecord) = synchronized(LOCK) {
         val cards = load() ?: return@synchronized
         val confirmed = cards.firstOrNull { it.id == card.id }?.onDrive
-        val merged = if (confirmed == null) card else card.copy(onDrive = confirmed + card.onDrive.orEmpty())
+        // Une copie retirée de Drive depuis la lecture de cette fiche ne doit pas revenir avec elle.
+        val known = listOf(card).without(ssd.withdrawn).single()
+        val merged = if (confirmed == null) known else known.copy(onDrive = confirmed + known.onDrive.orEmpty())
         // Un fichier déjà sur le SSD, mais jamais envoyé, a pu rejoindre la carte sans rien copier.
         val proven = merged.contents.let { it == null || merged.onDrive.orEmpty().containsAll(it) }
         write(cards, if (merged.status == CardStatus.SAVED || proven) merged else merged.copy(status = CardStatus.SAVED, statusChangedAt = merged.lastImportAt ?: merged.statusChangedAt))
@@ -77,7 +117,7 @@ class CardBook(private val ssd: BackupStore) {
     fun confirmOnDrive(cardId: String, hashes: Set<String>, at: String): Boolean = synchronized(LOCK) {
         val cards = load() ?: return false
         val before = cards.firstOrNull { it.id == cardId } ?: return false
-        val card = before.copy(onDrive = before.onDrive.orEmpty() + hashes)
+        val card = before.copy(onDrive = before.onDrive.orEmpty() + (hashes - ssd.withdrawn))
         val contents = card.contents.orEmpty()
         val archive = card.status == CardStatus.SAVED && !card.pendingNewContent && contents.isNotEmpty() && card.onDrive.orEmpty().containsAll(contents)
         val after = if (archive) transitionCard(card, CardAction.MarkArchived(at, confirmed = true)) else card
@@ -85,10 +125,12 @@ class CardBook(private val ssd: BackupStore) {
         true
     }
 
-    private fun write(cards: List<CardRecord>, card: CardRecord) {
+    private fun write(cards: List<CardRecord>, card: CardRecord) = writeAll(cards.filter { it.id != card.id } + card)
+
+    private fun writeAll(cards: List<CardRecord>) {
         val text = buildJsonObject {
             put("version", VERSION)
-            put("cards", buildJsonArray { (cards.filter { it.id != card.id } + card).forEach { add(write(it)) } })
+            put("cards", buildJsonArray { cards.forEach { add(write(it)) } })
         }.toString()
         // L'exemplaire abîmé d'abord : à tout instant, l'un des deux au moins est entier.
         val firstIsGood = ssd.readSystem(FILE_NAME)?.let(::parse) != null

@@ -77,18 +77,21 @@ internal data class BackupUi(
     val inQueue: Int = 0,
     /** Contrôle avant départ de la dernière sauvegarde lancée avec envoi. */
     val departure: Departure? = null,
+    /** Avance à chaque copie retirée de Drive : ce qui a été lu avant ne vaut plus. */
+    val era: Int = 0,
 ) {
     /** Sauvegarde commencée et pas encore terminée : elle peut reprendre avec sa carte. */
     val interrupted: Operation? get() = operation?.takeIf { it.safety == null }
 
     /** Rien n'a échoué pour ces messages : ils disent quoi faire. */
-    val errorTone: Tone get() = if (error == EMPTY_CARD || error == SUPPORTS_CHANGED || error == SEND_REFUSED) Tone.WARNING else Tone.FAILURE
+    val errorTone: Tone get() = if (error == EMPTY_CARD || error == SUPPORTS_CHANGED || error == DRIVE_CHANGED || error == SEND_REFUSED) Tone.WARNING else Tone.FAILURE
 }
 
 internal const val EMPTY_CARD = "Rien à sauvegarder : cette carte est vide. " +
     "Si l'appareil y montre des fichiers, rebranchez-la et analysez de nouveau. Ne la formatez pas."
 internal const val SEND_REFUSED = "La sauvegarde continue, mais Android a refusé l'envoi. Lancez-le ensuite dans l'onglet Envoi."
 internal const val SUPPORTS_CHANGED = "La carte ou le SSD a changé depuis l'analyse. Analysez de nouveau la carte."
+internal const val DRIVE_CHANGED = "Des fichiers viennent de partir à la corbeille de Drive. Analysez de nouveau la carte."
 
 /** Dossier de Drive où ira cette sauvegarde. Un nom de dossier qui n'est pas une année compte pour l'année en cours. */
 internal val BackupTarget.yearNumber: Int get() = year.toIntOrNull() ?: LocalDate.now().year
@@ -201,12 +204,13 @@ internal object BackupModel {
         val mine = BackupMemory(context)
         val now = System.currentTimeMillis()
         val analysis = mutable.value.prepared
+        val era = mutable.value.era
         // Retirée, elle peut resservir et revenir : ce qui a été lu avant ne vaut plus rien.
         if (card == null) dropAnalysis(analysis)
         val seen = Watched(
             card, memory.ssd.takeIf { ssd != null },
             // Le nombre de copies : le passage à deux se voit aussitôt, chaque fichier envoyé non.
-            mine.operation?.let { listOf(it.startedAt, it.safety?.copies) },
+            listOf(era, mine.operation?.startedAt, mine.operation?.safety?.copies),
             queue.items.count { it.status.isArrived }, now,
         )
         if (watched?.covers(seen) == true) return
@@ -233,7 +237,8 @@ internal object BackupModel {
             emptyList()
         }
         watched = seen.takeIf { plugged !is PluggedCard.Unreadable }
-        mutable.update { it.copy(plugged = plugged, cards = cards, operation = mine.operation) }
+        // Une copie a quitté Drive pendant cette lecture : elle a pu être comptée.
+        mutable.update { if (it.era == era) it.copy(plugged = plugged, cards = cards, operation = mine.operation) else it }
     }
 
     /** Sauf si un appui l'utilise déjà : la sauvegarde relira la carte elle-même. */
@@ -245,6 +250,12 @@ internal object BackupModel {
 
     private fun Operation?.isAbout(card: PreparedBackup): Boolean =
         this != null && (fingerprint == card.fingerprint.id || cardId != null && cardId == card.known?.id)
+
+    /** Une copie vient d'être retirée de Drive : rien de ce qui a été lu avant ne vaut encore. */
+    fun copiesChanged(context: Context) {
+        mutable.update { it.copy(era = it.era + 1, plugged = PluggedCard.Unchecked, cards = emptyList(), prepared = null) }
+        refresh(context)
+    }
 
     fun refresh(context: Context) {
         val memory = BackupMemory(context)
@@ -270,6 +281,7 @@ internal object BackupModel {
     fun takePrepared(): PreparedBackup? = ready.getAndSet(null)
 
     fun analyse(context: Context) = act("Lecture de la carte...") {
+        val era = mutable.value.era
         val memory = CopyMemory(context)
         val ssdTree = memory.ssd ?: return@act "Choisissez d'abord le SSD."
         val cardTree = presentCard(context, memory) ?: return@act "Aucune carte déjà choisie n'est branchée. Choisissez la carte."
@@ -289,12 +301,13 @@ internal object BackupModel {
         val nearby = TargetFinder(ssd).nearby(date)
         val (waiting, unsent) = missingOnDrive(prepared).partition { entry -> queue.isWaiting(entry.sha256) }
         mutable.update {
-            it.copy(
+            if (it.era != era) it
+            else it.copy(
                 prepared = prepared, date = date, nearby = nearby, inQueue = waiting.size,
                 unsent = unsent.mapNotNull(::targetOf).groupingBy { target -> target }.eachCount(),
             )
         }
-        null
+        if (mutable.value.era != era) DRIVE_CHANGED else null
     }
 
     private fun missingOnDrive(prepared: PreparedBackup): List<IndexEntry> {
