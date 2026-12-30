@@ -3,6 +3,7 @@ package fr.julok.esamsauvegarde.send
 import android.content.Context
 import fr.julok.esamsauvegarde.backup.BackupMemory
 import fr.julok.esamsauvegarde.backup.SsdStore
+import fr.julok.esamsauvegarde.backup.scheduleSend
 import fr.julok.esamsauvegarde.copy.CopyMemory
 import fr.julok.esamsauvegarde.copy.CopyMessages
 import fr.julok.esamsauvegarde.core.drive.DriveClient
@@ -154,7 +155,7 @@ internal object SendModel {
             val item = queue.state.value.items.firstOrNull { it.status == ItemStatus.PENDING } ?: return@launch
             val settings = queue.state.value.settings
             if (settings.blockedBy == SendJobService.SSD_AWAY && !settings.paused && SsdSupport(context).isReachable(item)) {
-                SendJobService.schedule(context, queue)
+                scheduleSend(context, queue)
             }
         }
     }

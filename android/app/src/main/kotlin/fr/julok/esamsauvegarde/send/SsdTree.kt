@@ -50,5 +50,10 @@ internal class SsdSupport(context: Context) : QueueSupport {
         ).isNotEmpty()
     } catch (_: StorageException) {
         false
+    } catch (_: IllegalArgumentException) {
+        // Ligne illisible, sans adresse de fichier : rien à atteindre.
+        false
+    } catch (_: NoSuchElementException) {
+        false
     }
 }

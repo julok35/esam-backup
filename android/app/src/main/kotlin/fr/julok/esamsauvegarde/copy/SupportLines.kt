@@ -67,6 +67,7 @@ import fr.julok.esamsauvegarde.ui.Tone
 import fr.julok.esamsauvegarde.ui.line
 import fr.julok.esamsauvegarde.ui.meta
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -100,7 +101,15 @@ internal fun rememberPresence(active: Boolean): Presence {
         if (!active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                presence = withContext(Dispatchers.IO) { look(context, presence) }
+                presence = withContext(Dispatchers.IO) {
+                    try {
+                        look(context, presence)
+                    } catch (e: RuntimeException) {
+                        if (e is CancellationException) throw e
+                        // Support qui répond n'importe quoi : il compte comme absent, et l'appli reste ouverte.
+                        Presence(card = false, ssd = false)
+                    }
+                }
                 delay(PERIOD_MS)
             }
         }
