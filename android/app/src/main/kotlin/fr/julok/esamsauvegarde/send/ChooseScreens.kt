@@ -58,7 +58,9 @@ internal fun BrowseScreen(ui: SendUi) {
         onBack = { SendModel.back(context) },
         name = true,
         action = {
-            MainAction(
+            // Rien à cocher ici : le bouton fait ce que dit le message.
+            if (ui.entries.isEmpty() && ui.chosen.isEmpty() && free && ui.error == null) MainAction("Revenir en arrière") { SendModel.back(context) }
+            else MainAction(
                 when (ui.chosen.size) {
                     0 -> "Cochez ce qu'il faut envoyer"
                     1 -> "Continuer avec 1 élément"

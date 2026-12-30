@@ -171,9 +171,10 @@ internal fun SsdLine(presence: Presence, enabled: Boolean, onPick: () -> Unit) {
     )
 }
 
-/** Les trois supports. [summed] : en une ligne, qui s'ouvre, quand l'écran a déjà un bilan à montrer. */
+/** Les trois supports. [summed] : en une ligne, qui s'ouvre, quand l'écran a déjà un bilan à montrer.
+ *  [otherSsd] : le SSD branché n'a pas la sauvegarde de cette carte. [done] : deux copies, rien à dire de plus sur Drive. */
 @Composable
-internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Unit, onPickSsd: () -> Unit, summed: Boolean) {
+internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Unit, onPickSsd: () -> Unit, summed: Boolean, otherSsd: Boolean = false, done: Boolean = false) {
     val context = LocalContext.current
     val state by CopyModel.state.collectAsStateWithLifecycle()
     val drive by remember { DriveSettingsStore.get(context) }.settings.collectAsStateWithLifecycle()
@@ -195,12 +196,13 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
             .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp).semantics { stateDescription = if (open) "Ouvert" else "Fermé" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val missing = presence.card == false || presence.ssd == false
+        val missing = presence.card == false || presence.ssd == false || otherSsd
         Ico(if (missing) R.drawable.ic_warning else R.drawable.ic_storage, tint = if (missing) EsamColors.warning else EsamColors.accent)
         Column(Modifier.weight(1f)) {
             SupportName(
                 when {
                     presence.card == null || presence.ssd == null -> "Carte et SSD : recherche..."
+                    presence.card && presence.ssd && otherSsd -> "Carte branchée, autre SSD"
                     presence.card && presence.ssd -> "Carte et SSD branchés"
                     presence.ssd -> "Carte pas branchée"
                     presence.card -> "SSD pas branché"
@@ -210,7 +212,7 @@ internal fun Supports(presence: Presence, enabled: Boolean, onPickCard: () -> Un
             Detail(
                 listOfNotNull(
                     presence.ssdFreeBytes?.takeIf { presence.ssd == true }?.let { "${formatBytes(it)} libres" },
-                    drive.folder?.let { "Drive : « ${it.name} »" } ?: "Drive pas connecté",
+                    drive.folder?.let { "Drive : « ${it.name} »" } ?: "Drive pas connecté".takeIf { !done },
                 ).joinToString(", "),
             )
         }

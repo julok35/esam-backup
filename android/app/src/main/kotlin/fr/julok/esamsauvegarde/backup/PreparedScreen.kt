@@ -78,16 +78,17 @@ private fun InterventionScreen(ui: BackupUi, prepared: PreparedBackup, free: Boo
         onBack = { BackupModel.leave() },
         name = prepared.known?.label != null,
         action = {
-            if (folder == null) StatusLine("Sans animal ni lieu : « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
+            if (!prepared.hasRoom) StatusLine("Pas assez de place sur le SSD", Tone.FAILURE, style = MaterialTheme.typography.bodyMedium)
+            else if (folder == null) StatusLine("Sans animal ni lieu : « à renommer ».", Tone.WARNING, style = MaterialTheme.typography.bodyMedium)
             else Text(
                 unbreakable("Dossier : $folder"), color = EsamColors.text,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            MainAction(
-                if (!prepared.hasRoom) "Pas assez de place sur le SSD" else if (send) "Sauvegarder et envoyer" else "Sauvegarder", free && prepared.hasRoom, ui.busy,
-            ) { BackupModel.start(context, existing, animals, place, source, send, mobile) }
             // Un autre SSD demande une autre analyse : le choix se fait à l'accueil de l'onglet.
-            if (!prepared.hasRoom) SecondaryAction("Changer de SSD", free) { BackupModel.leave() }
+            if (!prepared.hasRoom) MainAction("Changer de SSD", free) { BackupModel.leave() }
+            else MainAction(if (send) "Sauvegarder et envoyer" else "Sauvegarder", free, ui.busy) {
+                BackupModel.start(context, existing, animals, place, source, send, mobile)
+            }
         },
     ) {
         ScrollBody {
@@ -183,7 +184,7 @@ internal fun SsdWarning(prepared: PreparedBackup) {
 /** Ce qu'il faut savoir avant de démarrer. */
 @Composable
 internal fun CardWarnings(prepared: PreparedBackup) {
-    if (!prepared.hasRoom) Notice("Le SSD n'a plus assez de place : ${formatBytes(prepared.freeBytes ?: 0)} libres. Revenez en arrière pour en choisir un autre, ou faites de la place.")
+    if (!prepared.hasRoom) Notice("Le SSD n'a plus assez de place : ${formatBytes(prepared.freeBytes ?: 0)} libres. Changez de SSD, ou faites de la place.")
     if (prepared.scan.unreadable.isNotEmpty()) {
         Notice("Illisible sur la carte : ${prepared.scan.unreadable.take(3).joinToString(", ")}. Nettoyez les contacts, puis analysez de nouveau.")
     }

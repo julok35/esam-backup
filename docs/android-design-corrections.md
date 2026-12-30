@@ -63,8 +63,30 @@ produire avec `ESAM_CAPTURES=<dossier> ./gradlew :app:testDebugUnitTest` ; ou le
 | D18 Essai B : bouton principal coupé | Fixe en bas, avec ce qui manque ; « Chercher les vidéos » reste visible | **essais** ; test « essai B, son bouton est fixe en bas » |
 | D19 Dossier refusé : « Vider la file », cité dans la phrase, passait sous le bord | Phrase plus courte | `envoi-dossier-perdu-3` |
 
-Contrôle de hauteur : les 110 images de même nom qui ont changé, avant et après côte à côte, taille normale. Reste
-un cas : `dur-ssd-plein`, où le champ du lieu passe sous le bord. La sauvegarde y est impossible, « Changer de SSD » est visible.
+Contrôle de hauteur : les 110 images de même nom qui ont changé, avant et après côte à côte, taille normale. Aucun
+champ, bouton ni verdict nécessaire ne reste sous le bord.
+
+## Seconde critique indépendante (32/40, audit 17/20)
+
+Section « Seconde passe » de `docs/android-critique-ecrans.md`, faite sur `ed205de`. Elle corrige aussi P0-3, P1-5, P1-8,
+P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
+
+| Constat | Correction | Preuve |
+|---|---|---|
+| S-1 Champs du dossier sous le bord | D17. Le choix sélectionné reste visible partout | **carte-2-analysee**, **dur-ssd-plein**, `raccord-20-fiches-illisibles`, `grands-caracteres` |
+| S-2 Mauvais SSD, le bouton dit d'analyser | Bouton plein « Changer de SSD », puis « Analyser quand même ». Ligne « Carte branchée, autre SSD » | `carte-autre-ssd` et son test |
+| S-3 Appli rouverte, « Ne pas formater » sous les échecs | En tête, sur une ligne ; la cause reste visible, même en police doublée | **envoi-echecs-1-haut**, `double-police-3-file` ; test « echecs visibles sans defiler » |
+| S-4 Dossier Drive perdu | Texte seulement (D19). Le fond : voir les propositions | `envoi-dossier-perdu-3` |
+| T-1 Essai B coupé | D18 | **essais** |
+| T-2 Ligne des supports trop haute en grande police | Après la dernière sauvegarde dès la police 1,5 | `raccord-1-police-2`, `double-police-1-bilan` |
+| T-3 Trois alertes pour un problème | La consigne, la cause, puis un bloc neutre | **envoi-recopier** |
+| T-4 SSD plein, texte et bouton en désaccord | « Changer de SSD » en bouton plein, la raison au-dessus | **dur-ssd-plein** |
+| T-5 « Relancez » sans bouton de ce nom | « Appuyez sur « Analyser la carte » » | texte dans `BackupJob.kt`, `BackupRunner.kt` |
+| T-6 « 9999-0000 » sans explication | « un support sans nom (9999-0000) » | **dur-question-ssd** |
+| T-7 « Réglage Google Cloud » | « Prévenez le responsable de l'appli (code : ...) ». Le détail technique reste pour lui si Google ne reconnaît pas l'appli | `etat-fichiers-drive` |
+| T-8 « Drive pas connecté » sous deux copies vérifiées | Seulement la place libre | **carte-8-deux-copies** |
+| T-9 Dossier vide, bouton « Cochez... » | « Revenir en arrière », le geste que dit le message | `dur-dossier-vide` |
+| T-10 « Historique » près du bord, police doublée | Rien changé : à juger sur le téléphone, comme conseillé | - |
 
 ## Le diagnostic de départ, point par point
 
@@ -103,7 +125,6 @@ un cas : `dur-ssd-plein`, où le champ du lieu passe sous le bord. La sauvegarde
 |---|---|
 | P2-1 Noms des supports, P2-10 croix rouge | Le cahier des charges les fixe. À Julien de trancher |
 | P1-2 Cacher « Ne pas formater » pendant la question | Interdit de changer le moment d'un verdict. Réduit à une ligne |
-| Bilan avant la cause, appli rouverte (`envoi-bilan-1-rouvert`) | En grands caractères, la cause passait sous le bouton : essayé, puis retiré |
 
 ## Propositions qui demandent de la logique, non codées
 

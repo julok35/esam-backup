@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -170,10 +171,20 @@ private fun Home(ui: BackupUi, run: RunState?, running: Boolean, onReconnect: ()
             // Avec un bilan à lire dessous, les supports se résument : leur état reste visible sans défiler.
             val folded = ui.interrupted != null || safety != null
             ui.interrupted?.let { Interrupted(it, run, otherCard, answered) }
-            if (folded) Supports(presence, free, pickCard, pickSsd, summed = true)
+            val summary: @Composable () -> Unit = {
+                Supports(
+                    presence, free, pickCard, pickSsd, summed = true,
+                    otherSsd = (plugged as? PluggedCard.Known)?.onOtherSsd == true,
+                    done = (plugged as? PluggedCard.Known)?.balance?.canFormat == true,
+                )
+            }
+            // En grande police, cette ligne repousserait le bilan sous le bord.
+            val large = LocalDensity.current.fontScale >= 1.5f && safety != null
+            if (folded && !large) summary()
             if (safety != null) LastBackup(ui, plugged, operation, safety, run)
             // Arrêt avant tout début de copie : la seule explication est ici.
             else if (operation == null && run?.outcome != null) RunVerdict(run)
+            if (folded && large) summary()
             if (!folded) Supports(presence, free, pickCard, pickSsd, summed = false)
             KnownCards(ui.cards)
             if (run?.outcome != null) RunDetails(run)
@@ -211,6 +222,11 @@ private fun ColumnScope.HomeActions(
         // Deux copies vérifiées : plus rien à faire ici, aucun bouton ne doit laisser croire le contraire.
         plugged is PluggedCard.Known && plugged.balance.canFormat && toPlug == null && busy == null ->
             SecondaryAction("Analyser de nouveau", ready) { BackupModel.analyse(context) }
+        // Le conseil est de brancher l'autre SSD : le bouton plein ne doit pas mener à tout recopier sur celui-ci.
+        plugged is PluggedCard.Known && plugged.onOtherSsd && toPlug == null && busy == null -> {
+            MainAction("Changer de SSD", ready, onClick = pickSsd)
+            SecondaryAction("Analyser quand même", ready) { BackupModel.analyse(context) }
+        }
         else -> MainAction(toPlug ?: "Analyser la carte", ready && toPlug == null, busy) { BackupModel.analyse(context) }
     }
 }

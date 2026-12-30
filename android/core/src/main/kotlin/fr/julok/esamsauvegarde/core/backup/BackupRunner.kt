@@ -541,7 +541,7 @@ class BackupRunner(
         index = MediaIndex(index.entries.filterNot { it in entries })
         for (kept in lost) {
             val path = kept.file.relativePath
-            failed[path] = FailedFile(kept.file.name, path, "Introuvable sur le SSD au contrôle final. Relancez la sauvegarde.")
+            failed[path] = FailedFile(kept.file.name, path, "Introuvable sur le SSD au contrôle final. Appuyez sur « Analyser la carte ».")
         }
         return checked
     }

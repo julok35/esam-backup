@@ -177,6 +177,10 @@ class DesignScreensTest : PluggedScreens() {
         waitFor("Branchez celui de la dernière sauvegarde.")
         waitFor("Au dernier contrôle")
         assertNever("peut être formatée")
+        // Le bouton plein suit le conseil, et les supports ne disent pas que tout va bien.
+        waitFor("Changer de SSD")
+        waitFor("Carte branchée, autre SSD")
+        screen.onAllNodes(hasText("Analyser la carte")).assertCountEquals(0)
         shot("carte-autre-ssd")
     }
 

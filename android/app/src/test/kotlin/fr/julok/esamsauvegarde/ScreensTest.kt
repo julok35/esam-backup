@@ -756,7 +756,9 @@ class PreparedScreensTest {
     @Test
     fun `dix mille fichiers, SSD trop petit, dossier illisible`() {
         show(10_000, freeBytes = 120_000_000_000, unreadable = listOf("DCIM/DJI_002", "DCIM/DJI_003/DJI_0042.MP4"))
-        screen.onNodeWithText("Pas assez de place sur le SSD").assertIsNotEnabled()
+        // La sauvegarde est impossible : son bouton n'est pas là, et la raison est à sa place.
+        screen.onNodeWithText("Pas assez de place sur le SSD").assertIsDisplayed()
+        screen.onAllNodes(hasText("Sauvegarder", substring = true)).assertCountEquals(0)
         screen.onNodeWithText("Changer de SSD").assertIsEnabled()
         screen.shot("dur-ssd-plein")
     }

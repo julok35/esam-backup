@@ -92,7 +92,6 @@ import fr.julok.esamsauvegarde.ui.SecondaryAction
 import fr.julok.esamsauvegarde.ui.StatusLine
 import fr.julok.esamsauvegarde.ui.SwitchLine
 import fr.julok.esamsauvegarde.ui.Tone
-import fr.julok.esamsauvegarde.ui.Verdict
 import fr.julok.esamsauvegarde.ui.files
 import fr.julok.esamsauvegarde.ui.icon
 import fr.julok.esamsauvegarde.ui.number
@@ -287,10 +286,12 @@ private fun QueueList(
     val finished = !active && groups.isEmpty()
     // Le résultat, avec son « Ne pas formater », passe avant le détail des causes.
     val summed = !active && groups.isNotEmpty() && run?.outcome == RunOutcome.PARTIAL
+    // Appli rouverte : le moteur n'a plus son bilan. Des fichiers déjà réparés ne rendent pas l'envoi incomplet.
+    val reopened = !active && !summed && groups.any { !it.settled && !it.onlyCleaning }
     val list = rememberLazyListState()
     // Une liste garde sa première ligne en place : ce qui arrive au-dessus, bilan ou pause, resterait caché.
     // Celui qui a déjà fait défiler n'est pas ramené en haut.
-    val above = listOf(ui.error != null, questions != null, standing != null, finished, summed)
+    val above = listOf(ui.error != null, questions != null, standing != null, finished, summed, reopened)
     var shownAbove by remember { mutableStateOf(above) }
     if (above != shownAbove) SideEffect {
         shownAbove = above
@@ -310,6 +311,8 @@ private fun QueueList(
             }
         }
         if (summed) item(key = "bilan") { Finished(queue, run) }
+        // La consigne d'abord, sur une ligne : la cause, qui dit quoi faire, reste visible sans défiler.
+        if (reopened) item(key = "bilan") { StatusLine("Ne pas formater la carte : des fichiers ne sont pas dans Drive.", Tone.WARNING, style = MaterialTheme.typography.titleMedium) }
         // Un seul échec : le bouton du bas le relance déjà.
         val retryable = groups.sumOf { if (it.canRetry) it.items.size else 0 }
         // Avant le détail des causes : un seul appui suffit. Le bouton du bas s'en charge quand plus rien n'est en cours.
@@ -330,8 +333,14 @@ private fun QueueList(
                 }
             }
         }
-        // Des fichiers déjà réparés ne rendent pas l'envoi incomplet : leur message suffit.
-        if (!active && !summed && groups.any { !it.settled && !it.onlyCleaning }) item(key = "bilan") { Finished(queue, run) }
+        if (reopened) QueueRunner.incompleteFlights(queue.items)?.let { flights ->
+            item(key = "vols") {
+                Panel {
+                    Text("Envoi terminé, mais incomplet", color = EsamColors.text, style = MaterialTheme.typography.titleMedium)
+                    MessageLines(listOf(flights))
+                }
+            }
+        }
         val heat = run?.takeIf { it.outcome == null }?.samples?.lastOrNull()?.device?.thermalStatus
         if (heat != null && heat >= HOT) {
             item(key = "chaleur") { Notice("Le téléphone chauffe (${thermalLabel(heat).lowercase()}) : mettez-le à l'ombre, sans coque.", Tone.WARNING) }
@@ -372,7 +381,7 @@ private fun MobileData(queue: QueueSnapshot, coming: Coming?, free: Boolean) {
     ) { SendModel.setMobileData(context, it) }
 }
 
-/** Fin de l'envoi. La phrase du moteur nomme les vols incomplets ; appli rouverte depuis, la file les redonne. */
+/** Fin de l'envoi, tant que l'appli n'a pas été rouverte. La phrase du moteur nomme les vols incomplets. */
 @Composable
 private fun Finished(queue: QueueSnapshot, run: RunState?) {
     val failed = queue.items.any { it.status == ItemStatus.FAILED }
@@ -382,11 +391,6 @@ private fun Finished(queue: QueueSnapshot, run: RunState?) {
         return RunVerdict(run.copy(message = run.message.replace(" Ne pas formater", "\nNe pas formater")))
     }
     if (!failed) return Notice("Les fichiers de cette liste sont arrivés et vérifiés. Avant de formater une carte, regardez l'onglet Carte.", Tone.SUCCESS)
-    // Même forme que le bilan du moteur : la consigne sur sa ligne, puis les vols.
-    Panel {
-        Verdict("Envoi terminé, mais incomplet", Tone.WARNING)
-        MessageLines(listOfNotNull("Ne pas formater la carte : des fichiers ne sont pas dans Drive.", QueueRunner.incompleteFlights(queue.items)))
-    }
 }
 
 /** Un fichier de la file. Le retrait, rare, est dans le menu. [canRetry] : un échec qu'une relance peut réparer. [inMenu] : un bouton commun les relance déjà tous. [settled] : déjà réparé. */

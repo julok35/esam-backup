@@ -42,6 +42,9 @@ le téléphone.
 - Ce que vous avez saisi reste en place quand vous changez d'onglet.
 - Accueil : avec un bilan à lire, la carte, le SSD et Drive tiennent en une ligne. Appuyez dessus pour en changer.
 - Un seul fichier en échec se relance depuis son menu (trois points) quand il y en a plusieurs.
+- Mauvais SSD branché : le bouton principal est « Changer de SSD », et non plus « Analyser la carte ».
+- SSD plein : « Changer de SSD » est le bouton principal.
+- Envoi incomplet : « Ne pas formater la carte » est en haut, même après avoir fermé l'appli.
 - Réglages : niveau de la batterie, et ce qu'il faut faire quand elle est faible.
 - Corrigé : à la fin d'un envoi avec plusieurs échecs, le bilan et son « Ne pas formater » restaient cachés au-dessus de l'écran.
 

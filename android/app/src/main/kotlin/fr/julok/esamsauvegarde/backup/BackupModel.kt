@@ -118,7 +118,10 @@ internal sealed interface PluggedCard {
     data class Unreadable(val reason: String) : PluggedCard
 
     /** [isLast] : c'est la carte du bilan affiché ([BackupUi.operation]). Sinon, ce bilan ne la concerne pas. */
-    data class Known(val balance: CardBalance, val isLast: Boolean) : PluggedCard
+    data class Known(val balance: CardBalance, val isLast: Boolean) : PluggedCard {
+        /** Sa sauvegarde existe, mais le SSD branché ne la montre pas. */
+        val onOtherSsd: Boolean get() = isLast && balance.state == CardState.NEVER_SAVED
+    }
 
     val advice: String
         get() = when (this) {
@@ -127,7 +130,7 @@ internal sealed interface PluggedCard {
             SsdAbsent -> "Ne pas formater : branchez le SSD pour contrôler cette carte."
             is Unreadable -> "Ne pas formater : $reason"
             // Sauvegardée, mais ailleurs : dire que rien n'est sur ce SSD ferait croire la sauvegarde perdue.
-            is Known -> if (isLast && balance.state == CardState.NEVER_SAVED) OTHER_SSD else balance.advice
+            is Known -> if (onOtherSsd) OTHER_SSD else balance.advice
         }
 }
 

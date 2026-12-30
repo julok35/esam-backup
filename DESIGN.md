@@ -201,7 +201,8 @@ Le mouvement montre ce qui change, il ne décore pas.
 - **Question sur le SSD** (`SupportQuestion`, `SsdAnswers`) : la question en haut, les deux réponses fixes en bas. Tant qu'elle est posée, la consigne « Ne pas formater » reste, mais sur une ligne : une seule alerte encadrée.
 - **Supports** (`Supports`) : trois lignes, ou une seule qui s'ouvre à côté d'un bilan. Jamais repliée s'il reste un choix à faire.
 - **Saisie de l'intervention** : date, animal et lieu se voient ensemble sans défiler, en taille normale. Un texte ajouté au-dessus se paie ailleurs.
-- **Échec dans la file** : un bouton commun relance tout. Un fichier seul se relance depuis son menu, pas par un bouton sur chaque ligne.
+- **Le bouton plein suit la phrase** : si elle dit de changer de SSD, il le fait. Un seul triangle orange par problème.
+- **Échec dans la file** : « Ne pas formater » en tête, sur une ligne, puis les causes. Un bouton commun relance tout. Un fichier seul se relance depuis son menu, pas par un bouton sur chaque ligne.
 - **Message** (`Notice`) : encadré avec icône. TalkBack ne lit de lui-même que les échecs et les réponses : trop d'annonces couvrent celle qui compte.
 - **Confirmation brève** (`LocalSnackbar`) : au-dessus de l'action fixe, pour un geste déjà fait et sans suite (« Retiré de la file. Le fichier reste sur le SSD. »). Jamais pour une erreur ni pour une consigne.
 - **État vide** (`EmptyState`) : une icône, ce qui manque, la première chose à faire. Le bouton fixe en bas fait cette chose. **Lecture** (`Loading`) : une phrase, pas un écran vide.
