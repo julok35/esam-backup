@@ -135,4 +135,28 @@ class CardProofTest {
         // Lequel des deux est ce contenu ? Rien ne le dit : les deux sont relus.
         assertEquals(listOf(PlanDecision.HASH_THEN_DECIDE, PlanDecision.HASH_THEN_DECIDE), plan.files.map { it.decision })
     }
+
+    private fun decisions(known: List<Pair<String, Long>>, files: List<Long>): List<PlanDecision> {
+        val entries = known.map { (sha, at) -> IndexEntry(sha.repeat(64), 10, "X.DNG", shot + at, "01/$sha/X.DNG", "x", "y", isoInstant(shot)) }
+        return planImport(MediaIndex(entries), files.mapIndexed { i, at -> ImportCandidate("X.DNG", 10, shot + at, "10$i/X.DNG") }).files.map { it.decision }
+    }
+
+    @Test
+    fun `fichiers qui se ressemblent de proche en proche, aucun n'est ecarte au hasard`() {
+        // Trois fichiers pour deux contenus connus : le premier ne ressemble pas au dernier, mais au deuxième.
+        val plan = decisions(listOf("a" to 1_500L, "b" to 3_600L), listOf(0L, 2_000L, 3_600L))
+        assertEquals(List(3) { PlanDecision.HASH_THEN_DECIDE }, plan)
+    }
+
+    @Test
+    fun `deux fichiers pour un seul contenu possible, un troisieme mieux pourvu ne les innocente pas`() {
+        val plan = decisions(listOf("a" to 0L, "b" to 3_000L, "c" to 3_100L), listOf(-1_000L, -500L, 1_500L))
+        assertEquals(List(3) { PlanDecision.HASH_THEN_DECIDE }, plan)
+    }
+
+    @Test
+    fun `fichiers qui se ressemblent, tous deja sauvegardes, rien n'est relu`() {
+        val plan = decisions(listOf("a" to 0L, "b" to 1_500L, "c" to 3_000L), listOf(0L, 1_500L, 3_000L))
+        assertEquals(List(3) { PlanDecision.SKIP_QUICK }, plan)
+    }
 }
