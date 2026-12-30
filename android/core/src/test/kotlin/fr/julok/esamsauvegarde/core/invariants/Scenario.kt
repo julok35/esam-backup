@@ -770,6 +770,11 @@ internal class Scenario(seed: Long, private val withDrive: Boolean, private val 
             val known = uploads.any { it.fileId == file.id || it.attemptId == file.attempt || it.damaged.any { copy -> copy.id == file.id } }
             if (!known) broken(3, "${file.name} est faux dans Drive, garde son nom, et l'appli ne le sait plus")
         }
+        // Arrivé ou reconnu : la ligne désigne un fichier au bon contenu, que l'appli n'a pas renommé.
+        for (item in state.items.filter { it.status.isArrived }) {
+            val file = item.upload.fileId?.let { drive.files[it] } ?: broken(3, "${item.name} dit arrivé, sans fichier dans Drive")
+            if ("abîmé" in file.name || sha256(file.content) != item.upload.sha256) broken(3, "${item.name} dit arrivé, mais ${file.name} est faux")
+        }
     }
 
     private fun snapshot(disk: Disk) = disk.store.files.filterKeys { !it.startsWith("$SYSTEM/") && it !in disk.store.noted }

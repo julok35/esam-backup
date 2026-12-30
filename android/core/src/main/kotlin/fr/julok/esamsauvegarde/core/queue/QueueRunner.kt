@@ -290,6 +290,11 @@ class QueueRunner(
         config = config.upload,
         baseUrl = baseUrl,
         arrange = { state -> destination.arrange(item, state) },
+        onFolderGone = { state ->
+            // Drive a pu tout y recevoir avant la corbeille, sans contrôle : le fichier reviendrait avec le dossier.
+            queue.leave(state)
+            folderGone()
+        },
         onRefusal = { refusal ->
             if (!refusal.noAnswer) lastAnswer = clock()
             if (refusal.httpCode == 403 || refusal.httpCode == 429) limit.onThrottled()
@@ -342,9 +347,13 @@ class QueueRunner(
                 queue.settled(upload)
                 destination.arrived(item.folderId, item.id, upload)
             }
-            UploadStatus.ALREADY_THERE ->
-                // Le fichier de Drive n'est pas à cet envoi : il garde son nom.
-                if (!arrive(item, upload, ItemStatus.ALREADY_THERE)) fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
+            UploadStatus.ALREADY_THERE -> {
+                // L'envoi commencé ici ne sert plus. Drive l'a peut-être reçu quand même : à contrôler.
+                queue.leave(upload)
+                // Le fichier reconnu n'est pas à cet envoi : noté seulement sur une ligne arrivée, il n'est jamais repris ni renommé.
+                val known = upload.redirected().copy(fileId = result.recognizedId)
+                if (!arrive(item, known, ItemStatus.ALREADY_THERE)) fail(item, DriveUpload.NOT_THE_CARD_COPY_TEXT)
+            }
             // Drive a pu tout recevoir juste avant l'arrêt : le prochain envoi relit la liste au lieu d'envoyer un double.
             UploadStatus.CANCELLED -> destination.forget(item.folderId)
             UploadStatus.AUTHORIZATION_REQUIRED -> end(QueueStatus.BLOCKED, result.message)
@@ -352,7 +361,7 @@ class QueueRunner(
             UploadStatus.STALLED -> when (result.reason) {
                 DriveUpload.NETWORK -> offline(item)
                 DriveUpload.FOLDER_GONE -> {
-                    destination.forgetAll()
+                    folderGone()
                     // Une seconde fois de suite : quelqu'un le retire de Drive. Insister renverrait tout, peut-être en données mobiles.
                     if (queue.item(item.id)?.problem == GONE) fail(item, GONE, lastPassDone = true) else retryLater(item, GONE)
                 }
@@ -371,6 +380,12 @@ class QueueRunner(
             }
         }
     }
+
+    /**
+     * Seul endroit prévenu qu'un dossier a quitté Drive pendant un envoi, à la reprise comme à la vérification. Le chemin
+     * est relu avant tout octet par [Destination], avec le même contrôle qu'au départ.
+     */
+    private fun folderGone() = destination.forgetAll()
 
     /** Faux si l'empreinte de la carte, apprise par la file pendant l'envoi, en dément le contenu : la ligne ne change pas. */
     private fun arrive(item: QueueItem, upload: UploadState, status: ItemStatus): Boolean {
