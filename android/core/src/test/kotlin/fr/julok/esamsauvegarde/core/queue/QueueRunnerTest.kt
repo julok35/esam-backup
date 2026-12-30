@@ -456,6 +456,46 @@ class QueueRunnerTest {
         assertEquals(1, drive.files.size)
     }
 
+    /** Arrivé sans que l'appli le sache, puis le dossier part à la corbeille et la session expire. */
+    private fun arrivedUnseenThenTrashed(vararg path: String): String {
+        add(file("A.MP4", 400_000, *path))
+        lateinit var runner: QueueRunner
+        drive.onData += { session, body ->
+            session.received.write(body)
+            drive.finish(session)
+            runner.stop()
+            FakeDrive.lostAnswer()
+        }
+        runner = runner()
+        assertEquals(QueueStatus.STOPPED, runner.run().status)
+        assertEquals(1, drive.files.size)
+        val expire: (FakeDrive.Session) -> MockResponse? = { it.expired = true; null }
+        drive.onQuestion += expire
+        return drive.files.values.single().parent
+    }
+
+    @Test
+    fun `session perdue et dossier a la corbeille, rien n'est renvoye dans la corbeille`() {
+        arrivedUnseenThenTrashed()
+        drive.folders.getValue(ROOT).trashed = true
+        val outcome = runner().run()
+        assertEquals(QueueStatus.BLOCKED, outcome.status)
+        assertTrue(outcome.message, "corbeille" in outcome.message)
+        assertEquals("aucun double", 1, drive.files.size)
+        assertEquals(1, drive.sessions.size)
+        assertEquals(listOf(ItemStatus.PENDING), statuses())
+    }
+
+    @Test
+    fun `session perdue et intervention a la corbeille, elle est recreee et le fichier y arrive`() {
+        val old = arrivedUnseenThenTrashed("Dolly")
+        drive.folders.getValue(old).trashed = true
+        assertEquals(QueueStatus.FINISHED, runner().run().status)
+        assertEquals(1, drive.files.values.count { it.parent == old })
+        assertEquals(1, drive.files.values.count { it.parent != old })
+        assertEquals(listOf(ItemStatus.SENT), statuses())
+    }
+
     @Test
     fun `retrait annule pendant l'envoi, repris ou il en etait et sans doublon`() {
         add(file("A.MP4", 400_000), file("B.MP4", 100))

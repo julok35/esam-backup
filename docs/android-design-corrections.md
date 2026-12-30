@@ -144,7 +144,7 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
 |---|---|
 | P1-2 Cacher « Ne pas formater » pendant la question | Interdit de changer le moment d'un verdict. Réduit à une ligne |
 
-## Propositions qui demandent de la logique, non codées
+## Propositions qui demandaient de la logique
 
 **Dossier Drive disparu (P1-10) : fait**
 - « Choisir un autre dossier » garde la liste et change son arrivée (`UploadQueue.retarget`). « Vider la file » reste disponible.
@@ -158,10 +158,12 @@ P1-9, P2-4, P2-5, P2-6 et P2-12 du tableau ci-dessus.
   second retrait : il est acquis.
 - Images : `envoi-retrait-1-annuler`, `envoi-retrait-2-annule` (à produire avec les essais d'écran).
 
-**Boutons dans les notifications**
-- Aujourd'hui : un appui ouvre l'appli, où se trouve le geste.
-- Il faudrait : « Reprendre » ou « Mettre en pause » sans ouvrir l'appli. Jamais une confirmation sur le SSD.
-- Coût : recevoir l'ordre appli fermée, et vérifier l'état avant d'agir. À essayer sur le téléphone.
+**Boutons dans les notifications : fait pour l'envoi**
+- « Mettre en pause » pendant l'envoi, « Reprendre » en pause, sans ouvrir l'appli (`SendOrderReceiver`).
+- L'ordre regarde l'état réel : plus rien à envoyer, déjà repris ou arrêté pour une autre raison, il ne change rien.
+- Appli fermée, Android peut refuser la reprise. La pause reste alors, et la notification dit d'ouvrir l'appli. À essayer (R24).
+- Pas de bouton pour la copie vers le SSD. Elle n'a pas de pause : l'arrêter la laisse incomplète, carte à garder. Un appui par
+  erreur, téléphone en poche, ferait croire la carte copiée. Et la reprise doit revoir la carte et le SSD, dans l'appli.
 
 ## Le concept tient-il ?
 

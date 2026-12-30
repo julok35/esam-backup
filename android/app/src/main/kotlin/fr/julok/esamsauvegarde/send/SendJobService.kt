@@ -289,7 +289,7 @@ class SendJobService : JobService() {
         val waiting = CopyService.isBusy && QueueFeed.state.value == null
         setNotification(
             params, RunNotifications.QUEUE_ID,
-            RunNotifications.ongoing(this, if (waiting) "Envoi après la sauvegarde" else "Envoi vers Drive", state),
+            RunNotifications.ongoing(this, if (waiting) "Envoi après la sauvegarde" else "Envoi vers Drive", state, SendOrderReceiver.pause(this)),
             JOB_END_NOTIFICATION_POLICY_REMOVE,
         )
     }
@@ -365,7 +365,9 @@ class SendJobService : JobService() {
                 // Compatible avec setUserInitiated : l'envoi survit à un redémarrage du téléphone.
                 .setPersisted(true)
                 .build()
-            return context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
+            val accepted = context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
+            if (accepted) RunNotifications.clearPaused(context)
+            return accepted
         }
     }
 }
